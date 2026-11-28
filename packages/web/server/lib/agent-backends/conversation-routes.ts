@@ -1,6 +1,5 @@
 import { z } from 'zod';
 import { STATUS_BY_TAG } from '@openchamber/sdk/conversations/errors';
-import type { OpenCodeClient } from '@opencode/client';
 import type { Application, ExpressFactory, Request, Response, NextFunction } from '../shared/http-contracts.js';
 import type { BackendRegistry } from './registry.js';
 import type { ConversationApi } from './conversation-contract.js';
@@ -27,11 +26,10 @@ const formCancel = z.object({ message: z.string().optional() });
 const runtimeRoot = '/api/conversation-runtime';
 
 type ConversationRequest = Request<unknown, { id: string; messageID: string; requestID: string; formID: string }>;
-type ConversationResponse = Exclude<Awaited<ReturnType<ConversationApi[keyof ConversationApi]>>, void> | boolean | null | { id: string } | ConversationSkills | ConversationContext[];
+type ConversationResponse = Exclude<Awaited<ReturnType<ConversationApi[Exclude<keyof ConversationApi, 'form'>]>>, void> | boolean | null | { id: string } | ConversationSkills | ConversationContext[];
 
 interface Options {
   registry: BackendRegistry;
-  client(directory?: string, requestFetch?: typeof fetch): OpenCodeClient;
   abortTools(sessionID: string): void;
   phase: 'native' | 'opencode';
   fetch?: typeof fetch;
@@ -49,7 +47,7 @@ export function registerConversationRoutes(app: Application, express: Pick<Expre
     const adapter = req.params.id || query.sessionID ? options.registry.forSession(req.params.id ?? query.sessionID)
       : options.registry.forInput({ backendID });
     const directory = z.string().optional().parse(req.query.directory);
-    return { adapter, api: adapter.conversations({ directory, client: options.client(directory, options.fetch) }) };
+    return { adapter, api: adapter.conversations({ directory, fetch: options.fetch }) };
   };
   const handle = (run: (api: ConversationApi, req: ConversationRequest) => Promise<ConversationResponse>) => async (req: ConversationRequest, res: Response, next: NextFunction) => {
     try {
@@ -104,12 +102,12 @@ export function registerConversationRoutes(app: Application, express: Pick<Expre
     const session = await api.get(req.params.id);
     return resolveConversationSkills(await listConversationSkills(session.directory, options.skillDirectories?.()), names);
   }));
-  router.get(catalogRoot, handle((api, req) => { const input = catalogQuery.parse(req.query); return api.catalog(input.sessionID, input.includeProviders !== 'false'); }));
+  router.get(catalogRoot, handle((api, req) => { const input = catalogQuery.parse(req.query); return api.catalog(input.sessionID, input.includeProviders !== 'false', ['chat', 'image']); }));
   router.get(`${catalogRoot}/providers`, handle(api => api.providers()));
   router.get(`${catalogRoot}/agents`, handle(api => api.agents()));
   router.get(`${requestRoot}/forms`, handle(async (api, req) => {
     const directory = z.string().optional().parse(req.query.directory);
-    const additional = await Promise.all(options.registry.additional.map(adapter => adapter.conversations({ client: options.client(), directory }).pendingForms()));
+    const additional = await Promise.all(options.registry.additional.map(adapter => adapter.conversations({ directory, fetch: options.fetch }).pendingForms()));
     return [...await api.pendingForms(), ...additional.flat()];
   }));
   router.get(`${requestRoot}/permissions`, handle(async (api, req) => [
@@ -122,11 +120,11 @@ export function registerConversationRoutes(app: Application, express: Pick<Expre
     return true;
   }));
   router.post(`${sessionRoot}/:id/form/:formID/reply`, express.json({ limit: '1mb' }), handle(async (api, req) => {
-    await api.replyForm(req.params.id, req.params.formID, formReply.parse(req.body).answer);
+    await api.form.reply({ sessionID: req.params.id, formID: req.params.formID, answer: formReply.parse(req.body).answer });
     return true;
   }));
   router.delete(`${sessionRoot}/:id/form/:formID`, express.json({ limit: '1mb' }), handle(async (api, req) => {
-    await api.cancelForm(req.params.id, req.params.formID, formCancel.parse(req.body ?? {}).message);
+    await api.form.cancel({ sessionID: req.params.id, formID: req.params.formID, message: formCancel.parse(req.body ?? {}).message });
     return true;
   }));
   router.get(`${runtimeRoot}/location`, handle(api => api.location()));
@@ -135,7 +133,7 @@ export function registerConversationRoutes(app: Application, express: Pick<Expre
   router.get(`${runtimeRoot}/vcs`, handle(api => api.vcs()));
   router.get(`${runtimeRoot}/statuses`, handle(async (api, req) => {
     const directory = z.string().optional().parse(req.query.directory);
-    const additional = await Promise.all(options.registry.additional.map(adapter => adapter.conversations({ client: options.client(), directory }).statuses()));
+    const additional = await Promise.all(options.registry.additional.map(adapter => adapter.conversations({ directory, fetch: options.fetch }).statuses()));
     return Object.assign(await api.statuses(), ...additional);
   }));
   app.use(router);

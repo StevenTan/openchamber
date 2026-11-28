@@ -34,7 +34,7 @@ and owner-readable permissions. A missing file starts empty; a malformed or
 unreadable file rejects writes so pending work cannot be overwritten.
 Its client factory may resolve asynchronously so the host can restore session
 ownership before reading forms or delivering an answer.
-Form operations use the backend question API. Answer admission uses the injected
+Form operations use the owning conversation's shared form API. Answer admission uses the injected
 delivery callback, wired to `ConversationInput.deliver` with the original message
 identity, metadata, delivery mode and resume flag.
 

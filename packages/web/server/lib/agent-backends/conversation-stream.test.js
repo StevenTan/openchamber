@@ -155,7 +155,7 @@ test('shared SSE and WebSocket streams deliver native and OpenCode events with r
   const raw = (type, data, id) => hub.injectEvent({ directory, spaceId: null, payload: { type, data, id, created: 1, location: { directory } } });
   raw('session.created', { sessionID: 'ses_standard', projectID: directory, title: 'Native title', location: { directory } }, 'standard-created');
   hub.flushPending();
-  await host.registry.forSession('ses_standard').sessions(() => { throw new Error('Rename uses the host index'); }).rename('ses_standard', 'Host title');
+  await host.registry.forSession('ses_standard').conversations({}).rename('ses_standard', 'Host title');
   const status = value => ({ sessionID: 'ses_standard', status: { type: value } });
   raw('session.status', status('busy'), 'standard-busy');
   hub.flushPending();

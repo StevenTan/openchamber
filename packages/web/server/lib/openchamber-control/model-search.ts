@@ -1,10 +1,11 @@
 import { asNonEmptyString } from '../shared/guards.js';
-import type { CatalogModel } from '../agent-backends/contracts.js';
+import type { ProviderCatalog } from '@openchamber/sdk/conversations/http';
+import type { ModelInfo } from '@opencode/client';
 import type { ControlClient } from './opencode-client.js';
 import type { ControlInput } from './contracts.js';
 import type { ControlDependencies } from './service.js';
-import { readOpenCodeModels } from '../agent-backends/opencode-adapter.js';
 
+type CatalogModel = Pick<ModelInfo, 'id' | 'providerID' | 'name'> & Partial<Pick<ModelInfo, 'family' | 'time' | 'cost' | 'status'>> & { variants: readonly { id: string }[] };
 type ControlSettings = NonNullable<Awaited<ReturnType<ControlDependencies['readSettingsFromDiskMigrated']>>>;
 const PREFERENCE_BY_RANK = new Map([[2, 'favorite'], [1, 'recent']]);
 const isSafeInteger = (value: unknown): value is number => Number.isSafeInteger(value);
@@ -18,8 +19,15 @@ export function createModelSearch({ getClient, readSettingsFromDiskMigrated, reg
     await registry?.ready;
     const settings = await readSettingsFromDiskMigrated();
     const directory = asNonEmptyString(input.directory) || asNonEmptyString(contextDirectory) || '';
-    const readModels = registry?.forSession(sessionID ?? undefined).models ?? readOpenCodeModels;
-    const { models: entries, providers: providerNames } = await readModels(getClient, directory, sessionID);
+    let catalog: Pick<ProviderCatalog, 'providers'> & { models: readonly CatalogModel[] };
+    if (registry) catalog = await registry.forSession(sessionID ?? undefined).conversations({ directory }).catalog(sessionID ?? undefined);
+    else {
+      const client = await getClient(directory);
+      const [models, providers] = await Promise.all([client.model.list(), client.provider.list()]);
+      catalog = { models: models.data, providers: providers.data };
+    }
+    const entries = catalog.models;
+    const providerNames = new Map(catalog.providers.map(provider => [provider.id, provider.name]));
     const refKey = (ref: ControlSettings['recentModels']) => {
       const fields: { providerID?: unknown; modelID?: unknown } | undefined = ref == null ? undefined : Object(ref);
       return `${fields?.providerID}/${fields?.modelID}`;

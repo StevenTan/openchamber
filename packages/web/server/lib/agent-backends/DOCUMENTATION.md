@@ -34,10 +34,17 @@ mobile clients use the host routes; the VS Code extension uses OpenCode.
   when sent. Its ACP configuration supplies the model and thinking-level catalog.
 - The host registry selects an adapter from the shared conversation index. Its
   records restore ownership at startup; preparation and ID adoption register it
-  before dispatch. OpenCode is the default owner. Session readers, dispatch,
-  model catalogs and question delivery use that registry. The conversation
+  before dispatch. OpenCode is the default owner. Runtime adapters expose one
+  `ConversationApi` for session reads, delivery, catalogs and forms. OpenCode's
+  SDK client belongs to its adapter factory; the shared context carries a
+  directory and request transport. The conversation
   catalog supplies shared session reads and host-owned metadata and archive
   operations around each backend's runtime adapter.
+- The host session service owns directory resolution, Chats directories, model
+  selection, knowledge synchronization, unarchiving and prompt delivery. OpenCode's
+  Auto, goal and worktree flows remain in its host session service. Application
+  control readers translate shared records to their existing message and form
+  contracts; assistant text remains available as content entries.
 - Creation adopts the composer's host conversation ID while retaining the
   prepared native session and its MCP credential. Credential resolution follows
   the adopted host ID.

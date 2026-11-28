@@ -14,11 +14,13 @@ import { registerConversationRoutes } from './conversation-routes.js';
 import { createTurnDiffRuntime } from '../turn-diffs/runtime.js';
 import { createToolPermissions } from '../agent-tool/permissions.js';
 import { registerToolPermissionRoutes } from '../agent-tool/permission-routes.js';
-import { createQuestionRuntime } from '../agent-question/src/runtime.js';
+import { createQuestionRuntime, createConversationQuestionSession } from '../agent-question/src/runtime.js';
 import { registerQuestionFormRoutes } from '../agent-question/src/mcp.js';
 import { createConversationStorage } from './conversation-storage.js';
 import { createConversationRuntime } from './conversation-runtime.js';
 import { createConversationCatalog } from './conversation-catalog.js';
+import { createApplicationSessions } from './sessions.js';
+import { createOpenChamberControlService } from '../openchamber-control/service.js';
 import { createConversationInput, createConversationQueue } from './conversation-input.js';
 
 test('conversation HTTP normalizes both backends and adopts the prepared native session', async t => {
@@ -52,6 +54,7 @@ test('conversation HTTP normalizes both backends and adopts the prepared native 
   const nativeID = draft.nativeID;
   const wire = { id: 'ses_standard', projectID: 'project', title: 'Standard', location: { directory }, agent: 'build', model: { providerID: 'codex', id: 'gpt' }, cost: 0, tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } }, time: { created: 1, updated: 1 } };
   const user = { id: 'msg_standard', type: 'user', text: 'Hello', files: [], time: { created: 2 } };
+  const assistant = { id: 'msg_standard_reply', type: 'assistant', agent: 'build', model: wire.model, content: [{ type: 'text', text: 'Standard reply' }], time: { created: 3, completed: 4 } };
   const calls = [];
   const upstreamForm = { id: 'frm_native', sessionID: wire.id, title: 'Choose', fields: [{ key: 'color', type: 'string' }], state: { status: 'pending' } };
   const upstreamPermission = { id: 'per_native', sessionID: wire.id, action: 'shell', resources: ['pwd'] };
@@ -78,7 +81,7 @@ test('conversation HTTP normalizes both backends and adopts the prepared native 
     if (req.path.includes('/form/') || req.path.includes('/permission/')) return res.status(204).end();
     if (req.path.endsWith('/missing')) return res.status(404).json({ _tag: 'SessionNotFoundError', message: 'Missing' });
     if (req.path === '/api/session' && req.method === 'GET') return res.json(req.query.cursor ? { data: [{ ...wire, id: 'ses_standard_next' }], cursor: {} } : { data: [wire], cursor: { next: 'next-page' } });
-    if (req.path.endsWith('/message') && req.method === 'GET') return res.json(req.query.cursor ? { data: [], cursor: {} } : { data: [user], cursor: { next: 'more' } });
+    if (req.path.endsWith('/message') && req.method === 'GET') return res.json(req.query.cursor ? { data: [], cursor: {} } : { data: [user, assistant], cursor: { next: 'more' } });
     if (req.path.endsWith('/message/msg_standard')) return res.json({ data: user });
     if (req.method === 'DELETE') return res.status(204).end();
     return res.json({ data: wire });
@@ -90,9 +93,10 @@ test('conversation HTTP normalizes both backends and adopts the prepared native 
   t.after(() => openCodeHistory.close());
   const app = express();
   const client = folder => createOpenCodeClient({ baseUrl: `http://127.0.0.1:${upstreamServer.address().port}`, directory: folder });
-  const catalog = createConversationCatalog(storage.catalog, { opencode: createOpenCodeAdapter(openCodeHistory), antigravity: createAntigravityAdapter(native) }, client, () => {});
+  const catalog = createConversationCatalog(storage.catalog, { opencode: createOpenCodeAdapter(openCodeHistory, client), antigravity: createAntigravityAdapter(native) }, () => {});
   const registry = createBackendRegistry(catalog.adapters, owners, native.ready, catalog.list);
-  const inputApi = (id, directory) => registry.forSession(id).conversations({ directory, client: client(directory) });
+  const application = createApplicationSessions({ openCode: async () => client(), registry });
+  const inputApi = (id, directory) => registry.forSession(id).conversations({ directory });
   const events = [];
   const queuedSent = Promise.withResolvers();
   const queueOptions = {
@@ -106,11 +110,11 @@ test('conversation HTTP normalizes both backends and adopts the prepared native 
   let input = createConversationInput({ queue, runtime: openCodeHistory, api: inputApi, publish: changes => events.push(...changes) });
   t.after(async () => { queue.stop(); await queue.flush(); });
   const permissions = createToolPermissions({ file: path.join(directory, 'permissions.json'), readPolicy: async sessionID => ({ directory: sessionID === 'elsewhere' ? '/elsewhere' : directory, projectDirectory: directory, rules: [] }), publish: () => {} });
-  const questions = createQuestionRuntime({ dataDir: directory, client: () => ({ session: native.questionSession }), globalEventHub: { subscribeEvent: () => () => {}, subscribeStatus: () => () => {} }, deliver: async ({ sessionID, ...context }, options) => { await input.deliver(sessionID, directory, { type: 'context', context }, options); }, isSessionArchived: async () => false, isEnabled: () => true, retryMs: 1 });
+  const questions = createQuestionRuntime({ dataDir: directory, client: sessionID => ({ session: createConversationQuestionSession(registry.forSession(sessionID).conversations({ directory })) }), globalEventHub: { subscribeEvent: () => () => {}, subscribeStatus: () => () => {} }, deliver: async ({ sessionID, ...context }, options) => { await input.deliver(sessionID, directory, { type: 'context', context }, options); }, isSessionArchived: async () => false, isEnabled: () => true, retryMs: 1 });
   t.after(() => questions.stop());
   registerQuestionFormRoutes(questions, app, express);
   registerToolPermissionRoutes(app, express, { permissions, directory: async req => req.query.directory, listNative: async () => ({ location: { directory }, data: [upstreamPermission] }) });
-  for (const phase of ['native', 'opencode']) registerConversationRoutes(app, express, { registry, client, phase, abortTools: () => {}, permissions, input: { prompt: (...args) => input.prompt(...args), inbox: (...args) => input.inbox(...args), cancel: (...args) => input.cancel(...args), deliver: (...args) => input.deliver(...args), cancelled: (...args) => input.cancelled(...args) } });
+  for (const phase of ['native', 'opencode']) registerConversationRoutes(app, express, { registry, phase, abortTools: () => {}, permissions, input: { prompt: (...args) => input.prompt(...args), inbox: (...args) => input.inbox(...args), cancel: (...args) => input.cancel(...args), deliver: (...args) => input.deliver(...args), cancelled: (...args) => input.cancelled(...args) } });
   const listener = app.listen(0, '127.0.0.1');
   await new Promise(resolve => listener.once('listening', resolve));
   t.after(() => new Promise(resolve => listener.close(resolve)));
@@ -200,6 +204,13 @@ test('conversation HTTP normalizes both backends and adopts the prepared native 
   assert.equal(messages.cursor.next, undefined);
   assert.equal(calls.findLast(call => call.path.endsWith('/message')).query.order, 'asc');
   assert.equal((await request(`${root}/${standard.id}/message/msg_standard`)).info.role, 'user');
+  const control = createOpenChamberControlService({
+    backendRegistry: registry, readSettingsFromDiskMigrated: async () => ({}), sanitizeProjects: () => [],
+    buildOpenCodeUrl: route => `http://127.0.0.1:${upstreamServer.address().port}${route}`, getOpenCodeAuthHeaders: () => ({}),
+    sessionService: {}, scheduledTaskService: {},
+  });
+  const reply = await control.execute('session.messages', { sessionId: standard.id, lastAssistant: true }, directory);
+  assert.equal(reply.messages[0].text, 'Standard reply');
   const context = await request(`${root}/${created.id}/context`, 'POST', { text: 'Context: ' });
   await request(`${root}/${created.id}/prompt`, 'POST', { id: 'msg_native', text: 'Hello', files: [], context, agents: [], skills: [{ id: 'http-skill' }] });
   await native.wait(created.id, new AbortController().signal);
@@ -330,9 +341,11 @@ test('conversation HTTP normalizes both backends and adopts the prepared native 
     assert.deepEqual(inbox.map(item => item.info.role), ['synthetic', 'user']);
     assert.equal(calls.slice(before).some(call => call.path.endsWith('/prompt')), false);
     nativeInbox = [{ id: 'msg_backend_pending', type: 'user', payload: { text: 'Native steering' }, time: { created: 1 }, delivery: 'steer' }];
+    assert.equal(await application.hasPendingInput(standard.id), true);
     assert.equal((await request(`${root}/${standard.id}/inbox`))[0].info.id, 'msg_backend_pending');
     await request(`${root}/${standard.id}/inbox/msg_backend_pending`, 'DELETE');
     assert.deepEqual(nativeInbox, []);
+    assert.equal(await application.hasPendingInput(standard.id), false);
     await request(`${root}/${standard.id}/prompt`, 'POST', { ...prompt, id: 'msg_standard_steer', text: 'Steer now', context: [], delivery: 'steer' });
     assert.equal(calls.findLast(call => call.path.endsWith('/prompt')).body.id, 'msg_standard_steer');
     standardBusy = false;
@@ -371,13 +384,13 @@ test('conversation HTTP normalizes both backends and adopts the prepared native 
       assert.equal(info.title, `Host ${session.backendID}`);
       assert.deepEqual(info.metadata, { pinned: true });
       assert.ok(info.time.archived);
-      assert.equal((await adapter.sessions(client).get(session.id)).title, info.title);
+      assert.equal((await application.get(session.id)).title, info.title);
       const stale = storage.catalog.record({ type: 'session.patched', properties: { sessionID: session.id, patch: { title: 'Native title', metadata: {}, time: { archived: null, updated: 123 } } } });
       assert.equal(stale.properties.patch.title, info.title);
       assert.deepEqual(stale.properties.patch.metadata, { pinned: true });
       assert.equal(stale.properties.patch.time.archived, info.time.archived);
       assert.equal((await request(`${root}?search=HOST&backendID=${session.backendID}${folder.replace('?', '&')}`)).sessions[0].id, session.id);
-      assert.equal((await adapter.sessions(client).list({ archived: true, directory })).data[0].id, session.id);
+      assert.equal((await application.list({ archived: true, directory, search: info.title })).data[0].id, session.id);
       await adapter.archive.setArchived(session.id, false);
       await adapter.metadata.write(session.id, {});
       assert.equal((await request(`${root}/${session.id}`)).time.archived, undefined);

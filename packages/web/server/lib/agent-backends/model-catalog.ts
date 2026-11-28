@@ -4,6 +4,7 @@ import type { createScheduledTaskService } from '../scheduled-tasks/service.js';
 export function createBackendModelCatalog(registry: BackendRegistry, readOpenCode: NonNullable<Parameters<typeof createScheduledTaskService>[0]['readModelCatalog']>): NonNullable<Parameters<typeof createScheduledTaskService>[0]['readModelCatalog']> {
   return async (directory: string, providerID?: string) => {
     await registry.ready;
-    return registry.forProvider(providerID).modelCatalog(readOpenCode)(directory, providerID);
+    const adapter = registry.forProvider(providerID);
+    return adapter.id === 'opencode' ? readOpenCode(directory) : (await adapter.conversations({ directory }).catalog()).models;
   };
 }

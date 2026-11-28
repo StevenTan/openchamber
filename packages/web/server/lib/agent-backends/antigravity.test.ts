@@ -165,16 +165,18 @@ test('ACP sessions retain streamed history and admit an async answer during a ru
   });
   const openCodeHistory = createConversationRuntime(storage);
   const conversationCatalog = createConversationCatalog(storage.catalog, {
-    opencode: createOpenCodeAdapter(openCodeHistory),
+    opencode: createOpenCodeAdapter(openCodeHistory, () => createOpenCodeClient({ baseUrl: 'http://127.0.0.1:1' })),
     antigravity: createAntigravityAdapter(backend),
-  }, () => createOpenCodeClient({ baseUrl: 'http://127.0.0.1:1' }), () => {});
+  }, () => {});
   const registry = createBackendRegistry(conversationCatalog.adapters, owners, backend.ready, conversationCatalog.list);
-  const service = createBackendSessionService(openCodeService, registry, async () => true, createChatsScope(path.join(directory, 'chats')), async (id, _directory, delivery) => deliverConversation(createAntigravityConversations(backend, directory), id, delivery));
+  const service = createBackendSessionService({ openCode: openCodeService, registry, syncKnowledge: async () => true, chatsScope: createChatsScope(path.join(directory, 'chats')), deliver: async (id, _directory, delivery) => deliverConversation(createAntigravityConversations(backend, directory), id, delivery), directories: { readSettingsFromDiskMigrated: async () => ({}), sanitizeProjects: () => [], validateDirectoryPath: async value => ({ ok: true, directory: value ?? directory }) } });
   const selected = await service.create({ backendID: 'opencode', model: 'antigravity/second', directory });
   assert.equal(selected.agent, 'antigravity');
   assert.deepEqual(selected.model, { providerID: 'antigravity', modelID: 'second' });
   const beforeInput = userInputs;
-  await service.send(session.id, { prompt: 'Agent follow-up', promptedBySessionId: 'ses_sender' });
+  const previousAssistant = (await backend.messages(session.id, { order: 'desc', limit: 1 })).items[0]?.info.id;
+  const followup = await service.send(session.id, { prompt: 'Agent follow-up', promptedBySessionId: 'ses_sender' });
+  assert.equal(followup.baselineAssistantMessageId, previousAssistant);
   await backend.wait(session.id, new AbortController().signal);
   assert.equal(userInputs, beforeInput);
   await service.send(session.id, { prompt: 'User follow-up' });
@@ -182,11 +184,12 @@ test('ACP sessions retain streamed history and admit an async answer during a ru
   assert.equal(userInputs, beforeInput + 1);
   assert.equal(userInputDirectory, directory);
   const sessions = createApplicationSessions({ openCode: async () => { throw new Error('OpenCode is unavailable'); }, registry });
-  await registry.forSession(session.id).question(() => { throw new Error('OpenCode is unavailable'); }).get({ sessionID: session.id });
+  await registry.forSession(session.id).conversations({}).get(session.id);
   assert.equal((await sessions.get(session.id)).id, session.id);
   assert.deepEqual(await sessions.active(session.id), {});
   const history = await sessions.messages(session.id, { order: 'desc', limit: 1 });
   assert.equal(history.data[0]?.type, 'assistant');
+  assert.equal(history.data[0]?.content?.[0]?.text, history.data[0]?.text);
   assert.ok(history.cursor?.next);
   assert.equal((await sessions.messages(session.id, { order: 'desc', limit: 1, cursor: history.cursor.next })).data[0]?.id, session.turns.at(-1)?.id);
   const projectConfigRuntime = createProjectConfigRuntime({ fsPromises: fs, path, projectsDirPath: path.join(directory, 'projects') });
@@ -194,7 +197,7 @@ test('ACP sessions retain streamed history and admit an async answer during a ru
     name: 'Scheduled prompt', enabled: false, schedule: { kind: 'daily', times: ['03:00'], timezone: 'UTC' }, execution: { prompt: 'scheduled input', useDefaults: true },
   });
   const scheduler = createScheduledTasksRuntime({
-    deliver: (id, folder, input) => deliverConversation(registry.forSession(id).conversations({ directory: folder, client: createOpenCodeClient({ baseUrl: 'http://127.0.0.1:1' }) }), id, input),
+    deliver: (id, folder, input) => deliverConversation(registry.forSession(id).conversations({ directory: folder }), id, input),
     projectConfigRuntime, listProjects: async () => [{ id: 'project', path: directory }], antigravity: backend,
     buildOpenCodeUrl: route => `http://127.0.0.1:1${route}`, getOpenCodeAuthHeaders: () => ({}),
     waitForOpenCodeReady: async () => { throw new Error('OpenCode is unavailable'); },

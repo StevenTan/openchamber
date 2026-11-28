@@ -1,5 +1,3 @@
-import type { OpenCodeClient, SessionInfo } from '@opencode/client';
-import type { Session } from '@openchamber/sdk/conversations/model';
 import type { SessionPatch, SyncEvent } from '@openchamber/sdk/conversations/events';
 import type { SessionPage } from '@openchamber/sdk/conversations/http';
 import type { BackendAdapter, BackendID, BackendRuntime } from './contracts.js';
@@ -7,13 +5,11 @@ import type { ConversationIndex, ConversationListing } from './conversation-inde
 import { z } from 'zod';
 import { hasTag } from '../openchamber-sessions/contracts.js';
 
-export const sessionInfo = ({ directory, backendID: _backendID, ...info }: Session): SessionInfo => ({ ...info, location: { directory } });
-
-export function createConversationCatalog(index: ConversationIndex, runtimes: Record<BackendID, BackendRuntime>, client: () => OpenCodeClient, publish: (events: SyncEvent[], directory: string) => void) {
+export function createConversationCatalog(index: ConversationIndex, runtimes: Record<BackendID, BackendRuntime>, publish: (events: SyncEvent[], directory: string) => void) {
   let imported: Promise<void> | undefined;
   let spaces: SessionPage['spaces'];
   const prepare = () => imported ??= (async () => {
-    const api = runtimes.opencode.conversations({ client: client() });
+    const api = runtimes.opencode.conversations({});
     let cursor: string | undefined;
     do {
       const page = await api.list({ global: true, limit: 100, order: 'asc', cursor });
@@ -22,7 +18,7 @@ export function createConversationCatalog(index: ConversationIndex, runtimes: Re
       cursor = page.cursor.next;
     } while (cursor);
   })().catch(error => { imported = undefined; throw error; });
-  const get = async (id: string, backendID: BackendID) => index.get(id) ?? index.save(await runtimes[backendID].conversations({ client: client() }).get(id), backendID);
+  const get = async (id: string, backendID: BackendID, options?: { signal: AbortSignal }) => index.get(id) ?? index.save(await runtimes[backendID].conversations({}).get(id, options), backendID);
   const change = async (id: string, backendID: BackendID, fields: Parameters<ConversationIndex['change']>[2], patch: SessionPatch) => {
     const info = index.change(id, await get(id, backendID), fields);
     publish([{ type: 'session.patched', properties: { sessionID: id, patch } }], info.directory);
@@ -56,23 +52,6 @@ export function createConversationCatalog(index: ConversationIndex, runtimes: Re
           await change(id, runtime.id, { metadata: value }, { metadata: value });
         },
       },
-      sessions: factory => ({
-        ...runtime.sessions(factory),
-        get: async id => sessionInfo(await get(id, runtime.id)),
-        async list(input) {
-          const page = await list({ ...input, backendID: runtime.id });
-          return { data: page.sessions.map(sessionInfo), cursor: { next: page.cursor.next ?? null } };
-        },
-        rename,
-      }),
-      dispatch: context => {
-        const dispatch = runtime.dispatch(context);
-        return {
-          ...dispatch,
-          async create(...args) { const result = await dispatch.create(...args); await get(result.sessionId, runtime.id); return result; },
-          async fork(...args) { const result = await dispatch.fork(...args); await get(result.sessionId, runtime.id); return result; },
-        };
-      },
       conversations: options => {
         const api = runtime.conversations(options);
         return {
@@ -83,7 +62,7 @@ export function createConversationCatalog(index: ConversationIndex, runtimes: Re
           },
           async fork(id, before) { return index.save(await api.fork(id, before), runtime.id); },
           list: input => list({ ...input, directory: options.directory, backendID: runtime.id }),
-          get: id => get(id, runtime.id),
+          get: (id, options) => get(id, runtime.id, options),
           rename,
         };
       },

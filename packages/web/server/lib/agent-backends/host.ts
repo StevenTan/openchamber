@@ -7,7 +7,7 @@ import { createBackendMcpIdentity } from './mcp-identity.js';
 import { resolveOpenCodeMcpContext } from '../opencode/mcp-context.js';
 import { createManagedAgentTools } from '../opencode/managed-agent-tools.js';
 import type { AcpConversationEvent } from '@openchamber/sdk/agent-backends';
-import { createQuestionRuntime } from '../agent-question/src/runtime.js';
+import { createQuestionRuntime, createConversationQuestionSession } from '../agent-question/src/runtime.js';
 import type { OpenCodeSessionArchive } from '../openchamber-sessions/session-archive.js';
 import { configureAntigravityQuotaReader } from '../quota/providers/antigravity/index.js';
 import { createTurnDiffRuntime } from '../turn-diffs/runtime.js';
@@ -94,9 +94,9 @@ export function createAgentBackendHost(options: Options) {
     changed: async (sessionID, call) => { history.tool(sessionID, call, storage.catalog.get(sessionID)?.directory ?? ''); },
   });
   let conversationFetch: typeof fetch | undefined;
-  const catalog = createConversationCatalog(storage.catalog, { opencode: createOpenCodeAdapter(history), antigravity: createAntigravityAdapter(backend) }, () => options.openCodeClient(undefined, conversationFetch), stream.publish);
+  const catalog = createConversationCatalog(storage.catalog, { opencode: createOpenCodeAdapter(history, (directory, requestFetch) => options.openCodeClient(directory, requestFetch ?? conversationFetch)), antigravity: createAntigravityAdapter(backend) }, stream.publish);
   const registry = createBackendRegistry(catalog.adapters, owners, backend.ready, catalog.list);
-  const input = createConversationInput({ queue: options.queue, runtime: history, api: (sessionID, directory) => registry.forSession(sessionID).conversations({ directory, client: options.openCodeClient(directory, conversationFetch) }), publish: stream.publish });
+  const input = createConversationInput({ queue: options.queue, runtime: history, api: (sessionID, directory) => registry.forSession(sessionID).conversations({ directory, fetch: conversationFetch }), publish: stream.publish });
   const applicationDirectory = (sessionID: string) => backend.lookup(sessionID)?.directory;
   const toolOptions = {
     turnDiffs,
@@ -111,7 +111,7 @@ export function createAgentBackendHost(options: Options) {
     const directory = applicationDirectory(sessionID);
     return directory ? { directory, projectDirectory: directory, rules: [] } : undefined;
   };
-  const conversations = { registry, client: options.openCodeClient, abortTools: (id: string) => options.tools().abortSession(id), permissions: { list: (directory?: string) => options.tools().permissions.list(directory) }, skillDirectories: () => options.skillDirectories?.() ?? [], input };
+  const conversations = { registry, abortTools: (id: string) => options.tools().abortSession(id), permissions: { list: (directory?: string) => options.tools().permissions.list(directory) }, skillDirectories: () => options.skillDirectories?.() ?? [], input };
   return {
     backend, registry, stream, input,
     registerRoutes(app: Application) {
@@ -135,7 +135,10 @@ export function createAgentBackendHost(options: Options) {
       const questionRuntime = createQuestionRuntime({
         dataDir: toolInput.questionDataDir, globalEventHub: options.hub,
         isSessionArchived: toolInput.isSessionArchived, isEnabled: toolInput.isEnabled,
-        client: async sessionID => { await registry.ready; return { session: registry.forSession(sessionID).question(toolInput.client) }; },
+        client: async sessionID => {
+          await registry.ready;
+          return { session: createConversationQuestionSession(registry.forSession(sessionID).conversations({})) };
+        },
         deliver: async ({ sessionID, ...context }, requestOptions) => { await input.deliver(sessionID, undefined, { type: 'context', context }, requestOptions); },
       });
       const agentToolRuntime = createManagedAgentTools({

@@ -2,10 +2,10 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { createHash } from "node:crypto";
 import { z } from "zod";
-import type { SessionApi } from "@opencode/client/promise/api";
 import { createMessageId } from "../../dispatch-results/runtime.js";
 import { createQuestionPluginSource, questionInput } from "./plugin.js";
 import type { ConversationContext } from "../../agent-backends/conversation-delivery.js";
+import type { ConversationApi, ConversationForms } from "../../agent-backends/conversation-contract.js";
 
 const entrySchema = z.object({
   id: z.string().min(1),
@@ -50,14 +50,14 @@ export interface QuestionSessionApi {
   get(input: { sessionID: string }, options?: { signal: AbortSignal }): Promise<void>;
   form: {
     get(input: { sessionID: string; formID: string }, options?: { signal: AbortSignal }): Promise<{ state: { status: string; answer?: Answer } }>;
-    create(input: Parameters<SessionApi['form']['create']>[0], options?: { signal: AbortSignal }): Promise<void>;
-    reply(input: Parameters<SessionApi['form']['reply']>[0], options?: { signal: AbortSignal }): Promise<void>;
-    cancel(input: Parameters<SessionApi['form']['cancel']>[0], options?: { signal: AbortSignal }): Promise<void>;
+    create: ConversationForms['create'];
+    reply: ConversationForms['reply'];
+    cancel: ConversationForms['cancel'];
   };
 }
-export function createOpenCodeQuestionSession(api: Pick<SessionApi, 'get' | 'form'>): QuestionSessionApi {
+export function createConversationQuestionSession(api: Pick<ConversationApi, 'get' | 'form'>): QuestionSessionApi {
   return {
-    get: async (input, options) => { await api.get(input, options); },
+    get: async (input, options) => { await api.get(input.sessionID, options); },
     form: {
       async get(input, options) { const form = await api.form.get(input, options); return { state: { status: form.state.status, ...form.state.status === 'answered' && { answer: z.record(z.string(), z.string()).parse(form.state.answer) } } }; },
       create: async (input, options) => { await api.form.create(input, options); },
@@ -131,7 +131,7 @@ export function createQuestionRuntime({ dataDir, client, globalEventHub, isSessi
     sessionID: entry.sessionID,
     title: entry.input.questions[0].title,
     metadata: { kind: "openchamber-async-question", callID: entry.callID, order: entry.order },
-    fields: [field(entry.input.questions[0], 0), ...entry.input.questions.slice(1).map((question, index) => field(question, index + 1))] satisfies Parameters<SessionApi["form"]["create"]>[0]["fields"],
+    fields: [field(entry.input.questions[0], 0), ...entry.input.questions.slice(1).map((question, index) => field(question, index + 1))] satisfies Parameters<ConversationForms["create"]>[0]["fields"],
   });
   const resolvedEntry = (entry: Entry, messageID: string, answer?: Answer): Entry => {
     if (entry.resolution.status !== "pending") {

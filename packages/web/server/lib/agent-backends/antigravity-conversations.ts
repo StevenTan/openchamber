@@ -78,15 +78,17 @@ export function createAntigravityConversations(backend: ReturnType<typeof create
       options?.signal.throwIfAborted();
       await backend.send(sessionID, { ...input, role: 'synthetic', id: input.id ?? createMessageId(Date.now()), files: [], context: input.context ?? [] }, 'synthetic');
     },
-    interrupt: id => backend.abort(id),
+    async interrupt(id) {
+      const interrupted = Boolean(backend.statuses()[id]);
+      await backend.abort(id);
+      return { interrupted };
+    },
     catalog: async sessionID => acpCatalog(await (sessionID ? backend.get(sessionID) : backend.prepare(directory ?? os.homedir()))),
     providers: async () => [{ id: 'antigravity', name: 'Antigravity', activation: 'enabled', package: 'antigravity' }],
     agents: async () => [{ id: 'antigravity', name: 'antigravity', displayName: 'Antigravity', request: { settings: {}, headers: {}, body: {} }, mode: 'primary', hidden: false, permissions: [] }],
     pendingForms: async () => (await backend.list(directory)).flatMap(session => session.forms.filter(form => form.state.status === 'pending').map(projectForm)),
     pendingPermissions: async () => [],
     replyPermission: async () => { throw new OpenChamberControlError('Permission request not found', 404); },
-    replyForm: (sessionID, formID, answer) => backend.questionSession.form.reply({ sessionID, formID, answer }),
-    cancelForm: (sessionID, formID) => backend.questionSession.form.cancel({ sessionID, formID }),
     async location() {
       const folder = directory ?? os.homedir();
       return { directory: folder, project: { id: folder, directory: folder, canonical: await fs.realpath(folder) } };
@@ -99,5 +101,13 @@ export function createAntigravityConversations(backend: ReturnType<typeof create
     clearRevert: id => backend.clearRevert(id),
     commitRevert: id => backend.commitRevert(id),
     fork: async (id, before) => acpSession(await backend.fork(id, before)),
+    form: {
+      ...backend.questionSession.form,
+      async get(input) {
+        const form = await backend.questionSession.form.get(input);
+        return { fields: form.fields.map(projectField), state: form.state };
+      },
+      list: async ({ sessionID }) => (await backend.get(sessionID)).forms.filter(form => form.state.status === 'pending').map(form => ({ id: z.string().parse(form.id), state: form.state })),
+    },
   };
 }

@@ -1,106 +1,10 @@
-import { asNonEmptyString } from '../shared/guards.js';
-import { createMessageId } from '../dispatch-results/runtime.js';
-import { resolveRequestedModel } from '../openchamber-sessions/requested-model.js';
-import { OpenChamberControlError } from '../openchamber-control/error.js';
-import type { SessionPayload, ExistingResult, CreateResult } from '../openchamber-sessions/routes.js';
+import type { BackendRuntime } from './contracts.js';
 import type { createAntigravityBackend } from './antigravity.js';
-import { CHATS_SCOPE_PUBLIC_ID } from '../scheduled-tasks/chats-scope.js';
-import { z } from 'zod';
-import type { BackendAdapter, BackendRuntime, DispatchContext } from './contracts.js';
 import { createAntigravityConversations } from './antigravity-conversations.js';
-
-function createDispatch(backend: ReturnType<typeof createAntigravityBackend>, { openCode, syncKnowledge, chatsScope, deliver }: DispatchContext): ReturnType<BackendAdapter['dispatch']> {
-  const selection = async (sessionID: string, payload: SessionPayload) => {
-    const model = resolveRequestedModel(payload);
-    const variant = asNonEmptyString(payload.variant);
-    const session = await backend.get(sessionID);
-    const current = session.config.find(option => option.category === 'model' && option.type === 'select');
-    const modelID = model?.modelID ?? (current?.type === 'select' ? current.currentValue : '');
-    if (model || variant) await backend.model(sessionID, modelID, variant);
-    return { providerID: 'antigravity', modelID };
-  };
-  const send = async (sessionID: string, payload: SessionPayload): Promise<ExistingResult> => {
-    if (payload.goal) throw new OpenChamberControlError('This backend does not support goal mode', 400);
-    const session = await backend.get(sessionID);
-    const prompt = asNonEmptyString(payload.prompt);
-    if (!prompt) throw new OpenChamberControlError('prompt is required', 400);
-    const model = await selection(sessionID, payload);
-    const turn = session.turns.at(-1);
-    const followup = turn?.followups.at(-1);
-    const baselineAssistantMessageId = followup ? `${followup.id}_assistant` : turn?.assistantID;
-    if (session.archived) await backend.archive.setArchived(sessionID, false);
-    await syncKnowledge(sessionID, session.directory);
-    await deliver(sessionID, session.directory, { type: 'prompt', prompt: { id: asNonEmptyString(payload.messageId) ?? createMessageId(Date.now()), text: prompt, files: [], context: [], agents: [], skills: [] }, source: payload.promptedBySessionId ? 'synthetic' : 'user' });
-    return { action: 'send', sessionId: sessionID, directory: session.directory, model, agent: 'antigravity', promptDispatched: true, dispatchedAsCommand: false,
-      ...baselineAssistantMessageId && { baselineAssistantMessageId } };
-  };
-  return {
-    async create(payload: SessionPayload = {}, options: Parameters<typeof openCode.create>[1] = {}): Promise<CreateResult> {
-      if (payload.goal) throw new OpenChamberControlError('This backend does not support goal mode', 400);
-      if (payload.worktree || payload.pullRequest || options.operatorParentId) throw new OpenChamberControlError('This backend does not support worktree creation or child sessions', 400);
-      const chats = (payload.projectId ?? payload.projectID) === CHATS_SCOPE_PUBLIC_ID;
-      if (chats && asNonEmptyString(payload.directory)) throw new OpenChamberControlError('Provide only one of projectId or directory', 400);
-      const directory = chats ? await chatsScope.createChatDirectory() : await openCode.resolveDirectory(payload);
-      const title = asNonEmptyString(payload.title);
-      let session;
-      try { session = await backend.create(directory, title ?? undefined); }
-      catch (error) { if (chats) await chatsScope.discardChatDirectory(directory); throw error; }
-      const selected = await selection(session.id, payload);
-      if (asNonEmptyString(payload.prompt)) return send(session.id, payload);
-      return { sessionId: session.id, directory, model: selected, agent: 'antigravity', promptDispatched: false, dispatchedAsCommand: false, ...title && { title } };
-    },
-    send: (sessionID, payload) => send(asNonEmptyString(sessionID) ?? '', payload ?? {}),
-    async fork(sessionID, payload = {}) {
-      const input = payload ?? {};
-      const sourceID = asNonEmptyString(sessionID) ?? '';
-      const session = await backend.fork(sourceID, asNonEmptyString(input.messageId) ?? undefined);
-      const result = await send(session.id, input);
-      return { ...result, action: 'fork', sourceSessionId: sourceID };
-    },
-    queueBackend: sessionID => ({
-      isIdle: async () => { await backend.get(sessionID); return !backend.statuses()[sessionID]; },
-    }),
-  };
-}
 
 export function createAntigravityAdapter(backend: ReturnType<typeof createAntigravityBackend>): BackendRuntime {
   return {
     id: 'antigravity', providers: ['antigravity'],
-    sessions: () => ({
-      active: async () => backend.statuses(),
-      async messages(sessionID, input) {
-        const page = await backend.messages(sessionID, { ...input, order: input.order ?? 'asc' });
-        return { data: page.items.map(({ info, parts }) => ({ id: info.id, type: info.role,
-          text: parts.flatMap(part => part.type === 'text' ? [part.text] : []).join(''), time: info.time,
-          ...info.role === 'assistant' && { model: { providerID: info.providerID, id: info.modelID } },
-        })), cursor: { next: page.cursor.next ?? null } };
-      },
-      async interrupt(sessionID) {
-        const interrupted = Boolean(backend.statuses()[sessionID]);
-        await backend.abort(sessionID);
-        return { interrupted };
-      },
-      hasPendingInput: async () => false,
-      forms: async () => ({
-        ...backend.questionSession.form,
-        list: async ({ sessionID }) => (await backend.get(sessionID)).forms.filter(form => form.state.status === 'pending').map(form => ({ id: z.string().parse(form.id), state: form.state })),
-      }),
-    }),
-    dispatch: context => createDispatch(backend, context),
-    modelCatalog: () => async directory => {
-      const session = await backend.prepare(directory);
-      const model = session.config.find(option => option.category === 'model' && option.type === 'select');
-      return model?.type === 'select' ? model.options.flatMap(option => 'group' in option ? option.options : [option]).map(option => ({ providerID: 'antigravity', id: option.value })) : [];
-    },
-    question: () => backend.questionSession,
-    conversations: options => createAntigravityConversations(backend, options.directory),
-    async models(_client, directory, sessionID) {
-      const session = await (sessionID ? backend.get(sessionID) : backend.prepare(directory));
-      const model = session.config.find(option => option.category === 'model' && option.type === 'select');
-      const thought = session.config.find(option => option.category === 'thought_level' && option.type === 'select');
-      const variants = thought?.type === 'select' ? thought.options.flatMap(option => 'group' in option ? option.options : [option]).map(option => ({ id: option.value })) : [];
-      const models = model?.type === 'select' ? model.options.flatMap(option => 'group' in option ? option.options : [option]).map(option => ({ id: option.value, providerID: 'antigravity', name: option.name, variants })) : [];
-      return { models, providers: new Map([['antigravity', 'Antigravity']]) };
-    },
+    conversations: ({ directory }) => createAntigravityConversations(backend, directory),
   };
 }

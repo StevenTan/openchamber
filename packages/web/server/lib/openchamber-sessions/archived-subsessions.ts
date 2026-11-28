@@ -1,6 +1,6 @@
 import { sessionParentId } from '../session-lineage.js';
 import type { SessionListInput, SessionsResponse } from '@opencode/client';
-import type { SessionReader } from '../agent-backends/contracts.js';
+import type { SessionReader } from '../agent-backends/sessions.js';
 import type { SessionClient } from './opencode-client-contract.js';
 import type { createSessionArchive } from './session-archive.js';
 import { hasMessage } from './contracts.js';

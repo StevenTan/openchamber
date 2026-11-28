@@ -1268,7 +1268,7 @@ const sessionWorkRuntime = createSessionWorkRuntime({
   chatRoots: [path.join(OPENCHAMBER_USER_CONFIG_ROOT, 'chats'), OPENCHAMBER_CHATS_DIR],
   lineage: sessionLineage,
   activityProbe: createSessionActivityProbe({ buildOpenCodeUrl, getOpenCodeAuthHeaders, timeoutMs: 2_000 }),
-  readSession: sessionID => readNativeWorkSession(agentBackendHost.registry, sessionID, async () => openCodeSessionClient('')),
+  readSession: sessionID => readNativeWorkSession(agentBackendHost.registry, sessionID),
 });
 
 const spacePermissionDefaultFile = process.env.OPENCHAMBER_SPACE_PERMISSION_DEFAULT_FILE;
@@ -2163,7 +2163,7 @@ function executeServiceControl(action: string, input?: ControlInput, contextDire
   return openChamberControlService.execute(action, input, contextDirectory, options);
 }
 
-const applicationSessionService = createBackendSessionService(openChamberSessionService, agentBackendHost.registry, sessionKnowledgeRuntime.sync, scheduledChatsScope, (...args) => agentBackendHost.input.deliver(...args));
+const applicationSessionService = createBackendSessionService({ openCode: openChamberSessionService, registry: agentBackendHost.registry, syncKnowledge: sessionKnowledgeRuntime.sync, chatsScope: scheduledChatsScope, deliver: (...args) => agentBackendHost.input.deliver(...args), directories: { readSettingsFromDiskMigrated, sanitizeProjects: sanitizeProjectList, validateDirectoryPath, chatsScope: scheduledChatsScope } });
 const openChamberControlService = createOpenChamberControlService({
   backendRegistry: agentBackendHost.registry,
   replyToolPermission: async input => agentToolRuntime?.permissions.reply(input.sessionID, input.requestID, input.decision, input.message) ?? false,
