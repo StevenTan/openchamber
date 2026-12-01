@@ -1,3 +1,4 @@
+import { isUserInput } from '@openchamber/sdk/conversations/input-origin';
 import { AGENT_MCP_SERVERS } from '../../agent-tool/catalog.js';
 import fs from "node:fs/promises";
 import path from "node:path";
@@ -16,7 +17,7 @@ import { authorizeCommand } from './permissions.js';
 import type { ToolPermissions } from '../../agent-tool/permissions.js';
 
 const streamEvent = z.discriminatedUnion("type", [
-  z.object({ type: z.enum(["session.inbox.enqueued", "openchamber.session.input", "session.deleted"]), data: z.object({ sessionID: z.string() }) }),
+  z.object({ type: z.enum(["openchamber.session.input", "session.deleted", "message.updated"]), properties: z.object({ sessionID: z.string(), info: z.object({ role: z.string() }).passthrough().optional() }) }),
   z.object({ type: z.enum(["connect", "disconnect", "error", "initial-error"]) }),
 ]);
 
@@ -102,15 +103,6 @@ export function createCommandToolRuntime({
     return response;
   };
 
-  const reset = () => {
-    closed = false;
-    clock.close();
-    clock = createSleepClock({ hasPendingInput });
-    void closeResources().catch((error) =>
-      console.error("[agent-command] process cleanup failed:", error.message),
-    );
-  };
-
   const execute = async (
     tool: CommandToolName,
     input: CommandArguments,
@@ -194,7 +186,6 @@ export function createCommandToolRuntime({
     mcp,
     wait: async (sessionID: string) => { await managers.get(sessionID)?.wait(); },
     registerRoutes,
-    reset,
     close: () => {
       closed = true;
       clock.close();
@@ -205,8 +196,8 @@ export function createCommandToolRuntime({
       const parsed = streamEvent.safeParse(payload);
       if (!parsed.success) return;
       const event = parsed.data;
-      if (event.type === "session.inbox.enqueued" || event.type === "openchamber.session.input") clock.interrupt(event.data.sessionID);
-      if (event.type === "session.deleted") return releaseSession(event.data.sessionID)
+      if (event.type === "openchamber.session.input" || (event.type === "message.updated" && event.properties.info && isUserInput(event.properties.info))) clock.interrupt(event.properties.sessionID);
+      if (event.type === "session.deleted") return releaseSession(event.properties.sessionID)
         .catch(error => console.error("[agent-command] session cleanup failed:", error.message));
       if (event.type === "connect" && clock.signal.aborted) clock = createSleepClock({ hasPendingInput });
       if (event.type === "disconnect" || event.type === "error") clock.close(new Error("Input event stream failed"));

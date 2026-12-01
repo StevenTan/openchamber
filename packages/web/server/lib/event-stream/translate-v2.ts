@@ -1,3 +1,6 @@
+import { injectedConversationPayload } from '@openchamber/sdk/conversations/stream';
+import type { SyncEvent } from '@openchamber/sdk/conversations/events';
+import { z } from 'zod';
 import { sessionParentId } from '../session-lineage.js';
 import { isJsonObject as isRecord, isString, isNumber } from './guards.js';
 import type { JsonObject, JsonValue } from './contracts.js';
@@ -31,7 +34,7 @@ const ABORTED_ERROR = {
   message: 'The running turn was interrupted.',
 };
 
-export function translateWireEvent(payload: JsonValue) {
+function translateOpenCodeWireEvent(payload: JsonValue) {
   if (!isRecord(payload)) return [];
   const type = trimmed(payload.type);
   if (!type) return [];
@@ -289,9 +292,43 @@ export function translateWireEvent(payload: JsonValue) {
   }
 }
 
-export type TranslatedEvent = ReturnType<typeof translateWireEvent>[number];
+export type TranslatedEvent = ReturnType<typeof translateOpenCodeWireEvent>[number];
 
 export function forwardTranslatedWireEvent(payload: JsonValue, handle: ((event: TranslatedEvent) => void) | null | undefined) {
   if (!handle) return;
   for (const translated of translateWireEvent(payload)) handle(translated);
+}
+
+
+function translateConversationEvent(value: SyncEvent, directory: string): TranslatedEvent[] {
+  const base = { id: '', created: Date.now() };
+  const properties = { directory };
+  switch (value.type) {
+    case 'session.created':
+      return [{ ...base, type: 'session.created', properties: { ...properties, sessionID: value.properties.info.id, info: z.record(z.string(), z.json()).parse(value.properties.info) } }];
+    case 'session.patched':
+      return [{ ...base, type: 'session.updated', properties: { ...properties, sessionID: value.properties.sessionID, info: { ...z.record(z.string(), z.json()).parse(value.properties.patch), id: value.properties.sessionID } } }];
+    case 'session.deleted':
+      return [{ ...base, type: 'session.deleted', properties: { ...properties, sessionID: value.properties.sessionID, info: { id: value.properties.sessionID } } }];
+    case 'session.forked':
+      return [{ ...base, type: 'session.forked', properties: { ...properties, ...value.properties } }];
+    case 'session.status':
+      return [{ ...base, type: 'session.status', properties: { ...properties, sessionID: value.properties.sessionID, status: { ...value.properties.status }, ...value.properties.turnStart && { turnStartedAt: value.properties.turnStart.at } } }];
+    case 'session.idle':
+      return [{ ...base, type: 'session.idle', properties: { ...properties, sessionID: value.properties.sessionID, ...value.properties.outcome === 'interrupted' && { aborted: true } } }];
+    case 'session.error':
+      return [{ ...base, type: 'session.error', properties: { ...properties, sessionID: value.properties.sessionID, error: toServerError(z.record(z.string(), z.json()).parse(value.properties.error)) } }];
+    case 'message.updated':
+      return [{ ...base, type: 'message.updated', properties: { ...properties, sessionID: value.properties.info.sessionID, info: z.record(z.string(), z.json()).parse(value.properties.info) } }];
+    case 'message.patched':
+      return [{ ...base, type: 'message.updated', properties: { ...properties, sessionID: value.properties.sessionID, info: { ...z.record(z.string(), z.json()).parse(value.properties.patch), id: value.properties.messageID, sessionID: value.properties.sessionID } } }];
+    default:
+      return [];
+  }
+}
+
+export function translateWireEvent(payload: JsonValue): TranslatedEvent[] {
+  const injected = injectedConversationPayload(payload);
+  if (injected?.kind === 'events') return injected.events.flatMap(item => translateConversationEvent(item.event, item.directory ?? ''));
+  return translateOpenCodeWireEvent(payload);
 }

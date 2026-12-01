@@ -49,7 +49,7 @@ export function copyAntigravityHistory(storage: ConversationStorage, from: strin
     const remap = (id: string) => z.string().parse(ids.get(id));
     for (const row of db.iterate('SELECT data FROM turns ORDER BY sequence')) {
       const turn: AcpTurn = JSON.parse(z.string().parse(row.data));
-      for (const input of turn.followups) ids.set(`${input.id}_assistant`, `${remap(input.id)}_assistant`);
+      for (const input of turn.inputs) if (input.assistantID === `${input.id}_assistant`) ids.set(input.assistantID, `${remap(input.id)}_assistant`);
     }
     db.transaction(() => {
       db.run('DELETE FROM turn_diffs WHERE turn_id NOT IN (SELECT id FROM turns)');
@@ -57,12 +57,9 @@ export function copyAntigravityHistory(storage: ConversationStorage, from: strin
         const turn: AcpTurn = JSON.parse(z.string().parse(row.data));
         const originalID = turn.id;
         turn.id = remap(turn.id);
-        turn.assistantID = remap(turn.assistantID);
-        turn.inputContext = turn.inputContext?.map(item => ({ ...item, id: remap(z.string().parse(item.id)) }));
-        turn.followups = turn.followups.map(item => ({ ...item, id: remap(item.id), inputContext: item.inputContext?.map(context => ({ ...context, id: remap(z.string().parse(context.id)) })) }));
+        turn.inputs = turn.inputs.map(input => ({ ...input, id: remap(input.id), assistantID: remap(input.assistantID), contextIDs: input.contextIDs.map(remap) }));
         if (turn.fileDiff) turn.fileDiff = { ...turn.fileDiff, turnID: turn.id };
-        const summary = { ...turn, text: '', files: [], updates: [], followups: turn.followups.map(input => ({ ...input, text: '', files: [], inputContext: [] })), toolCalls: [], inputContext: [] };
-        db.run('UPDATE turns SET session_id = ?, id = ?, summary = ?, data = ? WHERE id = ?', [to, turn.id, JSON.stringify(summary), JSON.stringify(turn), originalID]);
+        db.run('UPDATE turns SET session_id = ?, id = ?, summary = ?, data = ? WHERE id = ?', [to, turn.id, JSON.stringify(turn), JSON.stringify(turn), originalID]);
         const diff = storage.diff(to, originalID);
         if (diff) {
           db.run('DELETE FROM turn_diffs WHERE turn_id = ?', [originalID]);

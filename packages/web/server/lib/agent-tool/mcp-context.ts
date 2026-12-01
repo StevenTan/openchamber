@@ -10,6 +10,7 @@ export interface McpCallContext {
   signal: AbortSignal;
   messageID?: string | undefined;
   partID?: string | undefined;
+  turnID?: string | undefined;
   record?<Result extends CallToolResult>(namespace: string, name: string, input: NonNullable<CallToolRequest['params']['arguments']>, execute: (progress: McpProgress) => Promise<Result>): Promise<Result>;
 }
 export type ResolveMcpContext = (request: McpInvocation) => McpCallContext;

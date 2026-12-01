@@ -527,7 +527,6 @@ export const createAgentToolRuntime = (dependencies: AgentToolDependencies) => {
     if (!Number.isInteger(port) || port === null || port <= 0) {
       throw new Error('OpenChamber listener port is unavailable for managed tool injection');
     }
-    commandToolRuntime.reset();
     activeToken = crypto.randomBytes(32).toString('base64url');
     return {
       OPENCHAMBER_AGENT_TOOL_URL: `http://${callbackHost()}:${port}/api/openchamber/agent-tool`,

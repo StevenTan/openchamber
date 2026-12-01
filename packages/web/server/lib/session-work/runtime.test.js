@@ -91,7 +91,7 @@ const workState = (records) => records.get('ses_1').openchamber?.work?.state;
 
 const sent = (id = 'msg_new', text = 'Now fix the header') => ({
   type: 'message.updated',
-  properties: { sessionID: 'ses_1', info: { id, role: 'user', text, time: { created: 50 } } },
+  properties: { sessionID: 'ses_1', info: { id, role: 'user', origin: 'user', text, time: { created: 50 } } },
 });
 
 /** Jev's answers to the looks-done signs: a report with nothing going on, waited for or offered. */

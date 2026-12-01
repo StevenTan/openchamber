@@ -128,7 +128,7 @@ describe('session assist runtime', () => {
       { id: 'msg_switch', type: 'model-switched', model: { providerID: 'p', id: 'm' } },
       { id: 'msg_idle', type: 'idle', outcome: 'succeeded' },
       { id: 'msg_a', type: 'assistant', content: [{ type: 'text', text: 'All done.' }], finish: 'stop', time: { completed: 2 }, model: { providerID: 'p', id: 'm' } },
-      { id: 'msg_u', type: 'user', text: 'Do the thing' },
+      { id: 'msg_u', type: 'user', metadata: { openchamberOrigin: 'user' }, text: 'Do the thing' },
     ];
     const fetchMock = vi.fn(async (input) => {
       const url = new URL(String(input));
@@ -177,7 +177,7 @@ describe('session assist runtime', () => {
     const records = [
       { id: 'msg_idle', type: 'idle', outcome: 'succeeded' },
       { id: 'msg_a', type: 'assistant', content: [{ type: 'text', text: 'All done.' }], finish: 'stop', time: { completed: 2 }, model: { providerID: 'p', id: 'm' } },
-      { id: 'msg_u', type: 'user', text: 'Do the thing' },
+      { id: 'msg_u', type: 'user', metadata: { openchamberOrigin: 'user' }, text: 'Do the thing' },
     ];
     const serveSession = () => vi.stubGlobal('fetch', vi.fn(async (input) => {
       const url = new URL(String(input));
@@ -276,7 +276,7 @@ describe('session assist runtime', () => {
     const records = [
       { id: 'msg_idle', type: 'idle', outcome: 'succeeded' },
       { id: 'msg_a', type: 'assistant', content: [{ type: 'text', text: 'All done.' }], finish: 'stop', time: { completed: 2 }, model: { providerID: 'p', id: 'm' } },
-      { id: 'msg_u', type: 'user', text: 'Do the thing' },
+      { id: 'msg_u', type: 'user', metadata: { openchamberOrigin: 'user' }, text: 'Do the thing' },
     ];
     vi.stubGlobal('fetch', vi.fn(async (input) => {
       const url = new URL(String(input));
@@ -329,7 +329,7 @@ describe('session assist runtime', () => {
     const records = [
       { id: 'msg_idle', type: 'idle', outcome: 'succeeded' },
       { id: 'msg_a', type: 'assistant', content: [{ type: 'text', text: 'All done.' }], finish: 'stop', time: { completed: 2 }, model: { providerID: 'p', id: 'm' } },
-      { id: 'msg_u', type: 'user', text: 'Do the thing' },
+      { id: 'msg_u', type: 'user', metadata: { openchamberOrigin: 'user' }, text: 'Do the thing' },
     ];
     vi.stubGlobal('fetch', vi.fn(async (input) => {
       const url = new URL(String(input));
@@ -363,7 +363,7 @@ describe('session assist runtime', () => {
     const records = [
       { id: 'msg_idle', type: 'idle', outcome: 'succeeded' },
       { id: 'msg_a', type: 'assistant', content: [{ type: 'text', text: 'All done.' }], finish: 'stop', time: { completed: 2 }, model: { providerID: 'cpa', id: 'm' } },
-      { id: 'msg_u', type: 'user', text: 'Do the thing' },
+      { id: 'msg_u', type: 'user', metadata: { openchamberOrigin: 'user' }, text: 'Do the thing' },
     ];
     vi.stubGlobal('fetch', vi.fn(async (input) => {
       const url = new URL(String(input));
@@ -468,7 +468,7 @@ describe('session assist runtime', () => {
     const records = [
       { id: 'msg_idle', type: 'idle', outcome: 'succeeded' },
       { id: 'msg_a', type: 'assistant', content: [{ type: 'text', text: 'All done.' }], finish: 'stop', time: { completed: 2 }, model: { providerID: 'p', id: 'm' } },
-      { id: 'msg_u', type: 'user', text: 'Do the thing' },
+      { id: 'msg_u', type: 'user', metadata: { openchamberOrigin: 'user' }, text: 'Do the thing' },
     ];
     vi.stubGlobal('fetch', vi.fn(async (input) => {
       const url = new URL(String(input));
@@ -513,7 +513,7 @@ describe('session assist runtime', () => {
     const records = [
       { id: 'msg_idle', type: 'idle', outcome: 'succeeded' },
       { id: 'msg_a', type: 'assistant', content: [{ type: 'text', text: 'All done.' }], finish: 'stop', time: { completed: 2 }, model: { providerID: 'p', id: 'm' } },
-      { id: 'msg_u', type: 'user', text: 'Do the thing' },
+      { id: 'msg_u', type: 'user', metadata: { openchamberOrigin: 'user' }, text: 'Do the thing' },
     ];
     vi.stubGlobal('fetch', vi.fn(async (input) => {
       const url = new URL(String(input));

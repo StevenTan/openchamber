@@ -62,7 +62,8 @@ test('ACP sessions retain streamed history and admit an async answer during a ru
   let userInputs = 0;
   let userInputDirectory: string | undefined;
   const owners = new Map<string, BackendID>();
-  const conversationRuntime = createConversationRuntime(storage);
+  const events: import('@openchamber/sdk/conversations/events').SyncEvent[] = [];
+  const conversationRuntime = createConversationRuntime(storage, batch => events.push(...batch));
   const turnDiffs = createTurnDiffRuntime(directory, storage);
   const make = () => createAntigravityBackend({ runtime: conversationRuntime, storage, dataDir: directory, initializeSession: async () => {},
       registerSession: (id, previous) => { if (previous) owners.delete(previous); owners.set(id, 'antigravity'); },
@@ -81,7 +82,13 @@ test('ACP sessions retain streamed history and admit an async answer during a ru
   assert.equal((await backend.prepare(directory)).nativeID, draft.nativeID);
   const nativeID = draft.nativeID;
   const token = identity.token(draft.id);
-  const session = await backend.create(directory, 'Test', 'ses_ag_composer');
+  const request = { signal: new AbortController().signal, requestId: 1, _meta: { 'openchamber/sessionToken': token } };
+  assert.notEqual(identity.resolve(request)?.callID, identity.resolve(request)?.callID);
+  const sideChatMetadata = { openchamber: { sideChat: { temporary: true, boundary: null } } };
+  const created = await createAntigravityConversations(backend, directory).create({ id: 'ses_ag_composer', title: 'Test', metadata: sideChatMetadata });
+  const session = await backend.get(created.id);
+  assert.deepEqual(created.metadata, sideChatMetadata);
+  assert.deepEqual(session.metadata, sideChatMetadata);
   assert.equal(session.id, 'ses_ag_composer');
   assert.equal(session.nativeID, nativeID);
   assert.equal(identity.resolve({ signal: new AbortController().signal, requestId: 1, _meta: { 'openchamber/sessionToken': token } })?.sessionID, session.id);
@@ -98,11 +105,11 @@ test('ACP sessions retain streamed history and admit an async answer during a ru
   const file = path.join(directory, 'code.txt');
   await fs.writeFile(file, 'before\n');
   const permissions = createToolPermissions({ file: path.join(directory, 'permissions.json'), readPolicy: async () => {
-    await activity.record(session.id, 'other-file-call')('file', 'write', {}, async () => ({ content: [] }));
+    await activity.record(session.id, 'other-file-call', { messageID: conversationRuntime.messages(session.id, { limit: 1 }).items[0]?.info.id ?? '', turnID: 'msg_first' })('file', 'write', {}, async () => ({ content: [] }));
     return { directory, projectDirectory: directory, rules: [{ action: '*', resource: '*', effect: 'allow' }] };
   }, publish: () => {} });
-  const activity = createToolActivity({ dataDir: directory, anchor: () => ({ turnID: 'msg_first', updateIndex: session.turns[0]?.updates.length ?? 0 }), changed: async (id, call) => conversationRuntime.tool(id, call, directory) });
-  const files = createFileMcpRuntime(permissions, request => ({ sessionID: session.id, callID: String(request.requestId), signal: request.signal, record: activity.record(session.id, String(request.requestId)) }), turnDiffs);
+  const activity = createToolActivity({ changed: async (id, call) => conversationRuntime.tool(id, call, directory) });
+  const files = createFileMcpRuntime(permissions, request => ({ sessionID: session.id, callID: String(request.requestId), signal: request.signal, record: activity.record(session.id, String(request.requestId), { messageID: conversationRuntime.messages(session.id, { limit: 1 }).items[0]?.info.id ?? '', turnID: 'msg_first' }) }), turnDiffs);
   const fileServer = await files.createServer();
   const fileClient = new Client({ name: 'file-test', version: '1' });
   const [local, remote] = InMemoryTransport.createLinkedPair();
@@ -110,48 +117,63 @@ test('ACP sessions retain streamed history and admit an async answer during a ru
   await fileClient.connect(local);
   cleanups.push(async () => { await fileClient.close(); await files.close(); });
   await fileClient.callTool({ name: 'edit', arguments: { path: 'code.txt', oldString: 'before', newString: 'after' } });
-  const call = conversationRuntime.current(session.id)?.parts.find(part => part.type === 'tool');
+  const call = conversationRuntime.messages(session.id, { limit: 1 }).items[0]?.parts.find(part => part.type === 'tool');
   assert.equal(call?.type === 'tool' && call.tool, 'file_edit');
   assert.equal(call?.type === 'tool' && call.state.status, 'completed');
-  const other = conversationRuntime.current(session.id)?.parts.find(part => part.type === 'tool' && part.callID === 'other-file-call');
+  const other = conversationRuntime.messages(session.id, { limit: 1 }).items[0]?.parts.find(part => part.type === 'tool' && part.callID === 'other-file-call');
   assert.equal(other?.type === 'tool' && other.state.status !== 'pending' && other.state.metadata?.openchamberTurnDiff, undefined);
   assert.ok(Array.isArray(call?.type === 'tool' && call.state.status !== 'pending' && call.state.metadata?.files));
-  const records = (await fs.readFile(path.join(directory, 'tool-activity', `${session.id}.jsonl`), 'utf8')).trim().split('\n').map(line => JSON.parse(line));
-  assert.match(records.at(-1).call.result.structuredContent.files[0].patch, /-before\n\+after/);
+  await assert.rejects(fs.stat(path.join(directory, 'tool-activity', `${session.id}.jsonl`)), { code: 'ENOENT' });
   const memory = createAgentMemoryActions({
     agentMemoryRuntime: createAgentMemoryRuntime({ fsPromises: fs, path, userConfigRoot: directory, projectsDirPath: path.join(directory, 'projects') }),
     createError: message => new Error(message), resolveProjectId: async () => 'project',
   });
   const memoryInput = { action: 'memory.save', scope: 'global', title: 'Testing preference', body: 'Use the shared runtime.' };
-  const saved = await activity.record(session.id, 'memory-call')('openchamber', 'memory', memoryInput, async () => {
+  const saved = await activity.record(session.id, 'memory-call', { messageID: conversationRuntime.messages(session.id, { limit: 1 }).items[0]?.info.id ?? '', turnID: 'msg_first' })('openchamber', 'memory', memoryInput, async () => {
     const data = await memory.execute('memory.save', memoryInput, directory);
     return { content: [{ type: 'text', text: 'Saved' }], structuredContent: { ok: true, action: 'memory.save', data } };
   });
   assert.ok('saved' in saved.structuredContent.data);
   assert.equal(saved.structuredContent.data.saved, true);
-  const memoryCall = conversationRuntime.current(session.id)?.parts.at(-1);
+  const memoryCall = conversationRuntime.messages(session.id, { limit: 1 }).items[0]?.parts.at(-1);
   assert.deepEqual(memoryCall?.type === 'tool' && memoryCall.state.status !== 'pending' && memoryCall.state.metadata?.openchamber, { schemaVersion: 1, action: 'memory.save', description: 'Remember something', ok: true });
   assert.deepEqual(call?.type === 'tool' && call.state.status !== 'pending' && call.state.metadata?.openchamberTurnDiff, { turnID: 'msg_first', revision: 1, files: [{ file: 'code.txt', status: 'modified', additions: 1, deletions: 1 }] });
+  await backend.model(session.id, 'fixture');
   await deliverConversation(createAntigravityConversations(backend, directory), session.id, { type: 'context', context: { id: 'msg_answer', text: 'answer', delivery: 'steer', resume: true } });
   await completed;
   assert.match((await turnDiffs.read(session.id, 'msg_first')).files?.[0]?.patch ?? '', /-before\n\+after/);
   await assert.rejects(fs.stat(path.join(directory, 'turn-diffs', session.id, 'active', 'msg_first')));
   const firstTurn = await backend.turn(session.id, 'msg_first');
   assert.ok(firstTurn);
-  const firstReply = await backend.message(session.id, firstTurn.assistantID);
+  const firstReply = await backend.message(session.id, firstTurn.inputs[0]?.assistantID ?? '');
   assert.ok(firstReply?.parts.some(part => part.type === 'tool' && part.state.status === 'completed' && Array.isArray(part.state.metadata?.files)));
-  assert.deepEqual(firstTurn?.followups.map(input => input.text), ['answer']);
-  assert.deepEqual(firstTurn?.updates.filter(item => item.sessionUpdate === 'agent_message_chunk').map(item => item.content), [{ type: 'text', text: 'working' }, { type: 'text', text: 'answer' }]);
+  assert.deepEqual(firstTurn.inputs.slice(1).map(input => input.id), ['msg_answer']);
+  const steered = await backend.message(session.id, 'msg_answer_assistant');
+  assert.equal(steered?.info.role === 'assistant' && steered.info.modelID, 'fixture');
+  assert.equal(firstReply?.info.role === 'assistant' && firstReply.info.modelID, 'second');
+  assert.deepEqual((await backend.messages(session.id, { order: 'asc' })).items.flatMap(item => item.parts.flatMap(part => part.type === 'text' ? [part.text] : [])), ['working', 'working', 'answer']);
   const usageCompleted = new Promise<void>(resolve => { onCompleted = resolve; });
+  await backend.send(session.id, { id: 'msg_measurement', text: 'working', files: [], context: [] });
+  await backend.model(session.id, 'second');
   await backend.send(session.id, { id: 'msg_usage', text: 'usage', files: [], context: [] });
   await usageCompleted;
-  assert.deepEqual(session.turns.at(-1)?.tokens, { input: 5, output: 4, reasoning: 2, cache: { read: 23, write: 2 } });
-  assert.deepEqual(session.turns.at(-1)?.context, { used: 30, limit: 64 });
-  assert.deepEqual(session.tokens, session.turns.at(-1)?.tokens);
+  assert.deepEqual(session.turns.at(-1)?.usage.at(-1)?.tokens, { input: 5, output: 4, reasoning: 2, cache: { read: 23, write: 2 } });
+  assert.deepEqual(session.turns.at(-1)?.usage.at(-1)?.context, { used: 30, limit: 64 });
+  assert.deepEqual(session.tokens, session.turns.at(-1)?.usage.at(-1)?.tokens);
+  assert.equal(session.turns.at(-1)?.usage.at(-1)?.modelID, 'second');
+  const measured = await backend.message(session.id, 'msg_usage_assistant');
+  assert.equal(measured?.info.role === 'assistant' && measured.info.modelID, 'second');
+  assert.deepEqual(measured?.info.role === 'assistant' && measured.info.context, { used: 30, limit: 64 });
+  await backend.model(session.id, 'fixture');
   await instructions.put(session.id, directory, 'project', 'project instructions: ');
   await backend.send(session.id, { id: 'msg_instructions', text: 'check', files: [], context: [] });
   await backend.wait(session.id, new AbortController().signal);
-  assert.deepEqual((await backend.turn(session.id, 'msg_instructions'))?.updates.filter(item => item.sessionUpdate === 'agent_message_chunk').map(item => item.content), [{ type: 'text', text: 'project instructions: check' }]);
+  assert.deepEqual(conversationRuntime.messages(session.id, { limit: 1 }).items[0]?.parts.flatMap(part => part.type === 'text' ? [part.text] : []), ['check']);
+  await backend.send(session.id, { id: 'msg_instructions_again', text: 'check again', files: [], context: [] });
+  await backend.wait(session.id, new AbortController().signal);
+  const promptRecords = (await fs.readFile(path.join(directory, 'agent-backends/antigravity/profile/prompts.jsonl'), 'utf8')).trim().split('\n').map(line => JSON.parse(line));
+  assert.deepEqual(promptRecords.at(-1), { prompt: [{ type: 'text', text: 'check again' }], system: 'project instructions: ' });
+  assert.deepEqual(promptRecords.at(-2), { prompt: [{ type: 'text', text: 'check' }], system: 'project instructions: ' });
   await instructions.remove(session.id, directory, 'project');
   assert.deepEqual(await instructions.read(session.id), []);
   const openCodeService = createOpenChamberSessionService({
@@ -179,6 +201,8 @@ test('ACP sessions retain streamed history and admit an async answer during a ru
   assert.equal(followup.baselineAssistantMessageId, previousAssistant);
   await backend.wait(session.id, new AbortController().signal);
   assert.equal(userInputs, beforeInput);
+  const agentInput = (await backend.messages(session.id, { order: 'desc', limit: 2 })).items[1];
+  assert.equal(agentInput?.info.origin, 'agent');
   await service.send(session.id, { prompt: 'User follow-up' });
   await backend.wait(session.id, new AbortController().signal);
   assert.equal(userInputs, beforeInput + 1);
@@ -216,8 +240,8 @@ test('ACP sessions retain streamed history and admit an async answer during a ru
   await backend.wait(scheduledSession.id, new AbortController().signal);
   const scheduledTurn = scheduledSession.turns[0];
   assert.ok(scheduledTurn);
-  assert.equal((await backend.turn(scheduledSession.id, scheduledTurn.id))?.text, 'scheduled input');
-  assert.equal(scheduledSession.turns[0]?.modelID, 'fixture');
+  assert.equal((await backend.message(scheduledSession.id, scheduledTurn.id))?.parts[0]?.type, 'text');
+  assert.equal(scheduledSession.turns[0]?.inputs[0]?.modelID, 'fixture');
   scheduler.stop();
   await backend.close();
   const openCodeArchives: Array<[string, boolean]> = [];
@@ -230,7 +254,7 @@ test('ACP sessions retain streamed history and admit an async answer during a ru
     queue,
     dataDir: directory, initializeSession: async () => {},
     onUserInput: () => {}, readInstructions: async () => [], environment: () => process.env, server: () => listener,
-    tools: () => { throw new Error('Tool runtime is unused'); }, publish: () => {},
+    tools: () => { throw new Error('Tool runtime is unused'); }, publish: event => { assert.equal(event.properties.type, 'control'); },
     hub: { injectEvent: () => {}, subscribeEvent: () => () => {}, subscribeStatus: () => () => {}, flushPending: () => {}, cursor: () => 'start', replayAfter: () => [] },
     openCodeClient: () => createOpenCodeClient({ baseUrl: 'http://127.0.0.1', headers: {}, fetch: async (url, init) => {
       if (init?.method === 'PATCH') { openCodeArchives.push([path.basename(new URL(String(url)).pathname), JSON.parse(String(init.body)).archived]); return new Response(null, { status: 204 }); }
@@ -252,7 +276,7 @@ test('ACP sessions retain streamed history and admit an async answer during a ru
   const injected = await host.backend.get(selected.sessionId);
   await host.backend.send(injected.id, { id: 'msg_catalog', text: 'mcp-catalog', files: [], context: [] });
   await host.backend.wait(injected.id, new AbortController().signal);
-  const catalog = (await host.backend.turn(injected.id, 'msg_catalog'))?.updates.flatMap(update => update.sessionUpdate === 'agent_message_chunk' && update.content.type === 'text' ? [JSON.parse(update.content.text)] : []).flat();
+  const catalog = (await host.backend.messages(injected.id, { limit: 1 })).items[0]?.parts.flatMap(part => part.type === 'text' ? [JSON.parse(part.text)] : []).flat();
   assert.deepEqual(catalog, [
     { name: 'openchamber', path: '/api/openchamber/code-mode/mcp' },
     { name: 'openchamber_commands', path: '/api/openchamber/command-tool/mcp' },
@@ -262,14 +286,14 @@ test('ACP sessions retain streamed history and admit an async answer during a ru
   ]);
   await host.backend.send(injected.id, { id: 'msg_skill_catalog', text: 'skill catalog', files: [], context: [] });
   await host.backend.wait(injected.id, new AbortController().signal);
-  const skillText = (await host.backend.turn(injected.id, 'msg_skill_catalog'))?.updates.flatMap(update => update.sessionUpdate === 'agent_message_chunk' && update.content.type === 'text' ? [update.content.text] : []).join('');
+  const skillText = (await fs.readFile(path.join(directory, 'agent-backends/antigravity/profile/prompts.jsonl'), 'utf8')).trim().split('\n').map(line => JSON.parse(line)).at(-1)?.system;
   assert.ok(skillText?.includes(skillFile));
   assert.ok(skillText?.includes('NATIVE_HOST_SKILL'));
   await fs.writeFile(path.join(directory, 'AGENTS.md'), 'NATIVE_HOST_AGENT_RULE');
   await fs.writeFile(path.join(directory, 'GEMINI.md'), 'NATIVE_HOST_GEMINI_RULE');
   await host.backend.send(injected.id, { id: 'msg_project_rules', text: 'project rules', files: [], context: [] });
   await host.backend.wait(injected.id, new AbortController().signal);
-  const ruleText = (await host.backend.turn(injected.id, 'msg_project_rules'))?.updates.flatMap(update => update.sessionUpdate === 'agent_message_chunk' && update.content.type === 'text' ? [update.content.text] : []).join('');
+  const ruleText = (await fs.readFile(path.join(directory, 'agent-backends/antigravity/profile/prompts.jsonl'), 'utf8')).trim().split('\n').map(line => JSON.parse(line)).at(-1)?.system;
   assert.ok(ruleText?.includes('NATIVE_HOST_AGENT_RULE'));
   assert.ok(ruleText?.includes('NATIVE_HOST_GEMINI_RULE'));
   assert.ok(ruleText?.includes(path.join(directory, 'AGENTS.md')));
@@ -283,8 +307,20 @@ test('ACP sessions retain streamed history and admit an async answer during a ru
   await reopened.send(session.id, { id: 'msg_stop', text: 'working', files: [], context: [] });
   await reopened.abort(session.id);
   await stopped;
-  assert.equal((await reopened.turn(session.id, 'msg_stop'))?.modelID, 'second');
+  assert.equal((await reopened.turn(session.id, 'msg_stop'))?.inputs[0]?.modelID, 'fixture');
   assert.deepEqual(reopened.statuses(), {});
+  assert.equal((await reopened.turn(session.id, 'msg_stop'))?.outcome, 'interrupted');
+  const interrupted = (await reopened.messages(session.id, { limit: 1 })).items[0];
+  assert.equal(interrupted?.info.role === 'assistant' && interrupted.info.error?.type, 'MessageAbortedError');
+  assert.ok(events.some(event => event.type === 'session.idle' && event.properties.outcome === 'interrupted'));
+  for (const text of ['fail', 'refuse']) {
+    await reopened.send(session.id, { id: `msg_${text}`, text, files: [], context: [] });
+    await reopened.wait(session.id, new AbortController().signal);
+    assert.equal((await reopened.turn(session.id, `msg_${text}`))?.outcome, 'failed');
+    const failedReply: import('@openchamber/sdk/conversations/http').MessageRecord | undefined = (await reopened.messages(session.id, { limit: 1 })).items[0];
+    assert.equal(failedReply?.info.role === 'assistant' && failedReply.info.finish, 'error');
+  }
+  assert.equal(events.filter(event => event.type === 'session.error').length, 2);
 });
 
 test('Antigravity keeps five recent idle workers and retains running sessions until completion', { timeout: 15_000 }, async context => {
@@ -350,6 +386,9 @@ test('MCP headers and nested Code Mode metadata resolve the same host session', 
   assert.equal(identity.authorize({ 'x-openchamber-session': token }), true);
   assert.equal(identity.resolve({ ...context, requestInfo: { headers: { 'x-openchamber-session': token } } })?.sessionID, 'ses_ag_test');
   assert.equal(identity.resolve({ ...context, _meta: { 'openchamber/sessionToken': token } })?.sessionID, 'ses_ag_test');
+  const nested = identity.resolve({ ...context, _meta: { 'openchamber/sessionToken': token, 'openchamber/source': { messageID: 'reply_started', turnID: 'turn_started' } } });
+  assert.equal(nested?.messageID, 'reply_started');
+  assert.equal(nested?.turnID, 'turn_started');
   assert.equal(identity.authorize({}), false);
 });
 

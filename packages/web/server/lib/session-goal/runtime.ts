@@ -252,7 +252,7 @@ const toLoopMessage = (raw: JsonValue): LoopMessage | null => {
     case 'user':
     case 'synthetic':
       return {
-        info: { ...base, role: 'user', synthetic: message.type === 'synthetic' },
+        info: { ...base, role: 'user', synthetic: message.type === 'synthetic' || jsonFields(message.metadata)?.openchamberOrigin !== 'user' },
         parts: message.text ? [{ type: 'text', text: String(message.text) }] : [],
       };
     case 'assistant': {

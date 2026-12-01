@@ -333,7 +333,7 @@ export function createLaterPages({
         return;
       }
       try {
-        await deliverInput(page.sessionId, page.directory ?? undefined, { type: 'context', context: { id: page.messageID, ...buildLaterAnswerMessage(page), delivery: 'steer', resume: archive === 'active' } }, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
+        await deliverInput(page.sessionId, page.directory ?? undefined, { type: 'context', context: { origin: 'tool-response', id: page.messageID, ...buildLaterAnswerMessage(page), delivery: 'steer', resume: archive === 'active' } }, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
       } catch (error) {
         const fields = controlErrorFields(error);
         const status = fields?.status ?? fields?.statusCode;

@@ -1,3 +1,4 @@
+import { inputOrigin } from './input-origin.js';
 import { compact } from './identities.js'
 
 import type {
@@ -267,6 +268,7 @@ export function projectInboxMessage(
         time: { created: owner.created },
         skills: projectUserSkills(item.payload),
         metadata: item.payload.metadata,
+        origin: inputOrigin(item.payload.metadata),
       }),
       parts: projectUserParts(item.payload, owner),
     }
@@ -281,6 +283,7 @@ export function projectInboxMessage(
         text: item.payload.text,
         description: item.payload.description,
         metadata: item.payload.metadata,
+        origin: inputOrigin(item.payload.metadata),
         pending: true,
       }),
       parts: null,
@@ -369,6 +372,7 @@ export function projectMessage(info: SessionMessageInfo, sessionID: string): Pro
           text: info.text,
           description: info.description,
           metadata,
+          origin: inputOrigin(metadata),
         }),
         parts: [],
       }
@@ -382,6 +386,7 @@ export function projectMessage(info: SessionMessageInfo, sessionID: string): Pro
           text: info.text,
           description: info.description,
           metadata,
+          origin: inputOrigin(metadata),
         }),
         parts: [],
       }
@@ -396,6 +401,7 @@ export function projectMessage(info: SessionMessageInfo, sessionID: string): Pro
           name: info.name,
           text: info.text,
           metadata,
+          origin: inputOrigin(metadata),
         }),
         parts: [],
       }
@@ -412,6 +418,7 @@ export function projectMessage(info: SessionMessageInfo, sessionID: string): Pro
           exit: finiteExit(info.exit),
           output: info.output,
           metadata,
+          origin: inputOrigin(metadata),
         }),
         parts: [],
       }
@@ -430,6 +437,7 @@ export function projectMessage(info: SessionMessageInfo, sessionID: string): Pro
           cost: info.status === "running" ? undefined : info.cost,
           tokens: info.status === "running" ? undefined : info.tokens,
           metadata,
+          origin: inputOrigin(metadata),
         }),
         parts: [],
       }
@@ -443,6 +451,7 @@ export function projectMessage(info: SessionMessageInfo, sessionID: string): Pro
           agent: info.agent,
           previous: info.previous,
           metadata,
+          origin: inputOrigin(metadata),
         }),
         parts: [],
       }
@@ -456,6 +465,7 @@ export function projectMessage(info: SessionMessageInfo, sessionID: string): Pro
           model: info.model,
           previous: info.previous,
           metadata,
+          origin: inputOrigin(metadata),
         }),
         parts: [],
       }
@@ -469,6 +479,7 @@ export function projectMessage(info: SessionMessageInfo, sessionID: string): Pro
           directory: info.location.directory,
           previous: info.previous?.location.directory,
           metadata,
+          origin: inputOrigin(metadata),
         }),
         parts: [],
       }
@@ -482,6 +493,7 @@ export function projectMessage(info: SessionMessageInfo, sessionID: string): Pro
           outcome: info.outcome,
           error: info.error,
           metadata,
+          origin: inputOrigin(metadata),
         }),
         parts: [],
       }

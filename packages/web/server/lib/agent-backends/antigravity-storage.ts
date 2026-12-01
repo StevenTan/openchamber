@@ -1,25 +1,39 @@
 import { z } from 'zod';
-import type { AcpConversation, AcpTurn } from '@openchamber/sdk/agent-backends';
+import type { AcpConversation, AcpTurn, LegacyAcpTurn } from '@openchamber/sdk/agent-backends';
 import { acpMessages, acpSession } from '@openchamber/sdk/conversations/antigravity';
 import type { QuestionSessionApi } from '../agent-question/src/runtime.js';
 import type { ConversationStorage } from './conversation-storage.js';
 
 export type StoredConversation = AcpConversation & { forms: Array<Parameters<QuestionSessionApi['form']['create']>[0] & { state: { status: 'pending' | 'answered' | 'cancelled'; answer?: Record<string, string> } }> };
 
-const summary = (turn: AcpTurn): AcpTurn => ({ ...turn, text: '', files: [], updates: [], followups: turn.followups.map(input => ({ ...input, text: '', files: [], inputContext: [] })), toolCalls: [], inputContext: [] });
+export function importTurn(turn: LegacyAcpTurn, nativeIndex: number): AcpTurn {
+  const inputs = [{ id: turn.id, assistantID: turn.assistantID, created: turn.created, modelID: turn.modelID, variant: turn.variant, inputContext: turn.inputContext }, ...turn.followups.map(input => ({ ...input, assistantID: `${input.id}_assistant`, modelID: input.modelID ?? turn.modelID }))];
+  return { id: turn.id, created: turn.created, ...turn.completed && { completed: turn.completed },
+    ...turn.error && { error: { type: 'AntigravityError', message: turn.error } },
+    inputs: inputs.map((input, index) => ({ id: input.id, assistantID: input.assistantID, created: input.created, modelID: input.modelID,
+      ...input.variant && { variant: input.variant }, nativeIndex: nativeIndex + index, contextIDs: (input.inputContext ?? []).map(item => z.string().parse(item.id)) })),
+    usage: [], ...turn.fileDiff && { fileDiff: turn.fileDiff },
+  };
+}
 
 export function createAntigravityStorage(messages: ConversationStorage) {
   const projectHistory = (id: string) => messages.readSession(id, db => {
-    if (db.get('PRAGMA user_version')?.user_version === 1) return;
+    const version = db.get('PRAGMA user_version')?.user_version;
+    if (version === 2) return;
     db.transaction(() => {
-      for (const row of db.iterate("SELECT sequence, data FROM turns WHERE json_array_length(data, '$.followups') > 0")) {
-        const turn: AcpTurn = JSON.parse(z.string().parse(row.data));
-        const sequence = z.number().parse(row.sequence);
-        db.run('DELETE FROM messages WHERE turn_sequence = ?', [sequence]);
-        messages.saveMessages(acpMessages({ id }, turn), sequence);
-        db.run('UPDATE turns SET summary = ? WHERE sequence = ?', [JSON.stringify(summary(turn)), sequence]);
+      let nativeIndex = 0;
+      for (const row of db.iterate('SELECT id, sequence, data FROM turns ORDER BY sequence')) {
+        const legacy: LegacyAcpTurn = JSON.parse(z.string().parse(row.data));
+        if (version === 0 && legacy.followups.length) {
+          const sequence = z.number().parse(row.sequence);
+          db.run('DELETE FROM messages WHERE turn_sequence = ?', [sequence]);
+          messages.saveMessages(acpMessages({ id }, legacy), sequence);
+        }
+        const turn = importTurn(legacy, nativeIndex);
+        nativeIndex += turn.inputs.length;
+        db.run('UPDATE turns SET summary = ?, data = ? WHERE id = ?', [JSON.stringify(turn), JSON.stringify(turn), turn.id]);
       }
-      db.exec('PRAGMA user_version = 1');
+      db.exec('PRAGMA user_version = 2');
     });
   });
   const metadata = (session: StoredConversation) => {
@@ -32,12 +46,14 @@ export function createAntigravityStorage(messages: ConversationStorage) {
     return session;
   };
   const saveTurn = (session: StoredConversation, turn: AcpTurn) => {
-    projectHistory(session.id);
-    return messages.session(session.id, db => db.transaction(() => {
+    return messages.session(session.id, db => {
+      projectHistory(session.id);
+      return db.transaction(() => {
       db.run(`INSERT INTO turns(session_id, id, model_id, summary, data) VALUES (?, ?, ?, ?, ?)
         ON CONFLICT(session_id, id) DO UPDATE SET summary = excluded.summary, data = excluded.data`,
-      [session.id, turn.id, turn.modelID, JSON.stringify(summary(turn)), JSON.stringify(turn)]);
-    }));
+      [session.id, turn.id, turn.usage.at(-1)?.modelID ?? '', JSON.stringify(turn), JSON.stringify(turn)]);
+      });
+    });
   };
   const save = (session: StoredConversation, turn?: AcpTurn) => {
     const { turns: _turns, ...metadata } = session;
@@ -55,8 +71,14 @@ export function createAntigravityStorage(messages: ConversationStorage) {
     summaries: (id: string): AcpTurn[] => {
       projectHistory(id);
       return (messages.readSession(id, db => db.all(`SELECT summary FROM turns WHERE sequence IN (
-      SELECT MAX(sequence) FROM turns WHERE session_id = ? GROUP BY model_id
-    ) ORDER BY sequence`, [id])) ?? []).map(row => JSON.parse(z.string().parse(row.summary)));
+      SELECT MAX(turns.sequence) FROM turns, json_each(turns.data, '$.usage') AS sample
+      WHERE session_id = ? AND json_extract(sample.value, '$.modelID') IS NOT NULL
+      GROUP BY json_extract(sample.value, '$.modelID')
+    ) OR sequence = (SELECT MAX(sequence) FROM turns) ORDER BY sequence`, [id])) ?? []).map(row => JSON.parse(z.string().parse(row.summary)));
+    },
+    inputCount(id: string): number {
+      projectHistory(id);
+      return Number(messages.readSession(id, db => db.get("SELECT COALESCE(SUM(json_array_length(data, '$.inputs')), 0) AS count FROM turns")?.count) ?? 0);
     },
     turn(id: string, turnID: string): AcpTurn | undefined {
       const row = messages.readSession(id, db => db.get('SELECT data FROM turns WHERE session_id = ? AND id = ?', [id, turnID]));

@@ -51,12 +51,12 @@ interface Options {
 }
 export function createAgentBackendHost(options: Options) {
   const storage = createConversationStorage(options.dataDir);
-  const history = createConversationRuntime(storage, (events, directory) => stream.publish(events, directory), (id, status) => options.queue.sessionStatus(id, status.type === 'idle' ? 'idle' : 'busy'));
+  const history = createConversationRuntime(storage, (events, directory) => stream.publish(events, directory), (id, status) => options.queue.sessionStatus(id, status.type === 'idle' ? 'idle' : 'busy'), options.onUserInput);
   const stream = createConversationStream(options.hub, options.processForwardedEventPayload, event => {
     const recorded = storage.catalog.record(event);
     history.record(recorded);
   }, event => history.project(storage.catalog.project(event)));
-  const unsubscribeHistory = options.hub.subscribeStatus(status => { if (status.type === 'connect') { history.reset(); catalog.reset(); } });
+  const unsubscribeHistory = options.hub.subscribeStatus(status => { if (status.type === 'connect') { catalog.reset(); } });
   const identity = createBackendMcpIdentity();
   const owners = new Map<string, BackendID>(storage.catalog.owners());
   const turnDiffs = createTurnDiffRuntime(options.dataDir, storage);
@@ -73,8 +73,7 @@ export function createAgentBackendHost(options: Options) {
     reassignSession: identity.reassign,
     registerSession: (sessionID, previousID) => { if (previousID) owners.delete(previousID); owners.set(sessionID, 'antigravity'); },
     publish: event => {
-      options.publish({ type: 'openchamber:acp', properties: event });
-      if (event.type === 'control') return;
+      if (event.type === 'control') { options.publish({ type: 'openchamber:acp', properties: event }); return; }
       if (event.type === 'turn' || event.type === 'update') return;
       if (event.type === 'deleted') stream.publish([{ type: 'session.deleted', properties: { sessionID: event.sessionID } }], event.directory);
       else stream.publish(antigravityEvents(event).map(storage.catalog.record), event.session.directory);
@@ -89,8 +88,6 @@ export function createAgentBackendHost(options: Options) {
   });
   configureAntigravityQuotaReader(() => backend.quota());
   const activity = createToolActivity({
-    dataDir: options.dataDir,
-    anchor: sessionID => ({ turnID: turnDiffs.current(sessionID)?.turnID, messageID: history.current(sessionID)?.info.id }),
     changed: async (sessionID, call) => { history.tool(sessionID, call, storage.catalog.get(sessionID)?.directory ?? ''); },
   });
   let conversationFetch: typeof fetch | undefined;
@@ -102,7 +99,8 @@ export function createAgentBackendHost(options: Options) {
     turnDiffs,
     applicationContext: (request: Parameters<typeof resolveOpenCodeMcpContext>[0]) => {
       const context = identity.resolve(request) ?? resolveOpenCodeMcpContext(request);
-      return { ...context, record: activity.record(context.sessionID, context.callID, context) };
+      const owner = { messageID: z.string().parse(context.messageID ?? history.owner(context.sessionID)?.messageID), turnID: context.turnID ?? turnDiffs.current(context.sessionID)?.turnID ?? history.owner(context.sessionID)?.turnID, partID: context.partID };
+      return { ...context, ...owner, record: activity.record(context.sessionID, context.callID, owner) };
     },
     applicationDirectory,
     authorizeMcpRequest: (request: { headers: Record<string, string | string[] | undefined> }) => identity.authorize(request.headers),
@@ -139,7 +137,7 @@ export function createAgentBackendHost(options: Options) {
           await registry.ready;
           return { session: createConversationQuestionSession(registry.forSession(sessionID).conversations({})) };
         },
-        deliver: async ({ sessionID, ...context }, requestOptions) => { await input.deliver(sessionID, undefined, { type: 'context', context }, requestOptions); },
+        deliver: async ({ sessionID, ...context }, requestOptions) => { await input.deliver(sessionID, undefined, { type: 'context', context: { ...context, origin: 'tool-response' } }, requestOptions); },
       });
       const agentToolRuntime = createManagedAgentTools({
         instanceDir: toolInput.instanceDir, control: toolInput.control, client: toolInput.client,

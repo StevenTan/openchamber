@@ -1,3 +1,4 @@
+import { isUserInput } from '@openchamber/sdk/conversations/input-origin';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -48,6 +49,8 @@ interface EventInfo {
   type?: unknown;
   directory?: unknown;
   role?: unknown;
+  origin?: unknown;
+  metadata?: unknown;
   sessionID?: unknown;
   time?: unknown;
 }
@@ -141,7 +144,7 @@ const extractSessionStatus = (payload: AssistEvent | null | undefined) => {
 const extractUserMessage = (payload: AssistEvent | null | undefined) => {
   if (!payload || payload.type !== 'message.updated') return null;
   const info = payload.properties?.info;
-  if (!isEventInfo(info) || info.role !== 'user') return null;
+  if (!isEventInfo(info) || !isUserInput(info)) return null;
   if (!isString(info.sessionID) || !info.sessionID) return null;
   return {
     sessionId: info.sessionID,

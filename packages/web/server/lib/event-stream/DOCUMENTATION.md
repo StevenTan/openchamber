@@ -139,3 +139,11 @@ A managed OpenCode restart can land on a new port while the old process, or an o
 - Run `bun test packages/web/server/lib/event-stream/upstream-reader.test.js`
 - Run `bun test packages/web/server/lib/event-stream/runtime.test.js`
 - Run repo validation before finalizing: `bun run type-check`, `bun run lint`, `bun run build`
+
+## Host conversation events
+
+The hub translates injected `openchamber:conversation` events into the server
+consumer contract alongside OpenCode wire events. Queue, command, lifecycle and
+completion consumers receive native session updates through the same subscription.
+Native text streams publish normalized deltas; the legacy ACP channel carries
+only authentication control events.

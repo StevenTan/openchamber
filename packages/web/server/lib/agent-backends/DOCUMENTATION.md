@@ -65,17 +65,20 @@ mobile clients use the host routes; the VS Code extension uses OpenCode.
   The host shares a pool of at most five open session databases, ordered by
   last access. SQL callbacks are synchronous; async operations acquire a
   connection only when they read or write. The index stays open separately.
-  OpenCode imports existing messages
-  in ascending pages on its first history read after startup or reconnect, then
-  records normalized message and tool events before publishing them. History
-  pages and exact message reads query this store. Backend context and compaction
-  remain native.
+  OpenCode reads native transcript pages with the caller's limit, order and cursor.
+  Each page merges host-owned tool results by message and call identity; opening
+  a page does not import the rest of the transcript. Live message and tool events
+  are recorded before publication. Backend context and compaction remain native.
   Startup reads native session metadata and
   the latest small turn summary for each model; message bodies remain on disk.
-  Active turns retain native updates for context mapping until completion.
+  Turn records retain input and reply identities, selected models, native input
+  indices, measured usage and completion outcomes. Message bodies and tool results
+  are stored in the canonical message rows.
   `conversation-runtime.ts` records normalized message events and their insertion
   order before publishing them. History reads query these same messages. The latest
-  assistant message includes refreshed native token and context measurements.
+  assistant message for each input includes its native token and context measurements.
+  Each admitted input records the selected model and variant for its reply,
+  including inputs steered into an active turn.
   User-attached context is stored with its text, identity and metadata as synthetic
   records immediately before its user message, including in copied histories.
 - Startup converts backend `history.sqlite` files and host turn diff JSON
@@ -127,7 +130,10 @@ mobile clients use the host routes; the VS Code extension uses OpenCode.
   It describes OpenChamber's task, file, skill, background-command and interaction
   behavior. Current tool definitions supply invocation names and schemas. Native
   default prompt components remain excluded. The server build copies the prompt
-  as a runtime text asset.
+  as a runtime text asset. Project rules, the skill catalog and host instructions
+  use `_meta.antigravity.systemPrompt.append` on session load or resume. They are
+  refreshed between turns when changed; user prompts contain only the current
+  input and its attached context. Native system context survives compaction.
 - Each native session receives an opaque MCP credential. HTTP headers identify
   direct calls, and Code Mode forwards that credential in nested request metadata.
   Model arguments cannot choose the conversation identity.
@@ -138,7 +144,9 @@ mobile clients use the host routes; the VS Code extension uses OpenCode.
 - Completed turns read the private profile's conversation SQLite database for
   context fill, window size, token and cache counters, using the MIT-licensed Protobuf decoder from
   `nkjDSLcvanv/antigravity-codex-theme`. Database access is read-only; unavailable
-  measurements have no fabricated context limit.
+  measurements have no fabricated context limit. Native input-step generation
+  boundaries assign usage to replies; each generation supplies its actual model.
+  Measurements persist when a turn ends and remain available on reopen and fork.
 - Account quotas use the signed-in ACP worker's localhost
   `RetrieveUserQuotaSummary` endpoint. A native session-list request starts the
   worker without a model turn; the front and worker logs identify its HTTP port.
@@ -146,16 +154,22 @@ mobile clients use the host routes; the VS Code extension uses OpenCode.
   File mutations persist the reference on the host tool part and publish it with
   live updates. Conversation deletion deletes its host diff records; archiving
   retains them.
-- Shared MCP handlers persist tool inputs, results and activity metadata under
-  `tool-activity/<session-id>.jsonl`. The common runtime writes their message parts
-  for live and history reads, including file patches and interaction answers.
-  The original MCP call ID identifies card callbacks.
+- Shared MCP handlers persist tool inputs, results and activity metadata in
+  the conversation SQLite message parts, including patches and interaction answers.
+  Native MCP invocations receive host-generated UUIDs for card callbacks; JSON-RPC
+  request numbers are scoped to individual connections. Managed OpenCode preserves
+  its native call IDs.
   Managed OpenCode calls carry their original message and part IDs through MCP.
   The host recorder updates that same part and marks its result ownership in
   metadata. Subsequent native tool events cannot replace that recorded result.
-  Imports preserve host parts by exact identity. External OpenCode tools retain
+  Transcript reads preserve host parts by exact identity. External OpenCode tools retain
   their normalized backend events. Code Mode child calls have independent part
-  IDs and retain the outer call's owning message.
+  IDs and retain the outer call's owning message and turn. The host binds these
+  identities when accepting a call; later inputs cannot change that ownership.
+- Input origins distinguish human, schedule, agent, tool-response and host
+  deliveries independently of the message role. Human input wakes waits;
+  unmarked native command output retains unknown origin. The shared runtime
+  publishes completed, failed and interrupted outcomes for server consumers.
 - Session creation applies the host's default approval mode. Draft submission
   awaits the selected mode before dispatching the first prompt.
 - History edits use the shared stage, clear and commit routes. Antigravity stores
@@ -163,7 +177,7 @@ mobile clients use the host routes; the VS Code extension uses OpenCode.
   worker, truncates its SQLite steps and generation metadata together with the
   host display history, and reloads the same native identity on the next prompt.
   Rewinding an input added during a running turn retains the earlier portion of
-  that turn using its recorded update and tool-call boundaries.
+  that turn using its input and reply identities and native input indices.
   Workspace files and recorded file diffs stay unchanged. OpenCode delegates
   these operations to its native revert API; VS Code retains direct SDK calls.
 - Forks use `/api/conversations/:id/fork`. The Antigravity adapter copies native
@@ -173,7 +187,9 @@ mobile clients use the host routes; the VS Code extension uses OpenCode.
   message and all content produced so far in its active turn.
   The parent keeps running. Fork permissions inherit the source's effective mode.
   BTW creates a fork through this route and uses the shared side-chat metadata
-  and prompt flow. Workspace files stay unchanged.
+  and prompt flow. OpenCode uses its native fork API and copies host tool activity
+  through the preserved native tool-call identities, including nested Code Mode
+  results and the referenced diff records. Workspace files stay unchanged.
 - The application session service routes ordinary create, send, status, history
   and interruption to the session's backend. Queued messages and scheduled runs
   select that same service. Native scheduled runs use the host's worktree

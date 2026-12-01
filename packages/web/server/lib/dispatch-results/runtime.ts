@@ -333,7 +333,7 @@ export function createDispatchResultsRuntime({
     const archived = await Promise.resolve(isSessionArchived(entry.parentSessionId)).catch(() => false);
     const resume = archived !== true;
     try {
-      await deliverInput(entry.parentSessionId, undefined, { type: 'context', context: { id: entry.messageId, ...message, delivery: 'steer', resume } }, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
+      await deliverInput(entry.parentSessionId, undefined, { type: 'context', context: { origin: 'agent', id: entry.messageId, ...message, delivery: 'steer', resume } }, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
       return true;
     } catch (error) {
       const fields = controlErrorFields(error);

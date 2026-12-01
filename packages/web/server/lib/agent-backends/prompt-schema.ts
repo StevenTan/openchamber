@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 const metadata = z.record(z.string(), z.json());
-export const conversationContext = z.object({ id: z.string().optional(), text: z.string(), description: z.string().optional(), metadata: metadata.optional() });
+export const conversationContext = z.object({ id: z.string().optional(), text: z.string(), description: z.string().optional(), metadata: metadata.optional(), origin: z.enum(['user', 'schedule', 'agent', 'tool-response', 'host']).optional() });
 export const conversationPrompt = z.object({
   id: z.string(), text: z.string(),
   files: z.array(z.object({ mime: z.string(), filename: z.string().optional(), url: z.string() })),

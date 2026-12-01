@@ -44,7 +44,8 @@ export function createBackendSessionService({ openCode, registry, syncKnowledge,
     } while (!baselineAssistantMessageId && cursor);
     if (session.time.archived) await adapter.archive.setArchived(sessionID, false);
     await syncKnowledge(sessionID, session.directory);
-    await deliver(sessionID, session.directory, { type: 'prompt', prompt: { id: asNonEmptyString(payload.messageId) ?? createMessageId(Date.now()), text: prompt, files: [], context: [], agents: [], skills: [] }, source: payload.promptedBySessionId ? 'synthetic' : 'user' });
+    const sender = asNonEmptyString(payload.promptedBySessionId);
+    await deliver(sessionID, session.directory, { type: 'prompt', prompt: { id: asNonEmptyString(payload.messageId) ?? createMessageId(Date.now()), text: prompt, files: [], context: [], agents: [], skills: [], ...sender && { metadata: { openchamber: { promptedBy: { sessionID: sender } } } } }, source: sender ? 'agent' : 'user' });
     return { action: 'send' as const, sessionId: sessionID, directory: session.directory, model, agent: session.agent ?? adapter.id, promptDispatched: true, dispatchedAsCommand: false,
       ...baselineAssistantMessageId && { baselineAssistantMessageId } };
   };

@@ -15,7 +15,7 @@ it('exposes only the checked final assistant as present', async () => {
           time: { completed: 2 },
           snapshot: { files: ['src/index.ts'] },
         },
-        { id: 'request', type: 'user', text: 'Implement it.', time: { created: 1 } },
+        { id: 'request', type: 'user', metadata: { openchamberOrigin: 'user' }, text: 'Implement it.', time: { created: 1 } },
       ],
       cursor: {},
     }),

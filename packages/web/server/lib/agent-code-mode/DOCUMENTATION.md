@@ -26,7 +26,8 @@ part IDs. The outer activity retains fetch-extension entries; service calls have
 their own recorded activities.
 
 The fetch extension adapts the upstream OpenCode implementation under this
-module's MIT license. Skill filtering uses the
+module's MIT license. The script's Effect scope aborts the HTTP request when the
+script is cancelled, including while reading a response body. Skill filtering uses the
 [OpenCode v2.3.2 wildcard matcher](https://github.com/anomalyco/opencode/blob/v2.3.2/packages/core/src/util/wildcard.ts).
 
 ## Invariants

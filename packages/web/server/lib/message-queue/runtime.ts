@@ -353,7 +353,7 @@ export function createMessageQueueRuntime({
       if (item.goal) throw httpError('This backend does not support goal mode', 400);
       const { agent: _agent, ...selection } = item.sendConfig;
       if (sessionKnowledgeRuntime) await sessionKnowledgeRuntime.sync(sessionId, directory);
-      return deliver(sessionId, directory, { type: 'prompt', source: 'synthetic', selection, prompt: {
+      return deliver(sessionId, directory, { type: 'prompt', source: item.scheduledTask ? 'schedule' : 'user', selection, prompt: {
         id: item.id, text: item.text, agents: [], skills: [],
         context: item.context.flatMap(toContextMessages).map(part => conversationContext.parse(part)),
         files: item.attachments.map(file => { const filename = file.agentPath ?? file.serverPath; return { mime: file.mimeType, filename: file.filename, url: filename ? pathToFileURL(filename).href : file.dataUrl }; }),
@@ -409,7 +409,7 @@ export function createMessageQueueRuntime({
     }
 
     await deliver(sessionId, directory, {
-      type: 'prompt', source: 'synthetic',
+      type: 'prompt', source: item.scheduledTask ? 'schedule' : 'user',
       selection: { ...model.providerID && { providerID: model.providerID }, ...model.id && { modelID: model.id }, ...model.variant && { variant: model.variant }, ...agent && { agent } },
       ...command && { command: { name: command.name, text: command.arguments } },
       prompt: {

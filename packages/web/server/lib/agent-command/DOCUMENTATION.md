@@ -117,7 +117,10 @@ scanner and permission parser with its license in `vendor/LICENSE`.
 ### Authoritative pending input
 
 The server queries OpenCode's session inbox for each sleep and consumes durable
-inbox-enqueued events from its shared upstream event hub for active waits.
+normalized user-message events from the shared event hub for active waits.
+Native conversation deletion uses this same hub to release commands and memory.
+The command runtime belongs to the host; preparing an OpenCode child environment
+leaves other conversations' commands and memory alive.
 Reading current queue state handles delivery and cancellation without a second
 queue projection. An event-stream disconnect rejects pending sleeps; a connection
 event prepares the clock for subsequent calls.

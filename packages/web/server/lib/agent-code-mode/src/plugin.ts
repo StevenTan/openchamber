@@ -1,3 +1,4 @@
+import { inputOrigin } from '@openchamber/sdk/conversations/input-origin';
 import { AGENT_MCP_SERVERS } from '../../agent-tool/catalog.js';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
@@ -67,7 +68,7 @@ export default {
       for (const controller of pagesWaitingForChat.get(sessionID) ?? []) controller.abort();
     };
     yield* ctx.session.hook('prompt', event => Effect.sync(() => {
-      if (isAgentPrompt(event.metadata)) return;
+      if (isAgentPrompt(event.metadata) || inputOrigin(event.metadata) !== 'user') return;
       pendingByUser.set(event.messageID, event.sessionID);
       if (event.delivery !== 'queue') endWaits(event.sessionID);
     }));

@@ -2,6 +2,10 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { createServer } from 'node:http';
+import { once } from 'node:events';
+import { scriptRuntime } from './src/execution.js';
+import { fetchExtension } from './src/fetch.js';
 import { pathToFileURL } from 'node:url';
 import express from 'express';
 import { registerSkillCatalogRoute } from '../agent-backends/skills.js';
@@ -246,7 +250,7 @@ it('keeps secret values out of MCP results and preserves card answers and cancel
 
   const chat = request('chat');
   await waits.ready('chat');
-  await f.sessionHooks.get('prompt')({ sessionID: 'session', messageID: 'chat', delivery: 'steer' });
+  await f.sessionHooks.get('prompt')({ sessionID: 'session', messageID: 'chat', delivery: 'steer', metadata: { openchamberOrigin: 'user' } });
   expect((await chat).metadata.openchamber.answer).toEqual({ answered: false, reason: 'chat' });
   await vi.waitFor(() => expect(service.answerSecret({ sessionId: 'session', callId: 'chat', value: 'late' })).rejects.toMatchObject({ statusCode: 404 }));
 
@@ -276,8 +280,8 @@ it('returns the answer a page waited for, or ends the wait when the user writes 
 
   const closed = ask('call_2');
   await pageWaits.ready('call_2');
-  await hooks.prompt({ sessionID: 'ses_other' });
-  await hooks.prompt({ sessionID: 'ses_caller' });
+  await hooks.prompt({ sessionID: 'ses_other', metadata: { openchamberOrigin: 'user' } });
+  await hooks.prompt({ sessionID: 'ses_caller', metadata: { openchamberOrigin: 'user' } });
   const closedResult = await closed;
   expect(JSON.parse(closedResult.content)).toMatchObject({ ok: true, data: { answer: { answered: false, reason: 'chat' } } });
   expect(closedResult.output).toEqual(JSON.parse(closedResult.content));
@@ -319,10 +323,10 @@ it('keeps a page waiting through a prompt an agent sent or one queued for after 
   service.answerPage({ sessionId: 'ses_caller', callId: 'call_1', summary: 'Layout B' });
   expect(JSON.parse((await waiting).content)).toMatchObject({ data: { answer: { answered: true, summary: 'Layout B' } } });
 
-  // An empty sender names nobody, so the prompt counts as the user's.
+  // Human input carries its origin independently of sender metadata.
   const closed = ask('call_2');
   await pageWaits.ready('call_2');
-  await hooks.prompt({ sessionID: 'ses_caller', delivery: 'steer', metadata: { openchamber: { promptedBy: { sessionID: ' ' } } } });
+  await hooks.prompt({ sessionID: 'ses_caller', delivery: 'steer', metadata: { openchamberOrigin: 'user', openchamber: { promptedBy: { sessionID: ' ' } } } });
   expect(JSON.parse((await closed).content)).toMatchObject({ data: { answer: { answered: false, reason: 'chat' } } });
 
   // A plain string is not the record session.send writes, so it counts as the user's too.
@@ -447,3 +451,24 @@ it('keeps a page waiting through a prompt an agent sent or one queued for after 
       expect(await forgotten.result).toEqual({ answered: true });
     } finally { for (const release of releases) release(); }
   });
+
+
+it('cancelling a Code Mode fetch closes its HTTP request', async () => {
+  const received = Promise.withResolvers();
+  const closed = Promise.withResolvers();
+  const server = createServer((_request, response) => {
+    response.once('close', closed.resolve);
+    received.resolve();
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  cleanup.push(async () => { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); });
+  const signal = new AbortController();
+  const runtime = scriptRuntime([], () => Effect.void, [fetchExtension(() => Effect.void, () => Effect.void)]);
+  const running = Effect.runPromise(runtime.execute(`return await fetch('http://127.0.0.1:${server.address().port}/');`), { signal: signal.signal });
+  const rejected = expect(running).rejects.toThrow();
+  await received.promise;
+  signal.abort();
+  await rejected;
+  await closed.promise;
+});

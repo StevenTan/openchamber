@@ -98,7 +98,7 @@ test('native forks copy history and file diffs with independent identities and l
   assert.ok(user && assistant);
   const first = user.info.id;
   assert.equal(storage.diff(fork.id, first)?.files?.[0]?.patch, '-before\n+after');
-  assert.equal((await backend.turn(fork.id, first))?.assistantID, assistant.info.id);
+  assert.equal((await backend.turn(fork.id, first))?.inputs[0]?.assistantID, assistant.info.id);
   const tool = assistant.parts.find(part => part.type === 'tool');
   assert.deepEqual(tool?.state.status === 'completed' && tool.state.metadata?.openchamberTurnDiff, { turnID: first, files: [{ file: 'test.txt', status: 'modified' }] });
   assert.ok(copied.flatMap(item => item.parts).every(part => part.sessionID === fork.id));
@@ -122,7 +122,9 @@ test('native forks copy history and file diffs with independent identities and l
   const quoteMetadata = { openchamberContext: { kind: 'chat-quote', quote: 'Quoted source', text: 'About this quote' } };
   await backend.send(source.id, { id: 'running', text: 'working', files: [], context: [{ id: 'quote', text: 'Quoted source', metadata: quoteMetadata }] });
   await update;
-  runtime.tool(source.id, { id: 'active_call', callID: 'active_mcp', namespace: 'file', name: 'edit', input: {}, started: 3, completed: 4, updateIndex: 1, result: { content: [{ type: 'text', text: 'Edited during active turn' }] } }, directory);
+  const activeMessageID = runtime.owner(source.id)?.messageID;
+  assert.ok(activeMessageID);
+  runtime.tool(source.id, { id: 'active_call', messageID: activeMessageID, callID: 'active_mcp', namespace: 'file', name: 'edit', input: {}, started: 3, completed: 4, updateIndex: 1, result: { content: [{ type: 'text', text: 'Edited during active turn' }] } }, directory);
   const parentHistory = (await backend.messages(source.id, { order: 'asc' })).items;
   const btw = await backend.fork(source.id);
   assert.equal(backend.statuses()[source.id]?.type, 'busy');
@@ -135,8 +137,8 @@ test('native forks copy history and file diffs with independent identities and l
   const inheritedInput = inheritedHistory.at(-2);
   assert.ok(inheritedInput);
   const inheritedTurn = await backend.turn(btw.id, inheritedInput.info.id);
-  assert.equal(inheritedTurn?.inputContext?.[0]?.id, inheritedQuote?.id);
-  assert.equal(inheritedTurn?.inputContext?.[0]?.text, 'Quoted source');
+  assert.equal(inheritedTurn?.inputs[0]?.contextIDs[0], inheritedQuote?.id);
+  assert.equal(inheritedQuote?.role === 'synthetic' && inheritedQuote.text, 'Quoted source');
   assert.deepEqual(inheritedHistory.at(-2)?.parts.map(part => part.type === 'text' && part.text), ['working']);
   const activeReply = inheritedHistory.at(-1);
   assert.ok(activeReply?.parts.some(part => part.type === 'text' && part.text === 'Quoted sourceworking'));
@@ -162,8 +164,8 @@ test('native forks copy history and file diffs with independent identities and l
   await backend.commitRevert(source.id);
   const original = await backend.turn(source.id, 'running');
   assert.ok(original);
-  assert.deepEqual(original.followups, []);
-  assert.deepEqual(original.updates.filter(item => item.sessionUpdate === 'agent_message_chunk').map(item => item.content), [{ type: 'text', text: 'Quoted sourceworking' }]);
+  assert.equal(original.inputs.length, 1);
+  assert.ok((await backend.message(source.id, original.inputs[0]?.assistantID ?? ''))?.parts.some(part => part.type === 'text' && part.text === 'Quoted sourceworking'));
   assert.equal((await backend.messages(source.id, {})).items.flatMap(record => record.parts).some(part => part.type === 'tool' && part.state.status === 'completed' && part.state.output === 'Edited during active turn'), true);
   assert.equal((await backend.messages(source.id, {})).items.length, 7);
   assert.equal(native.prepare('SELECT COUNT(*) AS count FROM steps').get()?.count, 6);

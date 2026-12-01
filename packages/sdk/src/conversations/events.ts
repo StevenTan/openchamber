@@ -48,7 +48,7 @@ export type CatalogKind =
   | "project"
   | "websearch"
 
-export type SessionTurnStart = { at: number; source: "host" | "live" }
+export type SessionTurnStart = { at: number; source: "host" | "live"; id?: string }
 
 export const hostTurnStart = (startedAt: number, hostNow: number): SessionTurnStart => ({
   at: Date.now() - Math.max(0, hostNow - startedAt),

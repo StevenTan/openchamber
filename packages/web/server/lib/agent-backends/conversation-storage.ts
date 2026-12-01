@@ -106,6 +106,7 @@ export function createConversationStorage(dataDir: string) {
     remove(id: string) {
       closeSession(id);
       fs.rmSync(file(id), { force: true });
+      fs.rmSync(path.join(dataDir, 'tool-activity', `${id}.jsonl`), { force: true });
       index.run('DELETE FROM sessions WHERE id = ?', [id]);
       index.run('DELETE FROM conversations WHERE id = ?', [id]);
     },

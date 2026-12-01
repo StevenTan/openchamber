@@ -301,3 +301,19 @@ describe('forwardTranslatedWireEvent', () => {
     expect(() => forwardTranslatedWireEvent(wire('session.idle', { sessionID: 's1' }), null)).not.toThrow();
   });
 });
+
+
+test('native conversation events reach server lifecycle consumers', () => {
+  const values = [
+    { type: 'session.created', properties: { info: { id: 'native', directory: '/repo', title: 'Title', time: { created: 1, updated: 1 } } } },
+    { type: 'session.status', properties: { sessionID: 'native', status: { type: 'busy' }, turnStart: { at: 5, source: 'live' } } },
+    { type: 'message.updated', properties: { info: { id: 'user', sessionID: 'native', role: 'user', time: { created: 5 } } } },
+    { type: 'session.idle', properties: { sessionID: 'native', outcome: 'interrupted' } },
+    { type: 'session.deleted', properties: { sessionID: 'native' } },
+  ];
+  const events = translateWireEvent({ type: 'openchamber:conversation', properties: { kind: 'events', events: values.map(event => ({ directory: '/repo', event })) } });
+  expect(events.map(event => event.type)).toEqual(values.map(event => event.type));
+  expect(events[1].properties.turnStartedAt).toBe(5);
+  expect(events[3].properties.aborted).toBe(true);
+  expect(events[4].properties.sessionID).toBe('native');
+});

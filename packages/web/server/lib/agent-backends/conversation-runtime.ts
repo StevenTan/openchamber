@@ -1,10 +1,11 @@
+import { inputOrigin } from '@openchamber/sdk/conversations/input-origin';
 import type { SyncEvent } from '@openchamber/sdk/conversations/events';
-import { syncEventSessionID, syncEventMessageID } from '@openchamber/sdk/conversations/events';
-import type { MessageListOptions, MessagePage } from '@openchamber/sdk/conversations/http';
+import { syncEventSessionID } from '@openchamber/sdk/conversations/events';
+import type { MessagePage } from '@openchamber/sdk/conversations/http';
 import type { MessageRecord } from '@openchamber/sdk/conversations/http';
 import type { ConversationStorage } from './conversation-storage.js';
 import { recordHistoryEvent } from './conversation-history-events.js';
-import type { SessionStatus, Part, ToolPart } from '@openchamber/sdk/conversations/model';
+import type { SessionStatus, Part, ToolPart, AssistantMessage, TurnResult } from '@openchamber/sdk/conversations/model';
 import type { AgentToolCall } from '@openchamber/sdk/agent-backends';
 import { z } from 'zod';
 import type { AcpSend } from '@openchamber/sdk/agent-backends';
@@ -14,34 +15,51 @@ import { createMessageId } from '../dispatch-results/runtime.js';
 import type { ConversationContext } from './conversation-delivery.js';
 import { conversationContext } from './prompt-schema.js';
 
-export function createConversationRuntime(store: ConversationStorage, notify: (events: SyncEvent[], directory: string) => void = () => {}, statusChanged: (id: string, status: SessionStatus) => void = () => {}) {
-  const complete = new Set<string>();
-  const importing = new Map<string, Map<string, MessageRecord | undefined>>();
+export function createConversationRuntime(store: ConversationStorage, notify: (events: SyncEvent[], directory: string) => void = () => {}, statusChanged: (id: string, status: SessionStatus) => void = () => {}, userInput: (id: string, directory: string) => void = () => {}) {
   const activity = new Map<string, SessionStatus>();
+  const owners = new Map<string, { messageID?: string; turnID?: string }>();
   const record = (event: SyncEvent) => {
     const id = syncEventSessionID(event);
     if (!id) return;
     if (event.type === 'session.status') {
+      if (event.properties.turnStart?.id) owners.set(id, { ...owners.get(id), turnID: event.properties.turnStart.id });
       if (event.properties.status.type === 'idle') activity.delete(id);
       else activity.set(id, event.properties.status);
       statusChanged(id, event.properties.status);
     }
-    if (event.type === 'session.idle' || event.type === 'session.deleted') activity.delete(id);
+    if (event.type === 'session.idle' || event.type === 'session.deleted') { activity.delete(id); owners.delete(id); }
+    if (event.type === 'message.updated' && event.properties.info.role === 'assistant' && !event.properties.info.time.completed) owners.set(id, { ...owners.get(id), messageID: event.properties.info.id });
     if (event.type === 'session.idle') statusChanged(id, { type: 'idle' });
-    const messageID = recordHistoryEvent(store, event) ?? syncEventMessageID(event);
-    if (messageID) importing.get(id)?.set(messageID, store.message(id, messageID));
-    if (event.type === 'session.deleted') complete.delete(id);
+    recordHistoryEvent(store, event);
   };
   const publish = (events: SyncEvent[], directory: string) => {
     for (const event of events) record(event);
     notify(events, directory);
   };
-  const current = (id: string) => {
-    const row = store.readSession(id, db => db.get("SELECT id FROM messages WHERE session_id = ? AND json_extract(data, '$.info.role') = 'assistant' ORDER BY turn_sequence DESC, ordinal DESC LIMIT 1", [id]));
-    return row && store.message(id, String(row.id));
-  };
   return {
-    record, publish, current,
+    record, publish, userInput,
+    owner(sessionID: string) { return owners.get(sessionID); },
+    startReply(info: AssistantMessage, turnID: string, started: number, directory: string) {
+      const previousID = owners.get(info.sessionID)?.messageID;
+      const previous = previousID ? store.message(info.sessionID, previousID) : undefined;
+      publish([
+        ...previous?.info.role === 'assistant' && !previous.info.time.completed ? [{ type: 'message.updated' as const, properties: { info: { ...previous.info, finish: 'stop' as const, time: { ...previous.info.time, completed: info.time.created } } } }] : [],
+        { type: 'message.updated', properties: { info } },
+        { type: 'session.status', properties: { sessionID: info.sessionID, status: { type: 'busy' }, turnStart: { id: turnID, at: started, source: 'live' } } },
+      ], directory);
+    },
+    finish(sessionID: string, result: TurnResult, completed: number, directory: string) {
+      const messageID = z.string().parse(owners.get(sessionID)?.messageID);
+      const message = store.message(sessionID, messageID);
+      if (message?.info.role !== 'assistant') throw new Error('Active reply not found');
+      const error = result.outcome === 'interrupted' ? { type: 'MessageAbortedError', message: 'The running turn was interrupted.' } : result.error;
+      publish([
+        { type: 'message.updated', properties: { info: { ...message.info, time: { ...message.info.time, completed }, finish: result.outcome === 'succeeded' ? 'stop' : 'error', ...error && { error } } } },
+        { type: 'session.status', properties: { sessionID, status: { type: 'idle' } } },
+        { type: 'session.idle', properties: { sessionID, outcome: result.outcome } },
+        ...result.outcome === 'failed' && result.error ? [{ type: 'session.error' as const, properties: { sessionID, error: result.error } }] : [],
+      ], directory);
+    },
     project(event: SyncEvent) {
       if (event.type !== 'message.part.updated' && event.type !== 'message.part.delta' && event.type !== 'message.tool.transition') return event;
       const messageID = event.type === 'message.part.updated' ? event.properties.part.messageID : event.properties.messageID;
@@ -59,10 +77,10 @@ export function createConversationRuntime(store: ConversationStorage, notify: (e
       store.session(sessionID, db => { for (const input of inputs) db.run('DELETE FROM context_inputs WHERE id = ?', [input.id ?? null]); });
     },
     admit(sessionID: string, input: AcpSend & { agents?: ConversationPrompt['agents'] }, source: 'user' | 'synthetic', directory?: string, created = Date.now()) {
-      const context: MessageRecord[] = input.context.map(item => ({ info: { id: item.id ?? createMessageId(created), sessionID, role: 'synthetic', text: item.text, time: { created }, ...item.description !== undefined && { description: item.description }, ...item.metadata && { metadata: item.metadata } }, parts: [] }));
+      const context: MessageRecord[] = input.context.map(item => ({ info: { id: item.id ?? createMessageId(created), sessionID, role: 'synthetic', origin: item.origin ?? 'host', text: item.text, time: { created }, ...item.description !== undefined && { description: item.description }, ...item.metadata && { metadata: item.metadata } }, parts: [] }));
       const message: MessageRecord = source === 'synthetic'
-        ? { info: { id: input.id, sessionID, role: 'synthetic', text: input.text, time: { created }, ...input.description !== undefined && { description: input.description }, ...input.metadata && { metadata: input.metadata } }, parts: [] }
-        : { info: { id: input.id, sessionID, role: 'user', time: { created }, ...input.metadata && { metadata: input.metadata } }, parts: projectUserParts({ text: input.text, files: input.files.map(file => ({ mime: file.mime, data: '', ...file.filename !== undefined && { name: file.filename }, source: { type: 'uri', uri: file.url } })), agents: (input.agents ?? []).map(agent => ({ name: agent.name, ...agent.mention && { mention: agent.mention } })) }, { sessionID, messageID: input.id, created }) };
+        ? { info: { id: input.id, sessionID, role: 'synthetic', origin: input.origin ?? inputOrigin(input.metadata) ?? 'host', text: input.text, time: { created }, ...input.description !== undefined && { description: input.description }, ...input.metadata && { metadata: input.metadata } }, parts: [] }
+        : { info: { id: input.id, sessionID, role: 'user', origin: input.origin ?? inputOrigin(input.metadata) ?? 'user', time: { created }, ...input.metadata && { metadata: input.metadata } }, parts: projectUserParts({ text: input.text, files: input.files.map(file => ({ mime: file.mime, data: '', ...file.filename !== undefined && { name: file.filename }, source: { type: 'uri', uri: file.url } })), agents: (input.agents ?? []).map(agent => ({ name: agent.name, ...agent.mention && { mention: agent.mention } })) }, { sessionID, messageID: input.id, created }) };
       publish([...context, message].filter(item => !store.message(sessionID, item.info.id)).flatMap(({ info, parts }): SyncEvent[] => [
         { type: 'message.updated', properties: { info } },
         { type: 'message.parts.replaced', properties: { sessionID, messageID: info.id, parts } },
@@ -74,10 +92,9 @@ export function createConversationRuntime(store: ConversationStorage, notify: (e
       for (const [id, status] of Object.entries(values)) if (status.type !== 'idle') activity.set(id, status);
       return values;
     },
-    tool(sessionID: string, call: AgentToolCall, directory: string) {
+    tool(sessionID: string, call: AgentToolCall & { messageID: string }, directory: string) {
       const partID = call.partID ?? `host_tool_${call.id}`;
-      const existing = store.readSession(sessionID, db => db.get("SELECT messages.id FROM messages, json_each(messages.data, '$.parts') AS part WHERE session_id = ? AND json_extract(part.value, '$.id') = ?", [sessionID, partID]));
-      const message = existing ? store.message(sessionID, String(existing.id)) : call.messageID ? store.message(sessionID, call.messageID) : current(sessionID);
+      const message = store.message(sessionID, call.messageID);
       if (!message) throw new Error('Tool activity has no assistant message');
       const base = { sessionID, messageID: message.info.id };
       const output = call.result?.content.filter(item => item.type === 'text').map(item => item.text).join('\n') ?? '';
@@ -101,54 +118,57 @@ export function createConversationRuntime(store: ConversationStorage, notify: (e
       if (position !== -1) { parts.pop(); parts.splice(position, 0, part); }
       publish([{ type: 'message.parts.replaced', properties: { sessionID, messageID: message.info.id, parts } }], directory);
     },
-    async importSession(id: string, read: (input: MessageListOptions) => Promise<MessagePage>) {
-      if (complete.has(id)) return;
-      const updates = new Map<string, MessageRecord | undefined>();
-      const imported = new Set<string>();
-      importing.set(id, updates);
-      try {
-        let cursor: string | undefined;
-        let sequence = 0;
-        do {
-          const page = await read({ limit: 100, order: 'asc', cursor });
-          store.session(id, db => db.transaction(() => {
-            for (const message of page.items) {
-              imported.add(message.info.id);
-              const existing = store.message(id, message.info.id);
-              const owned = existing?.parts.filter(part => part.type === 'tool' && part.state.status !== 'pending' && part.state.metadata?.openchamberActivityID) ?? [];
-              const native = message.parts.filter(part => !owned.some(tool => tool.id === part.id));
-              const parts = owned.length ? [...(existing?.parts ?? []).flatMap(part => {
-                const updated = native.find(item => item.id === part.id);
-                return updated ? [updated] : owned.includes(part) ? [part] : [];
-              }), ...native.filter(part => !existing?.parts.some(item => item.id === part.id))] : native;
-              store.saveMessages([updates.get(message.info.id) ?? { ...message, parts }], ++sequence);
-            }
-          }));
-          cursor = page.cursor.next;
-        } while (cursor);
-        store.session(id, db => db.transaction(() => {
-          for (const row of db.all('SELECT id FROM messages')) {
-            const messageID = z.string().parse(row.id);
-            if (!imported.has(messageID) && !updates.has(messageID)) db.run('DELETE FROM messages WHERE id = ?', [messageID]);
+    mergeMessages(records: MessageRecord[]) {
+      return records.map(message => {
+        const existing = store.message(message.info.sessionID, message.info.id);
+        return existing ? mergeToolActivity(message, existing) : message;
+      });
+    },
+    async fork(from: string, to: string, read: (cursor?: string) => Promise<MessagePage>) {
+      let cursor: string | undefined;
+      do {
+        const page = await read(cursor);
+        for (const message of page.items) {
+          const callIDs = message.parts.flatMap(part => part.type === 'tool' ? [part.callID] : []);
+          const source = store.readSession(from, db => db.get(`SELECT messages.data FROM messages,
+            json_each(messages.data, '$.parts') AS part WHERE json_extract(part.value, '$.type') = 'tool'
+            AND json_extract(part.value, '$.callID') IN (SELECT value FROM json_each(?)) LIMIT 1`, [JSON.stringify(callIDs)]));
+          if (!source) continue;
+          const original: MessageRecord = JSON.parse(z.string().parse(source.data));
+          const copied = { ...original, parts: original.parts.map(part => ({ ...part, sessionID: to, messageID: message.info.id, ...part.type === 'tool' && part.state.status === 'completed' && { state: { ...part.state, ...part.state.attachments && { attachments: part.state.attachments.map(file => ({ ...file, sessionID: to, messageID: message.info.id })) } } } })) };
+          const record = mergeToolActivity(message, copied);
+          store.saveMessages([record]);
+          for (const part of record.parts) {
+            if (part.type !== 'tool' || part.state.status === 'pending') continue;
+            const ref = z.object({ turnID: z.string().optional() }).optional().parse(part.state.metadata?.openchamberTurnDiff);
+            if (!ref?.turnID) continue;
+            const diff = store.diff(from, ref.turnID);
+            if (diff) store.saveDiff({ ...diff, sessionID: to });
           }
-          for (const [messageID, message] of updates) {
-            if (message) store.saveMessages([message], imported.has(messageID) ? undefined : ++sequence);
-            else db.run('DELETE FROM messages WHERE session_id = ? AND id = ?', [id, messageID]);
-          }
-        }));
-        complete.add(id);
-      } finally {
-        importing.delete(id);
-      }
+        }
+        cursor = page.cursor.next;
+      } while (cursor);
     },
     messages: store.messages,
     message: store.message,
-    reset: () => complete.clear(),
     remove(id: string) {
       store.remove(id);
-      complete.delete(id);
     },
     close: store.close,
   };
 }
 export type ConversationRuntime = ReturnType<typeof createConversationRuntime>;
+
+
+function mergeToolActivity(message: MessageRecord, existing: MessageRecord): MessageRecord {
+  const matched = new Set<Part>();
+  const parts = existing.parts.flatMap(part => {
+    const native = message.parts.find(item => item.id === part.id || (item.type === 'tool' && part.type === 'tool' && item.callID === part.callID));
+    if (native) matched.add(native);
+    if (part.type === 'tool' && part.state.status !== 'pending' && part.state.metadata?.openchamberActivityID) {
+      return [{ ...part, id: native?.id ?? part.id }];
+    }
+    return native ? [native] : [];
+  });
+  return { ...message, parts: [...parts, ...message.parts.filter(part => !matched.has(part))] };
+}

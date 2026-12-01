@@ -623,8 +623,8 @@ export const createScheduledTasksRuntime = (deps: ScheduledTasksDependencies) =>
 
   const runPrompt = async ({ sessionID, projectPath, task }: RunContext & { sessionID: string }) => {
     await syncKnowledge(sessionID, projectPath);
-    await deps.deliver(sessionID, projectPath, { type: 'prompt', source: 'synthetic', prompt: {
-      id: createMessageId(Date.now()), text: expandSnippets(task.execution.prompt, projectPath), files: [], agents: [], skills: [],
+    await deps.deliver(sessionID, projectPath, { type: 'prompt', source: 'schedule', prompt: {
+      id: createMessageId(Date.now()), text: expandSnippets(task.execution.prompt, projectPath), files: [], agents: [], skills: [], metadata: { schedule: { id: task.id } },
       context: task.execution.goalEnabled ? [{ text: buildGoalIntroText(task.execution.goalTokenBudget) }] : [],
     } });
   };
@@ -653,7 +653,7 @@ export const createScheduledTasksRuntime = (deps: ScheduledTasksDependencies) =>
     command: { command: string; arguments: string };
   }) => {
     await syncKnowledge(sessionID, projectPath);
-    await deps.deliver(sessionID, projectPath, { type: 'prompt', source: 'synthetic',
+    await deps.deliver(sessionID, projectPath, { type: 'prompt', source: 'schedule',
       command: { name: command.command, text: command.arguments },
       prompt: { id: createMessageId(Date.now()), text: '', files: [], agents: [], skills: [], context: [] },
     });

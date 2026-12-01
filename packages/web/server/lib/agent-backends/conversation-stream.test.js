@@ -15,6 +15,8 @@ import { createMessageQueueRuntime } from '../message-queue/runtime.js';
 import { createCodeModeMcpRuntime } from '../agent-code-mode/mcp.js';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { Server } from '@modelcontextprotocol/sdk/server/index.js';
+import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { createLaterPages } from '../openchamber-control/later-pages.js';
 
 test('shared SSE and WebSocket streams deliver native and OpenCode events with resumable history identities', async t => {
@@ -96,26 +98,32 @@ test('shared SSE and WebSocket streams deliver native and OpenCode events with r
   await host.input.deliver(session.id, directory, { type: 'prompt', prompt: { id: 'msg_working', text: 'working', files: [], context: [], agents: [], skills: [] } });
   await untilEvent(event => event.type === 'message.part.updated' && event.properties.part.text?.endsWith('Saved context: working'));
   const beforeSteer = (await host.backend.messages(session.id, { order: 'asc' })).items.at(-1);
-  const codeMode = createCodeModeMcpRuntime([], extra => host.toolOptions.applicationContext({ ...extra, _meta: { 'ai.opencode/sessionID': session.id } }), { session: async () => ({ assert: async () => {}, denied: () => false }) });
+  const probe = { namespace: 'probe', permission: () => 'probe', runtime: { createServer: async () => {
+    const server = new Server({ name: 'probe', version: '1' }, { capabilities: { tools: {} } });
+    server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: [{ name: 'check', inputSchema: { type: 'object' } }] }));
+    server.setRequestHandler(CallToolRequestSchema, async (_request, extra) => host.toolOptions.applicationContext(extra).record('probe', 'check', {}, async () => ({ content: [{ type: 'text', text: 'checked' }] })));
+    return server;
+  } } };
+  const codeMode = createCodeModeMcpRuntime([probe], host.toolOptions.applicationContext, { session: async () => ({ assert: async () => {}, denied: () => false }) });
   const codeServer = await codeMode.createServer();
   const [codeLocal, codeRemote] = InMemoryTransport.createLinkedPair();
   const codeClient = new Client({ name: 'conversation-test', version: '1' });
   cleanup(async () => { await codeClient.close(); await codeServer.close(); });
   await codeServer.connect(codeRemote);
   await codeClient.connect(codeLocal);
-  const fetching = codeClient.callTool({ name: 'execute', arguments: { code: `return { answer: 42, page: await (await fetch(${JSON.stringify(`${base}/probe`)})).text() }` } });
+  const fetching = codeClient.callTool({ name: 'execute', _meta: { 'ai.opencode/sessionID': session.id }, arguments: { code: `const page = await (await fetch(${JSON.stringify(`${base}/probe`)})).text(); await tools.probe.check({}); return { answer: 42, page };` } });
   await probeStarted.promise;
   const progress = (await host.backend.messages(session.id, { order: 'asc' })).items.at(-1)?.parts.find(part => part.type === 'tool' && part.tool === 'openchamber_execute');
   assert.equal(progress?.state.status, 'running');
   assert.equal(progress?.state.metadata?.openchamberToolCalls?.[0]?.tool, 'fetch');
   assert.equal(progress?.state.metadata?.openchamberToolCalls?.[0]?.status, 'running');
-  finishProbe.resolve();
-  await fetching;
   const finishTool = Promise.withResolvers();
   const context = host.toolOptions.applicationContext({ _meta: { 'ai.opencode/sessionID': session.id }, requestId: 'mcp-call', signal: controller.signal });
   const tool = context.record('file', 'edit', { path: 'code.txt' }, () => finishTool.promise);
   await untilEvent(event => event.type === 'message.parts.replaced' && event.properties.parts.some(part => part.type === 'tool' && part.tool === 'file_edit' && part.state.status === 'running'));
   await host.input.deliver(session.id, directory, { type: 'context', context: { id: 'msg_answer', text: 'Steer now', description: 'Question answer', metadata: { question: 'second' }, delivery: 'steer' } });
+  finishProbe.resolve();
+  await fetching;
   const result = { content: [{ type: 'text', text: 'Edited file' }, { type: 'image', mimeType: 'image/png', data: 'AA==' }], _meta: { files: [{ filePath: 'code.txt', before: 'a', after: 'b' }] } };
   finishTool.resolve(result);
   await tool;
@@ -137,6 +145,7 @@ test('shared SSE and WebSocket streams deliver native and OpenCode events with r
   assert.match(script.state.output, /42/);
   assert.deepEqual(script.state.metadata.openchamberToolCalls.map(call => ({ tool: call.tool, status: call.status })), [{ tool: 'fetch', status: 'completed' }]);
   assert.equal(ordered[6].parts.some(part => part.type === 'tool'), false);
+  assert.ok(ordered[4].parts.some(part => part.type === 'tool' && part.tool === 'probe_check' && part.state.status === 'completed'));
   assert.ok(ordered[6].parts[0].text.endsWith('Steer now'));
   assert.equal(ordered[6].parts[0].text.includes('Saved context: '), false);
   const pageDelivered = Promise.withResolvers();
@@ -220,4 +229,18 @@ test('shared SSE and WebSocket streams deliver native and OpenCode events with r
   cleanup(() => missing.terminate());
   await until(() => reset.length);
   assert.equal(reset[0].replayReset, true);
+});
+
+
+test('deleting a native conversation clears its queued messages through the shared event hub', async t => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'native-queue-lifecycle-'));
+  const hub = createGlobalMessageStreamHub({ buildOpenCodeUrl: route => `http://127.0.0.1${route}`, getOpenCodeAuthHeaders: () => ({}) });
+  const queue = createMessageQueueRuntime({ dataDir: directory, globalEventHub: hub, buildOpenCodeUrl: route => `http://127.0.0.1${route}`, getOpenCodeAuthHeaders: () => ({}), isDeliveryHeld: () => true, deliver: async () => {} });
+  t.after(async () => { queue.stop(); await queue.flush(); hub.stop(); await fs.rm(directory, { recursive: true, force: true }); });
+  await queue.start();
+  await queue.enqueue('ses_ag_deleted', directory, { text: 'Queued input', attachments: [], sendConfig: { providerID: 'antigravity', modelID: 'test' } });
+  assert.equal(queue.sessionSnapshot('ses_ag_deleted').items.length, 1);
+  hub.injectEvent({ directory, payload: { type: 'openchamber:conversation', properties: { kind: 'events', events: [{ directory, event: { type: 'session.deleted', properties: { sessionID: 'ses_ag_deleted' } } }] } } });
+  hub.flushPending();
+  assert.equal(queue.sessionSnapshot('ses_ag_deleted').items.length, 0);
 });

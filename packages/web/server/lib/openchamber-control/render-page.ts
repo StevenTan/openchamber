@@ -1,3 +1,4 @@
+import { inputOrigin } from '@openchamber/sdk/conversations/input-origin';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { inspectLocalImage } from '../markdown-image-grants/inspect-image.js';
@@ -164,7 +165,8 @@ export const isAgentPrompt = (metadata: AgentPromptInput['metadata']) => {
   const isText = (value: unknown): value is string => Object.prototype.toString.call(value) === '[object String]';
   const fields = (value: AgentPromptInput['metadata']): { openchamber?: unknown; promptedBy?: unknown; sessionID?: unknown; schedule?: unknown; id?: unknown } | undefined => value == null ? undefined : Object(value);
   const record = fields(metadata);
-  return [fields(fields(record?.openchamber)?.promptedBy)?.sessionID, fields(record?.schedule)?.id].some((value) => isText(value) && value.trim() !== '');
+  const origin = inputOrigin(metadata);
+  return (origin !== undefined && origin !== 'user') || [fields(fields(record?.openchamber)?.promptedBy)?.sessionID, fields(record?.schedule)?.id].some((value) => isText(value) && value.trim() !== '');
 };
 
 const SHARED_NOTE = "Shown to the user in the chat with a card per recipient, where the user copies each link and PIN and sends them; you never get them. Each answer arrives later in this session as an <openchamber-share-answer> message. End your turn or go on with other work; don't wait, poll or ask the user to paste the answer.";

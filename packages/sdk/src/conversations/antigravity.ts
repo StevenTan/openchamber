@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { AcpConversation, AcpTurn, AgentToolCall } from '../agent-backends.js';
+import type { AcpConversation, LegacyAcpTurn, AgentToolCall } from '../agent-backends.js';
 import type { Session, Message, Part, ToolPart } from './model.js';
 import type { ProviderCatalog } from './http.js';
 import { partIds } from './identities.js';
@@ -20,23 +20,24 @@ export function acpCatalog(session: AcpConversation): ProviderCatalog {
   const thought = session.config.find(option => option.category === 'thought_level' && option.type === 'select');
   const variants = thought?.type === 'select' ? thought.options.flatMap(option => 'group' in option ? option.options : [option]).map(option => ({ id: option.value })) : [];
   const models = model?.type === 'select' ? model.options.flatMap(option => 'group' in option ? option.options : [option]) : [];
-  const limits = new Map(session.turns.map(turn => [turn.modelID, turn.context?.limit ?? 0]));
+  const limits = new Map(session.turns.flatMap(turn => turn.usage.flatMap(sample => sample.modelID && sample.context.limit > 0 ? [[sample.modelID, sample.context.limit] as const] : [])));
   return {
     providers: [{ id: 'antigravity', name: 'Antigravity', activation: 'enabled', package: 'antigravity' }],
     models: models.map(option => ({ id: option.value, modelID: option.value, providerID: 'antigravity', name: option.name,
       capabilities: { tools: true, input: ['text', 'image'], output: ['text'] }, variants,
-      time: { released: 0 }, cost: [], status: 'active', enabled: true, limit: { context: limits.get(option.value) ?? 0, output: 0 } })),
+      time: { released: 0 }, cost: [], status: 'active', enabled: true, limit: { ...limits.has(option.value) && { context: limits.get(option.value) } } })),
     ...model?.type === 'select' && { default: { id: model.currentValue, providerID: 'antigravity', ...thought?.type === 'select' && { variant: thought.currentValue } } },
   };
 }
 
-export function acpMessages(session: Pick<AcpConversation, 'id'>, turn: AcpTurn): Array<{ info: Message; parts: Part[] }> {
-  const inputs = [{ id: turn.id, text: turn.text, files: turn.files, created: turn.created, inputContext: turn.inputContext, updateIndex: 0, toolCallCount: 0 }, ...turn.followups];
+export function acpMessages(session: Pick<AcpConversation, 'id'>, turn: LegacyAcpTurn): Array<{ info: Message; parts: Part[] }> {
+  const inputs = [{ id: turn.id, text: turn.text, files: turn.files, created: turn.created, inputContext: turn.inputContext, updateIndex: 0, toolCallCount: 0, modelID: turn.modelID, variant: turn.variant }, ...turn.followups];
   const replies = inputs.map((input, index) => {
+    const selection = input.modelID === undefined ? turn : input;
     const completed = inputs[index + 1]?.created ?? turn.completed;
     const last = index === inputs.length - 1;
     const parts: Part[] = [];
-    return { info: { id: index === 0 ? turn.assistantID : `${input.id}_assistant`, sessionID: session.id, role: 'assistant', agent: 'antigravity', providerID: 'antigravity', modelID: turn.modelID, ...turn.variant && { variant: turn.variant },
+    return { info: { id: index === 0 ? turn.assistantID : `${input.id}_assistant`, sessionID: session.id, role: 'assistant', agent: 'antigravity', providerID: 'antigravity', modelID: selection.modelID ?? turn.modelID, ...selection.variant && { variant: selection.variant },
       time: { created: input.created, ...completed && { completed } }, ...completed && { finish: last && turn.error ? 'error' as const : 'stop' as const },
       ...last && turn.error && { error: { type: 'AntigravityError', message: turn.error } }, ...last && turn.tokens && { tokens: turn.tokens }, context: last ? turn.context : undefined } satisfies Extract<Message, { role: 'assistant' }>, parts };
   });

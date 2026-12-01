@@ -1,3 +1,4 @@
+import type { InputOrigin, TurnResult } from '@openchamber/sdk/conversations/model';
 import fs from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
@@ -17,7 +18,7 @@ import { readAntigravityUsage } from './antigravity-usage.js';
 import { readAntigravityQuota } from './antigravity-quota.js';
 import type { createTurnDiffRuntime } from '../turn-diffs/runtime.js';
 import { createAntigravityStorage, type StoredConversation } from './antigravity-storage.js';
-import type { MessageListOptions, MessageRecord } from '@openchamber/sdk/conversations/http';
+import type { MessageListOptions } from '@openchamber/sdk/conversations/http';
 import type { ConversationStorage } from './conversation-storage.js';
 import { acpSession } from '@openchamber/sdk/conversations/antigravity';
 import { rewindAntigravityHistory } from './antigravity-history.js';
@@ -44,13 +45,14 @@ interface Options {
 const settingsSchema = z.object({ binary: z.string().default('agy') });
 const MAX_RESIDENT_SESSIONS = 5;
 const errorMessage = (cause: unknown) => cause instanceof Error ? cause.message : String(cause);
+type ResidentSession = { nativeID: string; instructions?: string };
 
 export function createAntigravityBackend(options: Options) {
   const root = path.join(options.dataDir, 'agent-backends', 'antigravity');
   const conversations = new Map<string, StoredConversation>();
   const active = new Map<string, AcpTurn>();
   const prompts = new Map<string, Promise<unknown>>();
-  const loaded = new Map<string, string>();
+  const loaded = new Map<string, ResidentSession>();
   const inUse = new Map<string, number>();
   let connection: Promise<ClientSideConnection> | undefined;
   let process: ReturnType<typeof spawn> | undefined;
@@ -74,34 +76,35 @@ export function createAntigravityBackend(options: Options) {
     return storage;
   };
   const save = async (session: StoredConversation, turn?: AcpTurn) => { history().save(session, turn); };
-  const refreshUsage = (session: StoredConversation) => {
-    const turn = session.turns.at(-1);
-    if (!turn?.completed) return;
+  const refreshUsage = (session: StoredConversation, turn: AcpTurn) => {
     const usage = readAntigravityUsage(path.join(root, 'profile', 'antigravity-acp', 'conversations', `${session.nativeID}.db`));
     if (!usage) return;
     session.tokens = usage.sessionTokens;
-    turn.tokens = usage.tokens;
-    turn.context = usage.context;
+    const inputs = new Set(turn.inputs.map(input => input.nativeIndex));
+    turn.usage = usage.samples.filter(sample => inputs.has(sample.inputIndex));
+    for (const input of turn.inputs) {
+      const samples = turn.usage.filter(sample => sample.inputIndex === input.nativeIndex);
+      const latest = samples.at(-1);
+      if (!latest) continue;
+      const tokens = samples.reduce((total, sample) => ({ input: total.input + sample.tokens.input, output: total.output + sample.tokens.output,
+        reasoning: total.reasoning + sample.tokens.reasoning, cache: { read: total.cache.read + sample.tokens.cache.read, write: total.cache.write + sample.tokens.cache.write } }),
+      { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } });
+      const message = options.runtime.message(session.id, input.assistantID);
+      if (message?.info.role === 'assistant') options.runtime.publish([{ type: 'message.updated', properties: { info: { ...message.info, tokens,
+        ...latest.context.limit > 0 && { context: latest.context }, ...latest.modelID && { modelID: latest.modelID },
+      } } }], session.directory);
+    }
   };
   const get = async (id: string) => {
     await ready;
     const session = conversations.get(id);
     if (!session) throw Object.assign(new Error('Conversation not found'), { status: 404 });
-    refreshUsage(session);
     return history().metadata(session);
   };
   const publishTurn = (session: AcpConversation, turn: AcpTurn) => options.publish({ type: 'turn', sessionID: session.id, directory: session.directory, turn, session });
   const flushActive = (session: StoredConversation) => {
     const turn = active.get(session.id);
     if (turn) history().save(session, turn);
-  };
-  const withUsage = (session: StoredConversation, message: MessageRecord) => {
-    const turn = session.turns.at(-1);
-    const followup = turn?.followups.at(-1);
-    if (turn && message.info.role === 'assistant' && message.info.id === (followup ? `${followup.id}_assistant` : turn.assistantID)) {
-      message.info = { ...message.info, ...turn.tokens && { tokens: turn.tokens }, ...turn.context && { context: turn.context } };
-    }
-    return message;
   };
   const update = async (notification: SessionNotification) => {
     const session = [...conversations.values()].find(item => item.nativeID === notification.sessionId);
@@ -114,8 +117,8 @@ export function createAntigravityBackend(options: Options) {
     }
     const turn = active.get(session.id);
     if (!turn) return;
-    turn.updates.push(notification.update);
-    const message = options.runtime.current(session.id);
+    const messageID = options.runtime.owner(session.id)?.messageID;
+    const message = messageID && options.runtime.message(session.id, messageID);
     if (message) options.runtime.publish(antigravityChunk(message, notification.update), session.directory);
     options.publish({ type: 'update', sessionID: session.id, directory: session.directory, turnID: turn.id, update: notification.update, turn, session });
   };
@@ -159,20 +162,23 @@ export function createAntigravityBackend(options: Options) {
     })().catch(cause => { connection = undefined; throw cause; });
   };
   const releaseIdleSessions = async (acp: ClientSideConnection, currentID?: string) => {
-    for (const [id, nativeID] of loaded) {
+    for (const [id, { nativeID }] of loaded) {
       if (loaded.size <= MAX_RESIDENT_SESSIONS) break;
       if (id === currentID || active.has(id) || inUse.has(id)) continue;
       await acp.closeSession({ sessionId: nativeID });
       loaded.delete(id);
     }
   };
-  const withSession = async <T>(session: AcpConversation, operation: (acp: ClientSideConnection) => Promise<T>): Promise<T> => {
+  const withSession = async <T>(session: AcpConversation, operation: (acp: ClientSideConnection, resident: ResidentSession) => Promise<T>): Promise<T> => {
     const acp = await connect();
     inUse.set(session.id, (inUse.get(session.id) ?? 0) + 1);
     try {
-      if (!loaded.has(session.id)) {
+      let resident = loaded.get(session.id);
+      if (!resident) {
         const selected = session.config.filter(option => option.category === 'model' || option.category === 'thought_level');
-        const state = await acp.loadSession({ sessionId: session.nativeID, cwd: session.directory, mcpServers: options.mcpServers(session.id) });
+        const instructions = session.draft ? undefined : (await options.readInstructions(session.id)).map(item => item.text).join('\n\n');
+        const state = await acp.loadSession({ sessionId: session.nativeID, cwd: session.directory, mcpServers: options.mcpServers(session.id), ...instructions !== undefined && { _meta: { antigravity: { systemPrompt: { append: instructions } } } } });
+        resident = { nativeID: session.nativeID, ...instructions !== undefined && { instructions } };
         session.config = state.configOptions ?? [];
         for (const category of ['model', 'thought_level']) {
           const option = selected.find(item => item.category === category);
@@ -180,8 +186,8 @@ export function createAntigravityBackend(options: Options) {
         }
       }
       loaded.delete(session.id);
-      loaded.set(session.id, session.nativeID);
-      return await operation(acp);
+      loaded.set(session.id, resident);
+      return await operation(acp, resident);
     } finally {
       const count = (inUse.get(session.id) ?? 0) - 1;
       if (count) inUse.set(session.id, count);
@@ -199,7 +205,7 @@ export function createAntigravityBackend(options: Options) {
     const now = Date.now();
     const session: StoredConversation = { id, nativeID: native.sessionId, directory, title: 'New session', created: now, updated: now, draft: true, config: native.configOptions ?? [], turns: [], forms: [] };
     conversations.set(id, session);
-    loaded.set(id, native.sessionId);
+    loaded.set(id, { nativeID: native.sessionId });
     await save(session);
     options.registerSession?.(session.id);
     await releaseIdleSessions(acp, id);
@@ -220,64 +226,68 @@ export function createAntigravityBackend(options: Options) {
     session.turns = history().summaries(id);
     delete session.revert;
     delete session.tokens;
-    refreshUsage(session);
+    const usage = readAntigravityUsage(path.join(root, 'profile', 'antigravity-acp', 'conversations', `${session.nativeID}.db`));
+    if (usage) session.tokens = usage.sessionTokens;
     session.updated = Date.now();
     await save(session);
     options.publish({ type: 'reverted', session, ...reverted });
     options.publish({ type: 'session', session });
   };
-  const send = async (sessionID: string, input: AcpSend, source: 'user' | 'synthetic' = 'user') => {
+  const send = async (sessionID: string, input: AcpSend, source: InputOrigin = 'user') => {
+    input = { ...input, origin: source };
     await commitRevert(sessionID);
     const session = await get(sessionID);
-    return withSession(session, async acp => {
+    return withSession(session, async (acp, resident) => {
+      if (!active.has(sessionID)) {
+        const instructions = (await options.readInstructions(sessionID)).map(item => item.text).join('\n\n');
+        if (resident.instructions !== instructions) {
+          await acp.resumeSession({ sessionId: session.nativeID, cwd: session.directory, mcpServers: options.mcpServers(sessionID), _meta: { antigravity: { systemPrompt: { append: instructions } } } });
+          resident.instructions = instructions;
+        }
+      }
       if (source === 'user') options.onUserInput?.(sessionID, session.directory);
       let turn = active.get(sessionID);
       const inputContext = input.context.map(item => ({ ...item, id: item.id ?? createMessageId(Date.now()) }));
-      if (turn) turn.followups.push({ id: input.id, text: input.text, files: input.files, created: Date.now(), updateIndex: turn.updates.length, toolCallCount: turn.toolCalls?.length ?? 0, inputContext });
+      const model = session.config.find(option => option.category === 'model' && option.type === 'select');
+      const thought = session.config.find(option => option.category === 'thought_level' && option.type === 'select');
+      const selection = { modelID: model?.type === 'select' ? model.currentValue : '', ...thought?.type === 'select' && { variant: thought.currentValue } };
+      const created = Date.now();
+      const accepted = { id: input.id, assistantID: turn ? `${input.id}_assistant` : createMessageId(created + 1), created, ...selection, origin: source,
+        nativeIndex: history().inputCount(sessionID), contextIDs: inputContext.map(item => z.string().parse(item.id)) };
+      if (turn) turn.inputs.push(accepted);
       else {
-        const model = session.config.find(option => option.category === 'model' && option.type === 'select');
-        const thought = session.config.find(option => option.category === 'thought_level' && option.type === 'select');
-        turn = { id: input.id, assistantID: createMessageId(Date.now() + 1), modelID: model?.type === 'select' ? model.currentValue : '', ...thought?.type === 'select' && { variant: thought.currentValue }, text: input.text, files: input.files, created: Date.now(), updates: [], followups: [], toolCalls: [], inputContext };
-        const modelID = turn.modelID;
-        session.turns = [...history().summaries(sessionID).filter(item => item.modelID !== modelID), turn];
+        turn = { id: input.id, created, inputs: [accepted], usage: [] };
         active.set(sessionID, turn);
         await options.turnDiffs.begin({ sessionID, turnID: turn.id, directory: session.directory });
       }
-      session.updated = Date.now();
+      session.turns = [...history().summaries(sessionID).filter(item => item.id !== turn.id), turn];
+      session.updated = created;
       await save(session, turn);
-      const previous = options.runtime.current(sessionID);
-      const created = Date.now();
-      const assistantID = turn.followups.at(-1) ? `${input.id}_assistant` : turn.assistantID;
       options.runtime.admit(sessionID, { ...input, context: inputContext }, input.role ?? 'user', session.directory, created);
-      options.runtime.publish([
-        ...previous?.info.role === 'assistant' && !previous.info.time.completed ? [{ type: 'message.updated' as const, properties: { info: { ...previous.info, finish: 'stop' as const, time: { ...previous.info.time, completed: created } } } }] : [],
-        { type: 'message.updated', properties: { info: { id: assistantID, sessionID, role: 'assistant', agent: 'antigravity', providerID: 'antigravity', modelID: turn.modelID, ...turn.variant && { variant: turn.variant }, time: { created } } } },
-        { type: 'session.status', properties: { sessionID, status: { type: 'busy' }, turnStart: { at: turn.created, source: 'live' } } },
-      ], session.directory);
+      options.runtime.startReply({ id: accepted.assistantID, sessionID, role: 'assistant', agent: 'antigravity', providerID: 'antigravity', ...selection, time: { created } }, turn.id, turn.created, session.directory);
       publishTurn(session, turn);
-      const instructions = await options.readInstructions(sessionID);
-      const prompt: AcpPrompt = [...instructions, ...input.context].map(item => ({ type: 'text' as const, text: item.text }));
+      const prompt: AcpPrompt = input.context.map(item => ({ type: 'text' as const, text: item.text }));
       prompt.push({ type: 'text', text: input.text });
       for (const file of input.files) {
         const data = /^data:([^;,]+);base64,(.*)$/s.exec(file.url);
         if (file.mime.startsWith('image/') && data) prompt.push({ type: 'image', mimeType: file.mime, data: z.string().parse(data[2]) });
         else prompt.push({ type: 'resource_link', uri: file.url, name: file.filename ?? file.url, mimeType: file.mime });
       }
-      const responding: Promise<void> = acp.prompt({ sessionId: session.nativeID, prompt }).then(() => {}, cause => { turn.error = errorMessage(cause); }).then(async () => {
+      const responding: Promise<void> = acp.prompt({ sessionId: session.nativeID, prompt }).then((response): TurnResult => response.stopReason === 'end_turn'
+        ? { outcome: 'succeeded', stopReason: response.stopReason }
+        : response.stopReason === 'cancelled' ? { outcome: 'interrupted', stopReason: response.stopReason }
+          : { outcome: 'failed', stopReason: response.stopReason, error: { type: 'AntigravityStop', message: response.stopReason } },
+      (cause): TurnResult => ({ outcome: 'failed', error: { type: 'AntigravityError', message: errorMessage(cause) } })).then(async result => {
         if (prompts.get(sessionID) !== responding) return;
         turn.completed = Date.now();
+        Object.assign(turn, result);
         await options.turnDiffs.finish(sessionID);
         session.updated = turn.completed;
         active.delete(sessionID);
         prompts.delete(sessionID);
-        refreshUsage(session);
+        refreshUsage(session, turn);
         await save(session, turn);
-        const message = options.runtime.current(sessionID);
-        if (message?.info.role === 'assistant') options.runtime.publish([
-          { type: 'message.updated', properties: { info: { ...message.info, time: { ...message.info.time, completed: turn.completed }, finish: turn.error ? 'error' : 'stop', ...turn.error && { error: { type: 'AntigravityError', message: turn.error } }, ...turn.tokens && { tokens: turn.tokens }, ...turn.context && { context: turn.context } } } },
-          { type: 'session.status', properties: { sessionID, status: { type: 'idle' } } },
-          { type: 'session.idle', properties: { sessionID } },
-        ], session.directory);
+        options.runtime.finish(sessionID, result, turn.completed, session.directory);
         options.publish({ type: 'session', session });
         publishTurn(session, turn);
         session.turns = history().summaries(sessionID);
@@ -333,7 +343,8 @@ export function createAntigravityBackend(options: Options) {
       const session: StoredConversation = { id: `ses_ag_${randomUUID().replaceAll('-', '')}`, nativeID, directory: source.directory, title: source.title, created: now, updated: now, draft: false, config: structuredClone(source.config), metadata: structuredClone(source.metadata), forms: [], turns: [] };
       copyAntigravityHistory(options.storage, id, session.id, nativePath, before);
       session.turns = history().summaries(session.id);
-      refreshUsage(session);
+      const usage = readAntigravityUsage(nativePath);
+      if (usage) session.tokens = usage.sessionTokens;
       await save(session);
       conversations.set(session.id, session);
       options.registerSession?.(session.id);
@@ -345,13 +356,13 @@ export function createAntigravityBackend(options: Options) {
       const session = await get(id);
       flushActive(session);
       const page = history().messages(id, input);
-      return { ...page, items: page.items.map(message => withUsage(session, message)) };
+      return page;
     },
     async message(id: string, messageID: string) {
       const session = await get(id);
       flushActive(session);
       const message = history().message(id, messageID);
-      return message && withUsage(session, message);
+      return message;
     },
     async turn(id: string, turnID: string) { await ready; return active.get(id)?.id === turnID ? active.get(id) : history().turn(id, turnID); },
     async wait(sessionID: string, signal: AbortSignal) {
@@ -366,7 +377,7 @@ export function createAntigravityBackend(options: Options) {
     },
     lookup: (id: string) => conversations.get(id),
     async list(directory?: string) { await ready; return [...conversations.values()].filter(item => !item.draft && (!directory || item.directory === directory)).map(history().metadata); },
-    async create(directory: string, title?: string, id?: string) {
+    async create(directory: string, title?: string, id?: string, metadata?: AcpConversation['metadata']) {
       const session = await prepare(directory);
       if (id && id !== session.id) {
         const previous = session.id;
@@ -376,11 +387,12 @@ export function createAntigravityBackend(options: Options) {
         session.id = id;
         options.registerSession?.(id, previous);
         conversations.set(id, session);
-        loaded.set(id, session.nativeID);
+        loaded.set(id, { nativeID: session.nativeID });
         history().rename(previous, id);
       }
       session.draft = false;
       if (title) session.title = title;
+      if (metadata) session.metadata = metadata;
       await save(session);
       await options.initializeSession(session.id, session.directory);
       options.publish({ type: 'session', session, created: true });

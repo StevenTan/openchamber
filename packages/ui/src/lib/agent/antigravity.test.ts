@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test';
 import { createAntigravityAdapter } from './antigravity';
 import { acpMessages } from './antigravity-projection';
-import type { AcpConversation } from '@openchamber/sdk/agent-backends';
+import type { AcpConversation, LegacyAcpTurn } from '@openchamber/sdk/agent-backends';
 import { configureRuntimeUrlResolver, getRuntimeUrlResolver, setRuntimeUrlResolver } from '../runtime-url';
 import { opencodeClient } from '../opencode/client';
 
@@ -12,15 +12,16 @@ afterEach(() => { setRuntimeUrlResolver(previousResolver); opencodeClient.reconn
 const session: AcpConversation = {
   id: 'ses_ag_history', nativeID: 'native', title: 'Test', directory: '/project',
   created: 1, updated: 4, draft: false, config: [],
-  turns: [{
+  turns: [],
+};
+const recorded: LegacyAcpTurn = {
     id: 'user', assistantID: 'assistant', modelID: 'model', text: 'Hello', files: [],
     created: 1, completed: 4, followups: [],
     updates: [{ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Reply' } }],
-  }],
-};
+  };
 test('message pages return newest first while individual messages retain their parts', async () => {
   const previousFetch = globalThis.fetch;
-  const messages = session.turns.flatMap(turn => acpMessages(session, turn)).reverse();
+  const messages = acpMessages(session, recorded).reverse();
   const paths: string[] = [];
   globalThis.fetch = async input => {
     const url = new URL(String(input));

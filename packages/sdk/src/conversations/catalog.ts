@@ -46,7 +46,7 @@ export type Model = {
   cost: Array<{ tier?: { type: 'context'; size: number }; input: number; output: number; cache: { read: number; write: number } }>
   status: 'alpha' | 'beta' | 'deprecated' | 'active'
   enabled: boolean
-  limit: { context: number; input?: number; output: number }
+  limit: { context?: number; input?: number; output?: number }
 }
 
 export type Agent = {

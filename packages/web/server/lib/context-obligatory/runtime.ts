@@ -167,7 +167,7 @@ export const createContextObligatoryRuntime = ({
       .sort((left, right) => left.pinned.createdAt - right.pinned.createdAt);
     if (entries.length === 0) return;
 
-    await deliver(sessionId, directory, { type: 'context', context: { text: buildContextPrompt(entries), resume: false } }, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
+    await deliver(sessionId, directory, { type: 'context', context: { origin: 'host', text: buildContextPrompt(entries), resume: false } }, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
 
     await persistContextCursor(sessionId, directory, {
       openchamber: { context_obligatory_last_compaction_message_id: summary.id },

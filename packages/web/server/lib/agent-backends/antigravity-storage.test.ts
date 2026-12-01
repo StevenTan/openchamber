@@ -7,9 +7,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { createAntigravityStorage, type StoredConversation } from './antigravity-storage.js';
 import { createAntigravityBackend } from './antigravity.js';
-import type { AcpTurn } from '@openchamber/sdk/agent-backends';
-import { DatabaseSync } from 'node:sqlite';
+import type { LegacyAcpTurn as AcpTurn } from '@openchamber/sdk/agent-backends';
 import { createConversationStorage } from './conversation-storage.js';
+import { DatabaseSync } from 'node:sqlite';
 import { antigravityEvents } from './antigravity-events.js';
 import type { AcpConversationEvent } from '@openchamber/sdk/agent-backends';
 import { fileURLToPath } from 'node:url';
@@ -29,20 +29,20 @@ test('stored steering activity is projected in admission order across reopen and
   storage.session(session.id, db => {
     db.run('DELETE FROM messages');
     storage.saveMessages([expected[0], expected[2], acpMessages(session, { ...turn, followups: [] })[1]], 1);
-    db.run('UPDATE turns SET summary = ?', [JSON.stringify({ ...turn, text: '', files: [], updates: [], followups: [] })]);
+    db.run('UPDATE turns SET summary = ?, data = ?', [JSON.stringify({ ...turn, text: '', files: [], updates: [], followups: [] }), JSON.stringify(turn)]);
     db.exec('PRAGMA user_version = 0');
   });
   storage.close();
   const reopened = createConversationStorage(directory);
   t.after(() => reopened.close());
   const restored = createAntigravityStorage(reopened);
-  assert.equal(restored.summaries(session.id)[0]?.followups[0]?.id, 'steer');
+  assert.equal(restored.summaries(session.id)[0]?.inputs[1]?.id, 'steer');
   assert.deepEqual(restored.messages(session.id, { order: 'asc' }).items, expected);
   const first = restored.messages(session.id, { order: 'asc', limit: 2 });
   const next = restored.messages(session.id, { cursor: first.cursor.next, limit: 2 });
   assert.deepEqual([...first.items, ...next.items], expected);
   assert.deepEqual(restored.message(session.id, 'steer_assistant'), expected[3]);
-  assert.equal(restored.summaries(session.id)[0]?.followups[0]?.text, '');
+  assert.equal('text' in (restored.summaries(session.id)[0] ?? {}), false);
 });
 
 test('disk history pages preserve messages while startup retains only model summaries', async t => {
@@ -56,6 +56,8 @@ test('disk history pages preserve messages while startup retains only model summ
   const payload = 'large output '.repeat(1024);
   for (let index = 0; index < 150; index++) {
     const turn: AcpTurn = { id: `prompt_${index}`, assistantID: `reply_${index}`, modelID: `model_${index % 2}`, text: `Prompt ${index}`, created: index, completed: index + 1, files: [], followups: [], updates: [{ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: `${index}: ${payload}` } }] };
+    turn.context = { used: 30, limit: 64 };
+    turn.tokens = { input: 5, output: 4, reasoning: 2, cache: { write: 2, read: 23 } };
     store.save(session, turn);
   }
   initial.close();
@@ -66,8 +68,8 @@ test('disk history pages preserve messages while startup retains only model summ
   await backend.ready;
   assert.deepEqual(owners, [session.id]);
   const resident = await backend.get(session.id);
-  assert.equal(resident.turns.length, 2);
-  assert.ok(resident.turns.every(turn => !turn.text && !turn.updates.length));
+  assert.equal(resident.turns.length, 1);
+  assert.ok(resident.turns.every(turn => !('text' in turn) && !('updates' in turn)));
   assert.equal((await backend.messages(session.id, {})).items.length, 100);
   for (const order of ['asc', 'desc'] as const) {
     const ids: string[] = [];
@@ -84,12 +86,6 @@ test('disk history pages preserve messages while startup retains only model summ
   assert.equal((await backend.message(session.id, 'reply_149'))?.parts[0]?.type, 'text');
   const trimmed = Buffer.from(JSON.stringify({ id: 'prompt_100', order: 'desc', direction: 'next' })).toString('base64url');
   assert.equal((await backend.messages(session.id, { limit: 1, cursor: trimmed })).items[0]?.info.id, 'reply_99');
-  const nativeFolder = path.join(folder, 'profile', 'antigravity-acp', 'conversations');
-  await fs.mkdir(nativeFolder, { recursive: true });
-  const native = new DatabaseSync(path.join(nativeFolder, `${session.nativeID}.db`));
-  native.exec('CREATE TABLE gen_metadata (idx INTEGER PRIMARY KEY, data BLOB)');
-  native.prepare('INSERT INTO gen_metadata VALUES (0, ?)').run(Uint8Array.from([10, 18, 34, 10, 16, 5, 24, 4, 32, 2, 40, 23, 72, 2, 74, 4, 82, 2, 32, 64]));
-  native.close();
   const latest = (await backend.messages(session.id, { limit: 1 })).items[0];
   assert.equal(latest?.info.role, 'assistant');
   assert.deepEqual(latest?.info.role === 'assistant' && latest.info.context, { used: 30, limit: 64 });
@@ -167,7 +163,7 @@ test('staged history edits survive restart and commit native and display history
   await reopened.configure({ binary: executable });
   await reopened.send(session.id, { id: 'replacement', text: 'Edited prompt', files: [], context: [] });
   await reopened.wait(session.id, AbortSignal.timeout(5000));
-  assert.deepEqual((await reopened.messages(session.id, { order: 'asc' })).items.map(item => item.info.id), ['replacement', (await reopened.turn(session.id, 'replacement'))?.assistantID]);
+  assert.deepEqual((await reopened.messages(session.id, { order: 'asc' })).items.map(item => item.info.id), ['replacement', (await reopened.turn(session.id, 'replacement'))?.inputs[0]?.assistantID]);
   assert.equal((await reopened.get(session.id)).revert, undefined);
   assert.equal(native.prepare('SELECT COUNT(*) AS count FROM steps').get()?.count, 0);
 });

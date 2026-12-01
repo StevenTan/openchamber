@@ -68,7 +68,7 @@ const storedModelSchema = z.strictObject({
   })),
   status: z.enum(['alpha', 'beta', 'deprecated', 'active']),
   enabled: z.boolean(),
-  limit: z.strictObject({ context: z.number(), input: z.number().optional(), output: z.number() }),
+  limit: z.strictObject({ context: z.number().optional(), input: z.number().optional(), output: z.number().optional() }),
 });
 
 const storedProviderSchema = z.strictObject({

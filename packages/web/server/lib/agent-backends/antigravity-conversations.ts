@@ -48,7 +48,7 @@ function paginate<T>(records: T[], input: MessageListOptions, id: (record: T) =>
 export function createAntigravityConversations(backend: ReturnType<typeof createAntigravityBackend>, directory?: string): ConversationApi {
   return {
     async create(input) {
-      const session = await backend.create(directory ?? os.homedir(), input.title, input.id);
+      const session = await backend.create(directory ?? os.homedir(), input.title, input.id, input.metadata);
       if (input.model) await backend.model(session.id, input.model.id, input.model.variant);
       return acpSession(await backend.get(session.id));
     },
@@ -76,7 +76,7 @@ export function createAntigravityConversations(backend: ReturnType<typeof create
     command: async () => { throw new OpenChamberControlError('This backend does not support slash commands', 400); },
     context: async (sessionID, input, options) => {
       options?.signal.throwIfAborted();
-      await backend.send(sessionID, { ...input, role: 'synthetic', id: input.id ?? createMessageId(Date.now()), files: [], context: input.context ?? [] }, 'synthetic');
+      await backend.send(sessionID, { ...input, role: 'synthetic', id: input.id ?? createMessageId(Date.now()), files: [], context: input.context ?? [] }, input.origin ?? 'host');
     },
     async interrupt(id) {
       const interrupted = Boolean(backend.statuses()[id]);

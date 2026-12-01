@@ -156,7 +156,7 @@ export const resolveModelMetadata = (
     if (cached) {
         if (!model) return cached;
         const releaseDate = runtimeModelReleaseDate(model.time?.released);
-        const hasLiveLimits = model.limit.context > 0;
+        const hasLiveLimits = model.limit.context !== undefined && model.limit.context > 0;
         if (!hasLiveLimits && !releaseDate) return cached;
         const metadata: ModelMetadata = { ...cached };
         if (hasLiveLimits) {

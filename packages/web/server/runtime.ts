@@ -1481,8 +1481,8 @@ globalMessageStreamHub.subscribeEvent((event) => {
   const directory = isString(event?.directory) && event.directory && event.directory !== 'global'
     ? event.directory
     : '';
-  agentToolRuntime?.observeCommandEvent(event?.payload);
   for (const payload of event?.translated?.() ?? []) {
+    agentToolRuntime?.observeCommandEvent(payload);
     // external: https://github.com/anomalyco/opencode OpenCode 2 supplies no plugin abort signal; turn cancellation stops pending OpenChamber actions here.
     if (payload.type === 'session.idle' && 'aborted' in payload.properties && payload.properties.aborted === true) {
       agentToolRuntime?.abortSession?.(payload.properties.sessionID);

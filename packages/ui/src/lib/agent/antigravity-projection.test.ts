@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import type { AcpConversation, AcpTurn } from '@openchamber/sdk/agent-backends';
+import type { AcpConversation, LegacyAcpTurn as AcpTurn } from '@openchamber/sdk/agent-backends';
 import { acpMessages, acpSession, acpCatalog } from './antigravity-projection';
 import { partIds } from '../opencode/model';
 import { applyDirectoryEvent } from '../../sync/event-reducer';
@@ -18,7 +18,7 @@ const turnEvents = (session: AcpConversation, turn: AcpTurn): SyncEvent[] => [
 test('native context and cache counters feed the shared usage display', () => {
   const tokens = { input: 2536, output: 595, reasoning: 90, cache: { read: 15729, write: 0 } };
   const turn: AcpTurn = { id: 'user', assistantID: 'assistant', modelID: 'first', text: 'Test', files: [], created: 1, completed: 2, followups: [], tokens, context: { used: 18265, limit: 512000 }, updates: [{ sessionUpdate: 'usage_update', used: 18860, size: 1048576 }] };
-  const session: AcpConversation = { id: 'session', nativeID: 'native', title: 'Test', directory: '/project', created: 1, updated: 2, draft: false, config: [{ id: 'model', name: 'Model', type: 'select', category: 'model', currentValue: 'first', options: [{ value: 'first', name: 'First' }, { value: 'unknown', name: 'Unknown' }] }], turns: [turn], tokens };
+  const session: AcpConversation = { id: 'session', nativeID: 'native', title: 'Test', directory: '/project', created: 1, updated: 2, draft: false, config: [{ id: 'model', name: 'Model', type: 'select', category: 'model', currentValue: 'first', options: [{ value: 'first', name: 'First' }, { value: 'unknown', name: 'Unknown' }] }], turns: [], tokens };
   const messages = acpMessages(session, turn).map(message => message.info);
   expect(computeContextUsage(messages, 512000)).toEqual({ state: 'measured', totalTokens: 18265, limit: 512000, percent: 3.5673828125 });
   expect(computeLastReplyCacheHit(messages)).toBeCloseTo(86.11552148918697);
@@ -27,10 +27,12 @@ test('native context and cache counters feed the shared usage display', () => {
   expect(acpSession(session).time.archived).toBe(3);
   session.archived = null;
   expect(acpSession(session).time.archived).toBeUndefined();
-  expect(acpCatalog(session).models.map(model => model.limit.context)).toEqual([512000, 0]);
+  session.turns = [{ id: 'user', created: 1, inputs: [], usage: [{ inputIndex: 0, generation: 0, modelID: 'first', tokens, context: { used: 18265, limit: 512000 } }] }];
+  expect(acpCatalog(session).models.map(model => model.limit.context)).toEqual([512000, undefined]);
   delete turn.context;
+  session.turns[0].usage = [];
   expect(acpMessages(session, turn)[1].info).toMatchObject({ context: undefined });
-  expect(acpCatalog(session).models.map(model => model.limit.context)).toEqual([0, 0]);
+  expect(acpCatalog(session).models.map(model => model.limit.context)).toEqual([undefined, undefined]);
 });
 
 test('ACP tool patches retain completed output and the original response model', () => {
@@ -44,7 +46,7 @@ test('ACP tool patches retain completed output and the original response model',
       { sessionUpdate: 'tool_call_update', toolCallId: 'call', title: 'Command completed' },
     ],
   };
-  const session: AcpConversation = { id: 'session', nativeID: 'native', title: 'Test', directory: '/project', created: 1, updated: 4, draft: false, config: [], turns: [turn] };
+  const session: AcpConversation = { id: 'session', nativeID: 'native', title: 'Test', directory: '/project', created: 1, updated: 4, draft: false, config: [], turns: [] };
   const assistant = acpMessages(session, turn).find(message => message.info.role === 'assistant');
   expect(assistant?.info.role === 'assistant' && assistant.info.modelID).toBe('first');
   expect(assistant?.parts[1]).toMatchObject({ type: 'tool', tool: 'openchamber_commands_exec_command', state: { status: 'completed', input: { cmd: 'pwd' }, output: '/project' } });
@@ -60,7 +62,7 @@ test('ACP file activity carries the persisted turn diff reference through histor
       result: { content: [{ type: 'text', text: 'Edited' }] } }],
     updates: [{ sessionUpdate: 'tool_call', toolCallId: 'native', name: 'mcp_file_edit', title: 'Edit', status: 'completed', rawInput: { path: 'code.txt' } }],
   };
-  const session: AcpConversation = { id: 'session', nativeID: 'native', title: 'Test', directory: '/project', created: 1, updated: 2, draft: false, config: [], turns: [turn] };
+  const session: AcpConversation = { id: 'session', nativeID: 'native', title: 'Test', directory: '/project', created: 1, updated: 2, draft: false, config: [], turns: [] };
   const projected = acpMessages(session, JSON.parse(JSON.stringify(turn)));
   expect(projected[1].parts).toHaveLength(1);
   expect(projected[1].parts[0]).toMatchObject({ tool: 'file_edit', callID: 'request', state: { output: 'Edited', metadata: { files: turn.toolCalls?.[0].metadata?.files, openchamberTurnDiff: turn.fileDiff } } });
@@ -71,7 +73,7 @@ test('ACP user messages reconcile optimistic text and attachments in place', () 
   const file = { mime: 'image/png', filename: 'image.png', url: 'data:image/png;base64,AA==' };
   const metadata = { openchamberContext: { kind: 'chat-quote', quote: 'Original answer', text: 'Explain this' } };
   const turn: AcpTurn = { id: 'user', assistantID: 'assistant', modelID: 'model', text: 'Test MCP tools', files: [file], created: 1, inputContext: [{ id: 'quote', text: 'Original answer', metadata }], updates: [], followups: [{ id: 'followup', text: 'Continue', files: [file], created: 2, updateIndex: 0, toolCallCount: 0, inputContext: [{ id: 'followup_quote', text: 'Original answer', metadata }] }] };
-  const session: AcpConversation = { id: 'session', nativeID: 'native', title: 'Test', directory: '/project', created: 1, updated: 2, draft: false, config: [], turns: [turn] };
+  const session: AcpConversation = { id: 'session', nativeID: 'native', title: 'Test', directory: '/project', created: 1, updated: 2, draft: false, config: [], turns: [] };
   const state: State = { ...INITIAL_STATE, message: { session: [] }, part: {} };
   for (const input of [turn, ...turn.followups]) {
     const info = { id: input.id, sessionID: session.id, role: 'user' as const, time: { created: input.created } };
@@ -97,12 +99,11 @@ test('same-turn rewind replaces the retained reply in live and history message o
   const turn: AcpTurn = { id: 'user', assistantID: 'assistant', modelID: 'model', text: 'Start', files: [], created: 1, completed: 3,
     updates: [{ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Before input' } }, { sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'After input' } }],
     followups: [{ id: 'followup', text: 'Change', files: [], created: 2, updateIndex: 1, toolCallCount: 0, inputContext: [{ id: 'quote', text: 'Follow-up quote' }] }] };
-  const session: AcpConversation = { id: 'session', nativeID: 'native', title: 'Test', directory: '/project', created: 1, updated: 3, draft: false, config: [], turns: [turn] };
+  const session: AcpConversation = { id: 'session', nativeID: 'native', title: 'Test', directory: '/project', created: 1, updated: 3, draft: false, config: [], turns: [] };
   {
     const state: State = { ...INITIAL_STATE, message: {}, part: {} };
     for (const event of turnEvents(session, turn)) applyDirectoryEvent(state, event);
-    const retained = { ...turn, updates: turn.updates.slice(0, 1), followups: [] };
-    for (const event of antigravityEvents({ type: 'reverted', session, messageID: 'quote', turn: retained })) applyDirectoryEvent(state, event);
+    for (const event of antigravityEvents({ type: 'reverted', session, messageID: 'quote' })) applyDirectoryEvent(state, event);
     expect(state.message.session.map(message => message.id)).toEqual(['user', 'assistant']);
     expect(state.part.assistant.map(part => part.type === 'text' && part.text)).toEqual(['Before input']);
     expect(state.part.followup).toBeUndefined();
@@ -111,8 +112,7 @@ test('same-turn rewind replaces the retained reply in live and history message o
   turn.updates.push({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'After second input' } });
   const state: State = { ...INITIAL_STATE, message: {}, part: {} };
   for (const event of turnEvents(session, turn)) applyDirectoryEvent(state, event);
-  const retained = { ...turn, updates: turn.updates.slice(0, 2), followups: turn.followups.slice(0, 1) };
-  for (const event of antigravityEvents({ type: 'reverted', session, messageID: 'second', turn: retained })) applyDirectoryEvent(state, event);
+  for (const event of antigravityEvents({ type: 'reverted', session, messageID: 'second' })) applyDirectoryEvent(state, event);
   expect(state.message.session.map(message => message.id)).toEqual(['user', 'assistant', 'quote', 'followup', 'followup_assistant']);
   expect(state.part.assistant.map(part => part.type === 'text' && part.text)).toEqual(['Before input']);
   expect(state.part.followup_assistant).toMatchObject([{ type: 'reasoning', text: 'After input' }]);

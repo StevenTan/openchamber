@@ -3,6 +3,7 @@ import { AgentSideConnection, ndJsonStream, PROTOCOL_VERSION, RequestError } fro
 import { Readable, Writable } from 'node:stream';
 import { createInterface } from 'node:readline';
 import fs from 'node:fs/promises';
+import { appendFileSync, mkdirSync, existsSync } from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -25,6 +26,8 @@ if (process.argv.includes('--login')) {
 
 const model = value => [{ id: 'model', name: 'Model', category: 'model', type: 'select', currentValue: value, options: [{ value: 'fixture', name: 'Fixture' }, { value: 'second', name: 'Second' }] }];
 const pending = new Map();
+const selectedModels = new Map();
+const inputGenerations = new Map();
 let count = 0;
 const sessions = new Map();
 const record = (method, sessionId) => fs.appendFile(path.join(profile, 'lifecycle.jsonl'), `${JSON.stringify({ method, sessionId })}\n`);
@@ -40,11 +43,22 @@ const connection = new AgentSideConnection(client => ({
     return { sessionId, configOptions: model('fixture') };
   },
   loadSession: async input => { sessions.set(input.sessionId, input); await record('load', input.sessionId); return { configOptions: model('fixture') }; },
-  setSessionConfigOption: async input => ({ configOptions: model(input.value) }),
+  resumeSession: async input => { sessions.set(input.sessionId, input); await record('resume', input.sessionId); return { configOptions: model('fixture') }; },
+  setSessionConfigOption: async input => { selectedModels.set(input.sessionId, input.value); return { configOptions: model(input.value) }; },
   closeSession: async input => { await record('close', input.sessionId); sessions.delete(input.sessionId); return {}; },
   cancel: async input => { pending.get(input.sessionId)?.({ stopReason: 'cancelled' }); pending.delete(input.sessionId); },
   prompt: async input => {
+    appendFileSync(path.join(profile, 'prompts.jsonl'), JSON.stringify({ prompt: input.prompt, system: sessions.get(input.sessionId)?._meta?.antigravity?.systemPrompt?.append }) + '\n');
     const command = input.prompt.filter(part => part.type === 'text').at(-1)?.text;
+    const usagePath = path.join(profile, 'antigravity-acp', 'conversations', `${input.sessionId}.db`);
+    const previous = existsSync(usagePath) ? new DatabaseSync(usagePath) : undefined;
+    const generation = Number(previous?.prepare('SELECT COALESCE(MAX(idx), -1) + 1 AS next FROM gen_metadata').get().next ?? 0);
+    previous?.close();
+    const boundaries = inputGenerations.get(input.sessionId) ?? [];
+    boundaries.push(generation);
+    inputGenerations.set(input.sessionId, boundaries);
+    if (command === 'fail') throw new RequestError(-32000, 'Request failed');
+    if (command === 'refuse') return { stopReason: 'refusal' };
     if (command === 'file-tools' || command === 'page-tool') {
       const server = sessions.get(input.sessionId).mcpServers.find(server => server.name === (command === 'file-tools' ? 'file' : 'openchamber'));
       const tools = new Client({ name: 'fixture', version: '1' });
@@ -70,11 +84,13 @@ const connection = new AgentSideConnection(client => ({
       ? JSON.stringify(sessions.get(input.sessionId).mcpServers.map(server => ({ name: server.name, path: new URL(server.url).pathname })))
       : input.prompt.filter(part => part.type === 'text').map(part => part.text).join('');
     if (text === 'usage') {
-      const directory = path.join(profile, 'antigravity-acp', 'conversations');
-      await fs.mkdir(directory, { recursive: true });
-      const db = new DatabaseSync(path.join(directory, `${input.sessionId}.db`));
-      db.exec('CREATE TABLE gen_metadata (idx INTEGER PRIMARY KEY, data BLOB)');
-      db.prepare('INSERT INTO gen_metadata VALUES (0, ?)').run(Uint8Array.from([10, 18, 34, 10, 16, 5, 24, 4, 32, 2, 40, 23, 72, 2, 74, 4, 82, 2, 32, 64]));
+      mkdirSync(path.dirname(usagePath), { recursive: true });
+      const db = new DatabaseSync(usagePath);
+      db.exec('CREATE TABLE IF NOT EXISTS gen_metadata (idx INTEGER PRIMARY KEY, data BLOB); CREATE TABLE IF NOT EXISTS steps (idx INTEGER PRIMARY KEY, step_type INTEGER, metadata BLOB)');
+      for (const [index, start] of boundaries.entries()) db.prepare('INSERT OR IGNORE INTO steps VALUES (?, 14, ?)').run(index, Uint8Array.from([162, 1, 2, 24, start]));
+      const name = Buffer.from(selectedModels.get(input.sessionId) ?? 'fixture');
+      const chat = [34, 10, 16, 5, 24, 4, 32, 2, 40, 23, 72, 2, 74, 4, 82, 2, 32, 64, 154, 1, name.length, ...name];
+      db.prepare('INSERT INTO gen_metadata VALUES (?, ?)').run(generation, Uint8Array.from([10, chat.length, ...chat]));
       db.close();
       await client.sessionUpdate({ sessionId: input.sessionId, update: { sessionUpdate: 'usage_update', used: 32, size: 128 } });
     }

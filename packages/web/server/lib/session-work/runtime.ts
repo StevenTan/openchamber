@@ -1,3 +1,4 @@
+import { isUserInput } from '@openchamber/sdk/conversations/input-origin';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -107,6 +108,7 @@ const userMessageSchema = z.object({
     info: z.object({
       id: z.string().min(1),
       role: z.literal('user'),
+      origin: z.string().optional(), metadata: z.unknown().optional(),
       time: z.object({ created: z.number() }).partial().optional(),
     }),
   }),
@@ -317,6 +319,7 @@ export function createSessionWorkRuntime({
     const message = userMessageSchema.safeParse(payload);
     if (!message.success) return;
     const { sessionID, info } = message.data.properties;
+    if (!isUserInput(info)) return;
     if (lineage?.isChild(sessionID) === true || !takeMessage(info.id)) return;
     advanceTurn(sessionID);
     onUserMessage({

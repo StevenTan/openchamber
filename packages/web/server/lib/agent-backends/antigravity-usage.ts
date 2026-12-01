@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { z } from 'zod';
-import type { AcpTokenUsage } from '@openchamber/sdk/agent-backends';
+import type { AcpInputUsage, AcpTokenUsage } from '@openchamber/sdk/agent-backends';
 import { parseProto } from './vendor/protobuf.js';
 
 const metadataRow = z.object({ data: z.instanceof(Uint8Array) });
@@ -14,8 +14,13 @@ export function readAntigravityUsage(dbPath: string) {
   const db = new DatabaseSync(dbPath, { readOnly: true });
   try {
     const sessionTokens = emptyTokens();
-    let latest: { tokens: AcpTokenUsage; context: { used: number; limit: number } } | undefined;
-    for (const row of db.prepare('SELECT data FROM gen_metadata ORDER BY idx').iterate()) {
+    const inputs = db.prepare('SELECT metadata FROM steps WHERE step_type = 14 ORDER BY idx').all().map(row => {
+      const metadata = parseProto(z.instanceof(Uint8Array).parse(row.metadata));
+      return count(nested(metadata, 20), 3);
+    });
+    const samples: AcpInputUsage[] = [];
+    for (const row of db.prepare('SELECT idx, data FROM gen_metadata ORDER BY idx').iterate()) {
+      const generation = z.number().parse(row.idx);
       const chat = nested(parseProto(metadataRow.parse(row).data), 1);
       const usage = nested(chat, 4);
       const tokens = { input: count(usage, 2), output: count(usage, 3), reasoning: count(usage, 9), cache: { write: count(usage, 4), read: count(usage, 5) } };
@@ -24,9 +29,15 @@ export function readAntigravityUsage(dbPath: string) {
       sessionTokens.reasoning += tokens.reasoning;
       sessionTokens.cache.read += tokens.cache.read;
       sessionTokens.cache.write += tokens.cache.write;
-      if (tokens.input + tokens.cache.read + tokens.cache.write > 0) latest = { tokens, context: { used: tokens.input + tokens.cache.read + tokens.cache.write, limit: count(nested(nested(chat, 9), 10), 4) } };
+      if (tokens.input + tokens.cache.read + tokens.cache.write === 0) continue;
+      const model = chat.get(19);
+      const modelID = model instanceof Uint8Array ? Buffer.from(model).toString('utf8') : undefined;
+      samples.push({ generation, inputIndex: inputs.findLastIndex(start => start <= generation),
+        ...modelID && { modelID }, tokens,
+        context: { used: tokens.input + tokens.cache.read + tokens.cache.write, limit: count(nested(nested(chat, 9), 10), 4) },
+      });
     }
-    return latest && { ...latest, sessionTokens };
+    return { samples, sessionTokens };
   } finally {
     db.close();
   }

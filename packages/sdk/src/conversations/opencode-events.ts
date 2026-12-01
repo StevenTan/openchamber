@@ -161,7 +161,7 @@ export function translateWireEvent(event: OpenCodeEvent): SyncEvent[] {
     case "session.execution.started":
       return [{
         type: "session.status",
-        properties: { sessionID: event.data.sessionID, status: { type: "busy" }, turnStart: { at: Date.now(), source: "live" } },
+        properties: { sessionID: event.data.sessionID, status: { type: "busy" }, turnStart: { at: Date.now(), source: "live", id: event.id } },
       }]
     case "session.execution.succeeded":
       return [

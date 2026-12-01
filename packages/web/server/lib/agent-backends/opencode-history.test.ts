@@ -7,8 +7,10 @@ import type { MessageRecord } from '@openchamber/sdk/conversations/http';
 import { createConversationStorage } from './conversation-storage.js';
 import { createConversationRuntime } from './conversation-runtime.js';
 import { shellMessageRecords } from '../opencode/message-shells.js';
+import { OpenCode } from '@opencode/client';
+import { createOpenCodeConversations } from './opencode-conversations.js';
 
-test('OpenCode display history pages snapshots, retains live output and reopens from disk', async t => {
+test('Host activity retains live output and reopens from disk', async t => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'opencode-history-'));
   t.after(() => fs.rm(directory, { recursive: true }));
   const id = 'ses_history';
@@ -16,19 +18,9 @@ test('OpenCode display history pages snapshots, retains live output and reopens 
   const assistant: MessageRecord = { info: { id: 'msg_a', sessionID: id, role: 'assistant', time: { created: 2 }, providerID: 'codex', modelID: 'gpt', agent: 'build' }, parts: [] };
   let history = createConversationRuntime(createConversationStorage(directory));
   t.after(() => history.close());
-  let pages = 0;
-  await history.importSession(id, async input => {
-    pages++;
-    assert.equal(input.order, 'asc');
-    assert.equal(input.limit, 100);
-    if (!input.cursor) return { items: [user], cursor: { next: 'native-next' } };
-    history.record({ type: 'message.updated', properties: { info: assistant.info } });
-    history.record({ type: 'message.part.updated', properties: { sessionID: id, part: { id: 'text', sessionID: id, messageID: assistant.info.id, type: 'text', text: '' } } });
-    history.record({ type: 'message.part.delta', properties: { sessionID: id, messageID: assistant.info.id, partID: 'text', field: 'text', delta: 'live reply' } });
-    return { items: [assistant], cursor: {} };
-  });
-  assert.equal(pages, 2);
-  await history.importSession(id, async () => { throw new Error('An imported page is read from OpenChamber'); });
+  history.record({ type: 'message.updated', properties: { info: user.info } });
+  history.record({ type: 'message.updated', properties: { info: assistant.info } });
+  history.record({ type: 'message.part.updated', properties: { sessionID: id, part: { id: 'text', sessionID: id, messageID: assistant.info.id, type: 'text', text: 'live reply' } } });
   const first = history.messages(id, { limit: 1 });
   assert.equal(first.items[0]?.info.id, assistant.info.id);
   assert.equal(first.items[0]?.parts[0]?.type === 'text' && first.items[0].parts[0].text, 'live reply');
@@ -53,12 +45,58 @@ test('OpenCode display history pages snapshots, retains live output and reopens 
   history.close();
   history = createConversationRuntime(createConversationStorage(directory));
   assert.deepEqual(history.message(id, assistant.info.id), exact);
-  await assert.rejects(history.importSession(id, async () => { throw new Error('OpenCode unavailable'); }), /OpenCode unavailable/);
-  assert.deepEqual(history.message(id, assistant.info.id), exact);
-  await history.importSession(id, async () => ({ items: [user], cursor: {} }));
-  assert.deepEqual(history.messages(id, {}).items, [user]);
+  await fs.mkdir(path.join(directory, 'tool-activity'));
+  await fs.writeFile(path.join(directory, 'tool-activity', `${id}.jsonl`), 'archived log');
   history.remove(id);
   assert.deepEqual(history.messages(id, {}).items, []);
+  await assert.rejects(fs.stat(path.join(directory, 'tool-activity', `${id}.jsonl`)), { code: 'ENOENT' });
+});
+
+test('OpenCode reads only the requested native page and exact message', async t => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'opencode-pages-'));
+  t.after(() => fs.rm(directory, { recursive: true }));
+  const history = createConversationRuntime(createConversationStorage(directory));
+  t.after(() => history.close());
+  const requests: URL[] = [];
+  const message = { id: 'msg_user', type: 'user', time: { created: 1 }, text: 'Hello', files: [] };
+  const client = OpenCode.make({ baseUrl: 'http://127.0.0.1', fetch: async input => {
+    const url = new URL(String(input));
+    assert.ok(!url.searchParams.has('cursor') || !url.searchParams.has('order'));
+    requests.push(url);
+    return Response.json(url.searchParams.has('limit') ? { data: [message], cursor: { next: 'native-older' } } : { data: message });
+  } });
+  const api = createOpenCodeConversations({ client, directory }, history);
+  const page = await api.messages('ses_parent', { limit: 2, order: 'desc' });
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0]?.searchParams.get('limit'), '2');
+  assert.equal(page.items[0]?.info.id, message.id);
+  assert.equal(page.cursor.next, 'native-older');
+  await api.messages('ses_parent', { limit: 2, cursor: page.cursor.next, order: 'desc' });
+  assert.equal(requests.length, 2);
+  assert.equal(requests[1]?.searchParams.get('cursor'), 'native-older');
+  assert.equal(requests[1]?.searchParams.has('order'), false);
+  assert.equal((await api.message('ses_parent', message.id)).info.id, message.id);
+  assert.equal(requests.length, 3);
+});
+
+test('OpenCode forks retain host tool results and diff content after deleting the parent', async t => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'opencode-fork-tools-'));
+  t.after(() => fs.rm(directory, { recursive: true }));
+  const storage = createConversationStorage(directory);
+  const history = createConversationRuntime(storage);
+  t.after(() => history.close());
+  const source: MessageRecord = { info: { id: 'parent_reply', sessionID: 'parent', role: 'assistant', providerID: 'test', modelID: 'test', agent: 'test', time: { created: 1 } }, parts: [] };
+  history.record({ type: 'message.updated', properties: { info: source.info } });
+  history.tool('parent', { id: 'execute', callID: 'native_call', messageID: 'parent_reply', namespace: 'openchamber', name: 'execute', input: {}, started: 1, completed: 2, result: { content: [{ type: 'text', text: 'Edited' }] } }, directory);
+  history.tool('parent', { id: 'nested', callID: 'child_call', messageID: 'parent_reply', namespace: 'file', name: 'edit', input: {}, started: 1, completed: 2, metadata: { openchamberTurnDiff: { turnID: 'parent_turn' } }, result: { content: [{ type: 'text', text: 'Nested edit' }] } }, directory);
+  storage.saveDiff({ version: 1, sessionID: 'parent', turnID: 'parent_turn', files: [{ file: 'file.txt', status: 'modified', patch: '-before\n+after' }] });
+  const child: MessageRecord = { info: { ...source.info, id: 'child_reply', sessionID: 'child' }, parts: [{ id: 'child_native_part', messageID: 'child_reply', sessionID: 'child', type: 'tool', callID: 'native_call', tool: 'openchamber_execute', state: { status: 'completed', input: {}, output: 'Native output', time: { start: 1, end: 2 } } }] };
+  await history.fork('parent', 'child', async () => ({ items: [child], cursor: {} }));
+  history.remove('parent');
+  const copy = history.mergeMessages([child])[0];
+  assert.deepEqual(copy?.parts.map(part => part.type === 'tool' && part.state.status === 'completed' && part.state.output), ['Edited', 'Nested edit']);
+  assert.ok(copy?.parts.every(part => part.sessionID === 'child' && part.messageID === 'child_reply'));
+  assert.equal(storage.diff('child', 'parent_turn')?.files?.[0]?.patch, '-before\n+after');
 });
 
 test('display history admits queued messages, compaction and revert in event order', async t => {
@@ -108,6 +146,7 @@ test('host tool results keep their message and position across OpenCode history 
   const afterSteer = history.message(id, 'after-steer');
   assert.ok(afterSteer);
   assert.deepEqual(afterSteer.parts, []);
-  await history.importSession(id, async () => ({ items: [{ ...assistant, parts: [{ id: 'native', type: 'tool', sessionID: id, messageID: 'assistant', callID: 'native', tool: 'file_edit', state: { status: 'running', input: {}, time: { start: 2 } } }] }, afterSteer], cursor: {} }));
+  const merged = history.mergeMessages([{ ...assistant, parts: [{ id: 'native', type: 'tool', sessionID: id, messageID: 'assistant', callID: 'native', tool: 'file_edit', state: { status: 'running', input: {}, time: { start: 2 } } }] }, afterSteer]);
+  assert.deepEqual(merged[0], stored);
   assert.deepEqual(history.message(id, 'assistant'), stored);
 });

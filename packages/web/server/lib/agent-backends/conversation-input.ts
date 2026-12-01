@@ -13,11 +13,11 @@ type PendingPrompt = QueuedItem & ({ prompt: ConversationPrompt; contextInput?: 
 const hasPrompt = (item: QueuedItem): item is PendingPrompt => item.prompt !== undefined || item.contextInput !== undefined;
 
 function projectInput(sessionID: string, item: PendingPrompt): Inbox {
-  if (item.contextInput) return [{ info: { id: item.contextInput.id ?? item.id, sessionID, role: 'synthetic', text: item.contextInput.text, ...item.contextInput.description !== undefined && { description: item.contextInput.description }, ...item.contextInput.metadata && { metadata: item.contextInput.metadata }, time: { created: item.createdAt }, pending: true }, parts: null }];
+  if (item.contextInput) return [{ info: { id: item.contextInput.id ?? item.id, sessionID, role: 'synthetic', origin: item.contextInput.origin ?? 'host', text: item.contextInput.text, ...item.contextInput.description !== undefined && { description: item.contextInput.description }, ...item.contextInput.metadata && { metadata: item.contextInput.metadata }, time: { created: item.createdAt }, pending: true }, parts: null }];
   const input = item.prompt;
-  const context: Inbox = input.context.map(entry => ({ info: { id: entry.id ?? createMessageId(item.createdAt), sessionID, role: 'synthetic', text: entry.text, ...entry.description !== undefined && { description: entry.description }, ...entry.metadata && { metadata: entry.metadata }, time: { created: item.createdAt }, pending: true }, parts: null }));
+  const context: Inbox = input.context.map(entry => ({ info: { id: entry.id ?? createMessageId(item.createdAt), sessionID, role: 'synthetic', origin: entry.origin ?? 'host', text: entry.text, ...entry.description !== undefined && { description: entry.description }, ...entry.metadata && { metadata: entry.metadata }, time: { created: item.createdAt }, pending: true }, parts: null }));
   return [...context, {
-    info: { id: input.id, sessionID, role: 'user', time: { created: item.createdAt }, ...input.metadata && { metadata: input.metadata } },
+    info: { id: input.id, sessionID, role: 'user', origin: 'user', time: { created: item.createdAt }, ...input.metadata && { metadata: input.metadata } },
     parts: projectUserParts({ text: input.text, files: input.files.map(file => ({ mime: file.mime, data: '', ...file.filename !== undefined && { name: file.filename }, source: { type: 'uri', uri: file.url } })), agents: input.agents.map(agent => ({ name: agent.name, ...agent.mention && { mention: agent.mention } })) }, { sessionID, messageID: input.id, created: item.createdAt }),
   }];
 }

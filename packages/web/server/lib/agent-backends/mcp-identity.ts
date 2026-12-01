@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { isString } from '../shared/guards.js';
 import type { McpInvocation, McpCallContext } from '../agent-tool/mcp-context.js';
@@ -32,7 +32,8 @@ export function createBackendMcpIdentity() {
       if (!token) return;
       const sessionID = sessions.get(token);
       if (!sessionID) throw new Error('Unknown OpenChamber MCP session');
-      return { sessionID, callID: String(request.requestId), signal: request.signal };
+      const source = z.object({ messageID: z.string(), turnID: z.string().optional() }).optional().parse(request._meta?.['openchamber/source']);
+      return { sessionID, callID: randomUUID(), signal: request.signal, ...source };
     },
   };
   return identity;

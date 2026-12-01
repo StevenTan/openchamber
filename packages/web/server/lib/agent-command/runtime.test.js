@@ -86,7 +86,7 @@ afterEach(async () => {
 
 const run = async (name, input, caller = context) => (await tools.get(name).execute(input, caller)).output;
 const enqueueInput = async sessionID => {
-  runtime.observeCommandEvent({ type: 'session.inbox.enqueued', data: { sessionID } });
+  runtime.observeCommandEvent({ type: 'message.updated', properties: { sessionID, info: { role: 'user', origin: 'user' } } });
   await setImmediate();
 };
 const withMcpClient = async use => {
@@ -135,6 +135,19 @@ describe('managed command tools', () => {
       const retained = await run('write_stdin', { session_id: started.session_id, offset: -1 });
       expect(retained.output).toBe(result.structuredContent.output);
     });
+  });
+
+  it('keeps shared commands and memory when preparing another OpenCode process', async () => {
+    await run('store', { key: 'kept', value: 42 });
+    const started = await run('exec_command', { cmd: nodeCommand('process.stdin.pipe(process.stdout)'), yield_time_ms: 0 });
+    await nativeTransport.terminateSession();
+    await nativeClient.close();
+    const environment = runtime.createChildEnv();
+    nativeClient = new Client({ name: 'opencode', version: '2.3.2' });
+    nativeTransport = new StreamableHTTPClientTransport(new URL(mcpConfig.url), { requestInit: { headers: { authorization: `Bearer ${environment.OPENCHAMBER_AGENT_TOOL_TOKEN}` } } });
+    await nativeClient.connect(nativeTransport);
+    expect(await run('load', { key: 'kept' })).toEqual({ value: 42 });
+    expect(await run('write_stdin', { session_id: started.session_id, chars: 'still running', close_stdin: true, yield_time_ms: 5000 })).toMatchObject({ status: 'completed', exit_code: 0, output: 'still running' });
   });
 
   it('cancels an MCP launch through the standard cancellation notification', async () => {
@@ -186,8 +199,15 @@ describe('managed command tools', () => {
 
   it('wakes sleeping tools only for new input in their own session', async () => {
     const sleeping = tools.get('clock_sleep').execute({ duration_ms: 10000 }, context);
+    let settled = false;
+    void sleeping.then(() => { settled = true; });
     await expect.poll(() => hasPendingInput.mock.calls.length).toBe(1);
     await enqueueInput('session-b');
+    for (const origin of ['schedule', 'agent', 'host', 'tool-response', undefined]) {
+      runtime.observeCommandEvent({ type: 'message.updated', properties: { sessionID: context.sessionID, info: { role: 'user', origin } } });
+    }
+    await setImmediate();
+    expect(settled).toBe(false);
     await enqueueInput(context.sessionID);
     expect((await sleeping).metadata.interrupted).toBe(true);
   });
@@ -442,7 +462,7 @@ describe('managed command tools', () => {
     const started = await run('exec_command', { cmd: nodeCommand('setInterval(() => {}, 1000)'), yield_time_ms: 0 });
     await materializeCommandPlugin(root);
     expect((await run('write_stdin', { session_id: started.session_id, yield_time_ms: 0 })).status).toBe('running');
-    await runtime.observeCommandEvent({ type: 'session.deleted', data: { sessionID: context.sessionID } });
+    await runtime.observeCommandEvent({ type: 'session.deleted', properties: { sessionID: context.sessionID } });
     await expect(run('write_stdin', { session_id: started.session_id, yield_time_ms: 0 })).rejects.toThrow('Command session not found');
   });
 
@@ -511,7 +531,7 @@ describe('managed command tools', () => {
       });
     }
     await run('store', { key: 'result', value: 'B' }, { ...context, sessionID: 'session-b' });
-    runtime.observeCommandEvent({ type: 'session.deleted', data: { sessionID: context.sessionID } });
+    runtime.observeCommandEvent({ type: 'session.deleted', properties: { sessionID: context.sessionID } });
     await expect(run('load', { key: 'result' })).rejects.toThrow('No stored value');
     expect(await run('load', { key: 'result' }, { ...context, sessionID: 'session-b' })).toEqual({ value: 'B' });
   });

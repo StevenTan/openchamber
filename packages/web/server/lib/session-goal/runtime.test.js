@@ -538,7 +538,7 @@ describe('session goal session-read recovery', () => {
     const messageRead = vi.fn().mockResolvedValueOnce(undefined).mockImplementationOnce(() => gate.promise);
     const test = setup(vi.fn(async () => {}), { messages, messageRead });
     await test.start();
-    messages.push({ id: 'msg_new', type: 'user', content: [] });
+    messages.push({ id: 'msg_new', type: 'user', metadata: { openchamberOrigin: 'user' }, content: [] });
     gate.resolve();
     await vi.advanceTimersByTimeAsync(0);
     expect(test.metadata.openchamber.goal.turnsUsed).toBe(1);
@@ -777,7 +777,7 @@ describe('session goal tick on v2 messages', () => {
     quiet();
     const { calls } = v2OpenCode({
       messages: [
-        { id: 'msg_u1', sessionID: SESSION_ID, type: 'user', text: 'Finish the task', time: { created: 1 } },
+        { id: 'msg_u1', sessionID: SESSION_ID, type: 'user', metadata: { openchamberOrigin: 'user' }, text: 'Finish the task', time: { created: 1 } },
         assistantRecord({ finish: 'error', error: { type: 'aborted', message: 'Step interrupted' } }),
       ],
     });
@@ -795,7 +795,7 @@ describe('session goal tick on v2 messages', () => {
     vi.spyOn(console, 'log').mockImplementation(() => {});
     const { calls } = v2OpenCode({
       messages: [
-        { id: 'msg_u1', sessionID: SESSION_ID, type: 'user', text: 'Finish the task', time: { created: 1 } },
+        { id: 'msg_u1', sessionID: SESSION_ID, type: 'user', metadata: { openchamberOrigin: 'user' }, text: 'Finish the task', time: { created: 1 } },
         assistantRecord(),
       ],
     });
@@ -830,7 +830,7 @@ describe('session goal tick on v2 messages', () => {
     vi.spyOn(console, 'log').mockImplementation(() => {});
     const { calls } = v2OpenCode({
       messages: [
-        { id: 'msg_u1', sessionID: SESSION_ID, type: 'user', text: 'Finish the task', time: { created: 1 } },
+        { id: 'msg_u1', sessionID: SESSION_ID, type: 'user', metadata: { openchamberOrigin: 'user' }, text: 'Finish the task', time: { created: 1 } },
         assistantRecord(),
       ],
       sessionRecord: { metadata: { openchamber: link } },
@@ -849,7 +849,7 @@ describe('session goal tick on v2 messages', () => {
     vi.spyOn(console, 'log').mockImplementation(() => {});
     const { calls } = v2OpenCode({
       messages: [
-        { id: 'msg_u1', sessionID: SESSION_ID, type: 'user', text: 'Finish the task', time: { created: 1 } },
+        { id: 'msg_u1', sessionID: SESSION_ID, type: 'user', metadata: { openchamberOrigin: 'user' }, text: 'Finish the task', time: { created: 1 } },
         assistantRecord(),
       ],
     });
@@ -961,7 +961,7 @@ describe('session goal tick on v2 messages', () => {
     runtime.stop();
 
     const trailing = v2OpenCode({
-      messages: [assistantRecord(), { id: 'msg_u2', sessionID: SESSION_ID, type: 'user', text: 'wait', time: { created: 50 } }],
+      messages: [assistantRecord(), { id: 'msg_u2', sessionID: SESSION_ID, type: 'user', metadata: { openchamberOrigin: 'user' }, text: 'wait', time: { created: 50 } }],
     });
     const { runtime: second } = makeRuntime({ ...wired({ openchamber: { goal: activeGoal() } }), getSmallModelService: async () => ({ generateSmallModelText: generate }) });
     await runTick(second);
@@ -1065,7 +1065,7 @@ describe('session goal tick and subagents', () => {
 });
 
 describe('session goal and background commands', () => {
-  const userRecord = { id: 'msg_u1', sessionID: SESSION_ID, type: 'user', text: 'Run the tests', time: { created: 5 } };
+  const userRecord = { id: 'msg_u1', sessionID: SESSION_ID, type: 'user', metadata: { openchamberOrigin: 'user' }, text: 'Run the tests', time: { created: 5 } };
   const shell = (startedAt, command = 'bun test') => ({
     id: `sh_${startedAt}`, status: 'running', command, cwd: '/repo', shell: 'zsh', file: '/tmp/out',
     metadata: { sessionID: SESSION_ID }, time: { started: startedAt },
@@ -1152,7 +1152,7 @@ describe('session goal and background commands', () => {
 });
 
 describe('session goal and the job list of OpenCode 2.2.6+', () => {
-  const userRecord = { id: 'msg_u1', sessionID: SESSION_ID, type: 'user', text: 'Run the tests', time: { created: 5 } };
+  const userRecord = { id: 'msg_u1', sessionID: SESSION_ID, type: 'user', metadata: { openchamberOrigin: 'user' }, text: 'Run the tests', time: { created: 5 } };
   const job = (kind, startedAt, sessionID = SESSION_ID) => ({
     id: `job_${kind}_${startedAt}`, kind, sessionID, status: 'running', time: { started: startedAt }, command: 'bun test',
   });
@@ -1473,7 +1473,7 @@ describe('session goal recovery after an unchecked continuation', () => {
       messages,
       active,
       onPrompt: () => {
-        messages.push({ id: 'msg_u2', sessionID: SESSION_ID, type: 'user', text: 'Continue', time: { created: 30 } });
+        messages.push({ id: 'msg_u2', sessionID: SESSION_ID, type: 'user', metadata: { openchamberOrigin: 'user' }, text: 'Continue', time: { created: 30 } });
         active.value = { [SESSION_ID]: { type: 'busy' } };
         return Response.json({});
       },
@@ -1500,7 +1500,7 @@ describe('session goal recovery after an unchecked continuation', () => {
     const goal = activeGoal({ turnsUsed: 1, auditFailStreak: 1, lastAccountedMessageID: 'msg_a1' });
     const messages = [
       assistantRecord(),
-      { id: 'msg_u2', sessionID: SESSION_ID, type: 'user', text: 'Continue', time: { created: 30 } },
+      { id: 'msg_u2', sessionID: SESSION_ID, type: 'user', metadata: { openchamberOrigin: 'user' }, text: 'Continue', time: { created: 30 } },
     ];
     const test = setup({
       messages,
@@ -1556,7 +1556,7 @@ describe('session goal recovery after an unchecked continuation', () => {
     const goal = activeGoal({ turnsUsed: 1, auditFailStreak: 1, lastAccountedMessageID: 'msg_a1' });
     const messages = [
       assistantRecord(),
-      { id: 'msg_u2', sessionID: SESSION_ID, type: 'user', text: 'Continue', time: { created: 30 } },
+      { id: 'msg_u2', sessionID: SESSION_ID, type: 'user', metadata: { openchamberOrigin: 'user' }, text: 'Continue', time: { created: 30 } },
     ];
     let release = () => {};
     let gated = true;

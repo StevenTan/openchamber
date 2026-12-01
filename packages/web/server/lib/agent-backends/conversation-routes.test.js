@@ -38,8 +38,10 @@ test('conversation HTTP normalizes both backends and adopts the prepared native 
     publish: event => {
       if (event.type === 'turn') queue?.sessionStatus(event.sessionID, event.turn.completed ? 'idle' : 'busy');
       if (event.type !== 'turn' || !event.turn.completed) return;
-      if (event.turn.text.includes('Blue')) delivered.resolve(event.turn.text);
-      if (event.turn.text.includes('cancelled')) cancellation.resolve(event.turn.text);
+      const record = storage.message(event.sessionID, event.turn.inputs.at(-1).id);
+      const text = record?.info.role === 'synthetic' ? record.info.text : record?.parts.flatMap(part => part.type === 'text' ? [part.text] : []).join('') ?? '';
+      if (text.includes('Blue')) delivered.resolve(text);
+      if (text.includes('cancelled')) cancellation.resolve(text);
     }, publishForm: () => {},
     registerSession: (id, previous) => { owners.delete(previous); owners.set(id, 'antigravity'); },
     turnDiffs: createTurnDiffRuntime(directory, storage),
@@ -201,7 +203,7 @@ test('conversation HTTP normalizes both backends and adopts the prepared native 
   const messages = await request(`${root}/${standard.id}/message?limit=10&partShells=true&order=asc`);
   assert.equal(messages.items[0].info.role, 'user');
   assert.equal(messages.items[0].parts[0].text, 'Hello');
-  assert.equal(messages.cursor.next, undefined);
+  assert.equal(messages.cursor.next, 'more');
   assert.equal(calls.findLast(call => call.path.endsWith('/message')).query.order, 'asc');
   assert.equal((await request(`${root}/${standard.id}/message/msg_standard`)).info.role, 'user');
   const control = createOpenChamberControlService({
@@ -356,7 +358,7 @@ test('conversation HTTP normalizes both backends and adopts the prepared native 
     assert.equal(delivered.delivery, undefined);
     assert.deepEqual(delivered.files, [{ uri: prompt.files[0].url, name: 'image.png' }]);
     assert.deepEqual(delivered.agents, prompt.agents);
-    assert.deepEqual(delivered.metadata, prompt.metadata);
+    assert.deepEqual(delivered.metadata, { ...prompt.metadata, openchamberOrigin: 'user' });
     assert.equal(calls.findLast(call => call.path.endsWith('/synthetic')).body.id, inbox[0].info.id);
     assert.deepEqual(calls.findLast(call => call.path.endsWith('/model')).body.model, wire.model);
     assert.deepEqual(await request(`${root}/${standard.id}/inbox`), []);

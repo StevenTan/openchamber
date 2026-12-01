@@ -1049,7 +1049,7 @@ class OpencodeService implements ConversationClient {
         files: input.files.length ? input.files.map(file => ({ uri: file.url, name: file.filename })) : undefined,
         agents: input.agents.length ? input.agents : undefined,
         skills: input.skills.length ? input.skills : undefined,
-        metadata: input.metadata, delivery: input.delivery,
+        metadata: { ...input.metadata, openchamberOrigin: 'user' }, delivery: input.delivery,
       })) },
     })
   }

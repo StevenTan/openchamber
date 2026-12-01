@@ -11,14 +11,14 @@ type Init = {
 
 export const fetchExtension = (assert: (url: string, metadata: { method: string; url: string }) => Effect.Effect<void, unknown>, check: (url: string) => Effect.Effect<void, unknown>) => {
   const fetch = (input: string | URL, init: Init = {}) =>
-    Effect.gen(function* () {
+    Effect.acquireUseRelease(Effect.sync(() => new AbortController()), controller => Effect.gen(function* () {
       const url = String(input).replace(/#.*$/s, "")
       const parsed = URL.parse(url)
       if (parsed?.protocol === "file:") return yield* Effect.fail(new Error("fetch cannot be used for filesystem access."))
       if (parsed?.username || parsed?.password)
         return yield* Effect.fail(new TypeError("fetch cannot be used with credentials in the URL."))
       yield* assert(url, display([input, init]))
-      const signal = AbortSignal.timeout(TIMEOUT_MS)
+      const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(TIMEOUT_MS)])
       const follow = (
         target: string,
         request: Init,
@@ -47,7 +47,7 @@ export const fetchExtension = (assert: (url: string, metadata: { method: string;
         )
       const result = yield* follow(url, init, 0)
       return yield* Effect.tryPromise({ try: () => read(result), catch: (error) => error })
-    })
+    }), controller => Effect.sync(() => controller.abort()))
 
   return Extension.make({ name: "fetch", globals: { fetch: Extension.async(fetch) } })
 }

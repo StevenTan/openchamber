@@ -1,3 +1,4 @@
+import type { InputOrigin, SessionOutcome, StructuredError } from './conversations/model.js';
 import type { NewSessionResponse, SessionNotification, ContentBlock } from '@agentclientprotocol/sdk';
 import type { TurnDiffReference } from './turn-diffs.js';
 import type { z } from 'zod';
@@ -11,7 +12,7 @@ export interface AcpTokenUsage {
   cache: { read: number; write: number };
 }
 
-export interface AcpTurn {
+export interface LegacyAcpTurn {
   id: string;
   assistantID: string;
   modelID: string;
@@ -22,12 +23,32 @@ export interface AcpTurn {
   error?: string;
   variant?: string;
   updates: SessionNotification['update'][];
-  followups: Array<{ id: string; text: string; files: AcpTurn['files']; created: number; updateIndex: number; toolCallCount: number; inputContext?: ConversationContext[] | undefined }>;
+  followups: Array<{ id: string; text: string; files: LegacyAcpTurn['files']; created: number; updateIndex: number; toolCallCount: number; inputContext?: ConversationContext[] | undefined; modelID?: string; variant?: string }>;
   tokens?: AcpTokenUsage;
   context?: { used: number; limit: number };
   fileDiff?: TurnDiffReference;
   toolCalls?: AgentToolCall[];
   inputContext?: ConversationContext[] | undefined;
+}
+
+export interface AcpInputUsage {
+  inputIndex: number;
+  generation: number;
+  modelID?: string;
+  tokens: AcpTokenUsage;
+  context: { used: number; limit: number };
+}
+
+export interface AcpTurn {
+  id: string;
+  created: number;
+  completed?: number;
+  outcome?: SessionOutcome;
+  stopReason?: string;
+  error?: StructuredError;
+  inputs: Array<{ id: string; assistantID: string; created: number; modelID: string; variant?: string; origin?: InputOrigin; nativeIndex: number; contextIDs: string[] }>;
+  usage: AcpInputUsage[];
+  fileDiff?: TurnDiffReference;
 }
 
 export interface AgentToolCall {
@@ -44,6 +65,7 @@ export interface AgentToolCall {
   error?: string;
   messageID?: string;
   partID?: string;
+  turnID?: string;
 }
 
 export interface AcpConversation {
@@ -68,17 +90,18 @@ export type AcpConversationEvent =
   | { type: 'turn'; sessionID: string; directory: string; turn: AcpTurn; session: AcpConversation }
   | { type: 'update'; sessionID: string; directory: string; turnID: string; update: SessionNotification['update']; turn: AcpTurn; session: AcpConversation }
   | { type: 'control'; payload: unknown; directory: string }
-  | { type: 'reverted'; session: AcpConversation; messageID: string; turn?: AcpTurn | undefined }
+  | { type: 'reverted'; session: AcpConversation; messageID: string }
   | { type: 'forked'; session: AcpConversation; parentID: string };
 
 export interface AcpSend {
   text: string;
   id: string;
-  files: AcpTurn['files'];
+  files: LegacyAcpTurn['files'];
   context: ConversationContext[];
   metadata?: ConversationContext['metadata'];
   description?: string | undefined;
   role?: 'synthetic';
+  origin?: InputOrigin | undefined;
 }
 
 export type AcpPrompt = ContentBlock[];

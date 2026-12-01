@@ -402,6 +402,7 @@ describe("sendMessage", () => {
     expect(requests[3].body).toMatchObject({ text: "selected code", resume: false, metadata: { openchamberContext: { kind: "file-quote" } } })
     expect(requests[4].body).toEqual({
       id: "msg_1",
+      metadata: { openchamberOrigin: "user" },
       text: "hello",
       agents: [{ name: "explore", mention: { start: 0, end: 8, text: "@explore" } }],
     })
@@ -459,6 +460,7 @@ describe("sendMessage", () => {
     expect(requests).toHaveLength(1)
     expect(requests[0].body).toEqual({
       id: "msg_2",
+      metadata: { openchamberOrigin: "user" },
       text: "look",
       files: [{ uri: "data:text/plain;base64,QQ==", name: "notes.md" }],
     })
@@ -617,6 +619,7 @@ describe("sendMessage with inline skills", () => {
     expect(requests.map((r) => `${r.method} ${r.url.pathname}`)).toEqual(["GET /api/skill", "POST /api/session/ses_1/prompt"])
     expect(requests[1].body).toEqual({
       id: "msg_1",
+      metadata: { openchamberOrigin: "user" },
       text: "/audit then /deploy",
       skills: [{ id: "code-audit" }, { id: "deploy" }],
       delivery: "steer",
@@ -675,7 +678,7 @@ describe("sendMessage with inline skills", () => {
     ])
     expect(requests[1].body).toMatchObject({ id: "msg_1", skills: [{ id: "deploy" }] })
     expect(requests[2].body).toMatchObject({ text: "use: deploy" })
-    expect(requests[3].body).toEqual({ id: "msg_1", text: "x" })
+    expect(requests[3].body).toEqual({ id: "msg_1", text: "x", metadata: { openchamberOrigin: "user" } })
   })
 
   test("other prompt rejections are not retried", async () => {

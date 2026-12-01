@@ -9,12 +9,12 @@ export async function readNativeWorkSession(registry: BackendRegistry, sessionID
 
 export function createNativeWorkInput(
   userInput: (sessionID: string) => void,
-  observeCommandEvent: (event: { type: string; data: { sessionID: string } }) => void,
+  observeCommandEvent: (event: { type: string; properties: { sessionID: string } }) => void,
   onUserMessage: ReturnType<typeof createSessionWorkRuntime>['onUserMessage'],
 ) {
   return (sessionID: string, directory: string) => {
     userInput(sessionID);
-    observeCommandEvent({ type: 'openchamber.session.input', data: { sessionID } });
+    observeCommandEvent({ type: 'openchamber.session.input', properties: { sessionID } });
     onUserMessage({ sessionId: sessionID, directory, createdAt: Date.now() });
   };
 }

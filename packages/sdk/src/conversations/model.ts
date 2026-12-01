@@ -15,6 +15,7 @@ type SessionRevert = {
 }
 
 export type SessionOutcome = "succeeded" | "failed" | "interrupted"
+export type TurnResult = { outcome: SessionOutcome; stopReason?: string; error?: StructuredError }
 
 export type Session = {
   id: string
@@ -67,7 +68,10 @@ type MessageBase = {
   id: string
   sessionID: string
   metadata?: Metadata
+  origin?: InputOrigin
 }
+
+export type InputOrigin = 'user' | 'schedule' | 'agent' | 'tool-response' | 'host'
 
 export type UserMessage = MessageBase & {
   role: "user"

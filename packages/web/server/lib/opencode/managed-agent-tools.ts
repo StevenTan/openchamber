@@ -1,3 +1,4 @@
+import { isUserInput } from '@openchamber/sdk/conversations/input-origin';
 import crypto from 'node:crypto';
 import type { Server } from 'node:http';
 import { createAgentToolRuntime, type AgentToolDependencies } from '../agent-tool/runtime.js';
@@ -27,7 +28,7 @@ export function createManagedAgentTools({ control, client, server, permissionOpt
     resolveMcpContext: applicationContext ?? resolveOpenCodeMcpContext,
     executeAction: (...args) => control.execute(...args),
     resolveSessionDirectory: async sessionID => applicationDirectory?.(sessionID) ?? control.resolveSessionDirectory(sessionID),
-    hasPendingInput: async (sessionID, signal) => applicationDirectory?.(sessionID) ? false : (await client().session.inbox.list({ sessionID }, { signal })).length > 0,
+    hasPendingInput: async (sessionID, signal) => applicationDirectory?.(sessionID) ? false : (await client().session.inbox.list({ sessionID }, { signal })).some(item => item.type === 'user' && isUserInput({ role: 'user', metadata: item.payload.metadata })),
     getActivePort: () => {
       const address = server()?.address();
       return address && !isString(address) ? address.port : null;

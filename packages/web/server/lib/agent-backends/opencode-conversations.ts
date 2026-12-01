@@ -12,10 +12,6 @@ const cursor = (value: { previous?: string | null | undefined; next?: string | n
 const spacesSchema = z.object({ spaces: z.array(z.object({ id: z.string(), name: z.string(), taskTitle: z.object({ title: z.string(), by: z.enum(['user', 'agent']) }).nullish(), state: z.enum(['complete', 'partial', 'stale', 'unknown']), projectDirectory: z.string().nullable(), directory: z.string().nullable() })).optional() });
 
 export function createOpenCodeConversations({ client, directory }: ConversationContextOptions & { client: OpenCodeClient }, history: ConversationRuntime): ConversationApi {
-  const importHistory = (id: string) => history.importSession(id, async options => {
-    const page = await client.message.list({ sessionID: id, limit: options.limit, cursor: options.cursor, order: 'asc' });
-    return { items: projectMessages(page.data, id).map(item => ({ info: item.message, parts: item.parts })), cursor: cursor(page.cursor) };
-  });
   return {
     create: async input => projectSession(await client.session.create({ id: input.id, title: input.title, agent: input.agent, model: input.model ? { id: input.model.id, providerID: input.model.providerID, ...input.model.variant != null && { variant: input.model.variant } } : undefined, metadata: input.metadata, location: directory ? { directory } : undefined })),
     async list(input) {
@@ -26,13 +22,13 @@ export function createOpenCodeConversations({ client, directory }: ConversationC
     remove: async id => { await client.session.remove({ sessionID: id }); history.remove(id); },
     rename: async (id, title) => { await client.session.update({ sessionID: id, title }); },
     async messages(id, options) {
-      await importHistory(id);
-      const page = history.messages(id, options);
+      const native = await client.message.list({ sessionID: id, limit: options.limit ?? 100, cursor: options.cursor, order: options.cursor ? undefined : options.order });
+      const page = { items: history.mergeMessages(projectMessages(native.data, id).map(item => ({ info: item.message, parts: item.parts }))), cursor: cursor(native.cursor) };
       return options.partShells ? { ...page, items: shellMessageRecords(page.items) } : page;
     },
     async message(id, messageID) {
-      await importHistory(id);
-      const message = history.message(id, messageID);
+      const native = await client.session.message.get({ sessionID: id, messageID });
+      const message = history.mergeMessages(projectMessages([native], id).map(item => ({ info: item.message, parts: item.parts })))[0];
       if (!message) throw new OpenChamberControlError('Message not found', 404);
       return message;
     },
@@ -68,7 +64,14 @@ export function createOpenCodeConversations({ client, directory }: ConversationC
     stageRevert: (id, messageID) => client.session.revert.stage({ sessionID: id, messageID }),
     clearRevert: async id => { await client.session.revert.clear({ sessionID: id }); },
     commitRevert: async id => { await client.session.revert.commit({ sessionID: id }); },
-    fork: async (id, before) => projectSession(await client.session.fork({ sessionID: id, before })),
+    async fork(id, before) {
+      const child = projectSession(await client.session.fork({ sessionID: id, before }));
+      await history.fork(id, child.id, async after => {
+        const page = await client.message.list({ sessionID: child.id, limit: 100, order: after ? undefined : 'asc', cursor: after });
+        return { items: projectMessages(page.data, child.id).map(item => ({ info: item.message, parts: item.parts })), cursor: cursor(page.cursor) };
+      });
+      return child;
+    },
     form: {
       get: (input, options) => client.session.form.get(input, options),
       create: async (input, options) => { await client.session.form.create(input, options); },

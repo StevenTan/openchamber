@@ -76,7 +76,7 @@ export function createCodeModeMcpRuntime(
       const context = resolveContext(extra);
       return recordMcpCall(context, 'openchamber', 'execute', request.params.arguments ?? {}, async reportProgress => {
         const { 'openchamber/source': _source, 'openchamber/callID': _callID, ...inheritedMeta } = meta;
-        const nestedMeta = { ...inheritedMeta, ...context.messageID && { 'openchamber/source': { messageID: context.messageID } } };
+        const nestedMeta = { ...inheritedMeta, ...context.messageID && { 'openchamber/source': { messageID: context.messageID, ...context.turnID && { turnID: context.turnID } } } };
         const policy = await permissions.session(context.sessionID);
         await policy.assert({ action: 'execute', resources: ['*'], save: ['*'] }, context.signal);
         const entries = (await inventory()).filter(entry => (entry.namespace !== 'openchamber' || !DIRECT_CONTROL_MCP_TOOLS.includes(entry.tool.name)) && !policy.denied(entry.permission(entry.tool.name), '*'));
