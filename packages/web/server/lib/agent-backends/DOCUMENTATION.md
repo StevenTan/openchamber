@@ -45,6 +45,14 @@ mobile clients use the host routes; the VS Code extension uses OpenCode.
   Auto, goal and worktree flows remain in its host session service. Application
   control readers translate shared records to their existing message and form
   contracts; assistant text remains available as content entries.
+- `session-operations.ts` owns create, send and fork orchestration for application
+  control and the session routes. Backend preparation supplies the session,
+  dispatch operation and backend-specific result fields. The shared lifecycle
+  allocates Chats folders, retains them once a session exists, validates existing
+  session requests before forking, reports a created fork when later work fails,
+  and emits creation events from the returned result. OpenCode preparation retains
+  selection defaults, Auto, worktrees, goals and fork inheritance; Antigravity
+  preparation uses its native selection and history.
 - Creation adopts the composer's host conversation ID while retaining the
   prepared native session and its MCP credential. Credential resolution follows
   the adopted host ID.

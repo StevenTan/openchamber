@@ -2,7 +2,7 @@
 
 ## Ownership
 
-This module owns server-side session creation, dispatch, forking, archive and metadata persistence, linked-item operations, task naming, and moves into worktrees. The control service consumes these operations. The UI owns its direct OpenCode fork repairs and linked-item display shapes; Git owns worktree creation, bootstrap, and removal. Server operations preserve the same selection, project-folder, archive-restore, and naming contracts as their UI counterparts.
+This module owns OpenCode session preparation and dispatch, archive and metadata persistence, linked-item operations, task naming, and moves into worktrees. The shared `agent-backends/session-operations.ts` lifecycle consumes its preparation operations for creation, sending and forking. The UI owns its direct OpenCode fork repairs and linked-item display shapes; Git owns worktree creation, bootstrap, and removal. Server operations preserve the same selection, project-folder, archive-restore, and naming contracts as their UI counterparts.
 
 ## Invariants
 

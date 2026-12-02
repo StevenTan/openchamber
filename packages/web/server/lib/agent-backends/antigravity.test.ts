@@ -176,7 +176,9 @@ test('ACP sessions retain streamed history and admit an async answer during a ru
   assert.deepEqual(promptRecords.at(-2), { prompt: [{ type: 'text', text: 'check' }], system: 'project instructions: ' });
   await instructions.remove(session.id, directory, 'project');
   assert.deepEqual(await instructions.read(session.id), []);
+  const createdEvents: Array<{ sessionID: string; promptDispatched: boolean }> = [];
   const openCodeService = createOpenChamberSessionService({
+    emitSessionCreatedEvent: event => { createdEvents.push(event); },
     deliver: async () => { throw new Error('This test dispatches Antigravity sessions'); },
     dataDir: directory,
     readSettingsFromDiskMigrated: async () => ({}), sanitizeProjects: () => [],
@@ -195,6 +197,28 @@ test('ACP sessions retain streamed history and admit an async answer during a ru
   const selected = await service.create({ backendID: 'opencode', model: 'antigravity/second', directory });
   assert.equal(selected.agent, 'antigravity');
   assert.deepEqual(selected.model, { providerID: 'antigravity', modelID: 'second' });
+  assert.equal(createdEvents.at(-1)?.sessionID, selected.sessionId);
+  assert.equal(createdEvents.at(-1)?.promptDispatched, false);
+  process.env.OPENCHAMBER_ENTERPRISE_MODE = '1';
+  try { await assert.rejects(service.send(selected.sessionId, { prompt: 'Blocked input' }), { statusCode: 403 }); }
+  finally {
+    if (enterprise === undefined) delete process.env.OPENCHAMBER_ENTERPRISE_MODE;
+    else process.env.OPENCHAMBER_ENTERPRISE_MODE = enterprise;
+  }
+  const promptedChat = await service.create({ backendID: 'antigravity', projectID: 'openchamber:chats', model: 'antigravity/second', title: 'Created with prompt', prompt: 'First input' });
+  assert.equal(promptedChat.title, 'Created with prompt');
+  assert.equal(promptedChat.promptDispatched, true);
+  assert.ok(promptedChat.directory.startsWith(path.join(directory, 'chats') + path.sep));
+  assert.ok((await fs.stat(promptedChat.directory)).isDirectory());
+  assert.deepEqual(promptedChat.model, { providerID: 'antigravity', modelID: 'second' });
+  assert.equal(createdEvents.at(-1)?.sessionID, promptedChat.sessionId);
+  assert.equal(createdEvents.at(-1)?.promptDispatched, true);
+  await backend.wait(promptedChat.sessionId, new AbortController().signal);
+  const promptedChatHistory = await backend.messages(promptedChat.sessionId, { limit: 100 });
+  assert.equal(promptedChatHistory.items.filter(item => item.info.role === 'user').length, 1);
+  const countBeforeInvalidFork = (await backend.list()).length;
+  await assert.rejects(service.fork(session.id, {}), /prompt is required/);
+  assert.equal((await backend.list()).length, countBeforeInvalidFork);
   const beforeInput = userInputs;
   const previousAssistant = (await backend.messages(session.id, { order: 'desc', limit: 1 })).items[0]?.info.id;
   const followup = await service.send(session.id, { prompt: 'Agent follow-up', promptedBySessionId: 'ses_sender' });

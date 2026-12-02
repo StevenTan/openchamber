@@ -24,8 +24,9 @@ import { AUTO_MODEL_REF, isAutoModel } from '../routing/defaults.js';
 import { parseScheduledCommandPrompt } from '../scheduled-tasks/runtime.js';
 import { CHATS_SCOPE_PUBLIC_ID, readChatsDefaults } from '../scheduled-tasks/chats-scope.js';
 import { buildGoalIntroText, createSessionGoal } from '../session-goal/create.js';
-import { OpenChamberControlError, asControlError, controlErrorFields } from '../openchamber-control/error.js';
+import { OpenChamberControlError, asControlError } from '../openchamber-control/error.js';
 import type { ControlErrorDetails } from '../openchamber-control/error.js';
+import { createSessionOperations, type SessionOperationsBackend } from '../agent-backends/session-operations.js';
 import { readObjective, writeObjective } from '../session-goal/objectives.js';
 import { worktreeSetupOf } from '../projects/worktree-setup.js';
 import { createArchiveStore } from './archive-store.js';
@@ -199,7 +200,7 @@ export interface ExistingResult extends CreateResult {
   baselineIdleRecordId?: string | null;
   model: ModelSelection;
 }
-interface CreateOptions {
+export interface CreateOptions {
   titleByUser?: boolean;
   startedByExtension?: string | null;
   operatorParentId?: string | null;
@@ -1080,7 +1081,7 @@ export const createOpenChamberSessionService = (dependencies: SessionServiceDepe
     return sessionArchive.unarchive(parsed.ids);
   };
 
-  const createInDirectory = async (payload: SessionPayload, { titleByUser = false, startedByExtension = null, operatorParentId = null }: CreateOptions = {}, onCreated = () => {}) => {
+  const prepareCreate: SessionOperationsBackend['prepareCreate'] = async (payload: SessionPayload, { titleByUser = false, startedByExtension = null, operatorParentId = null }: CreateOptions = {}, onCreated = () => {}) => {
     const title = asNonEmptyString(payload.title);
     const prompt = asNonEmptyString(payload.prompt);
     const goalInput = resolveGoalInput(payload, prompt);
@@ -1225,228 +1226,107 @@ export const createOpenChamberSessionService = (dependencies: SessionServiceDepe
     const sessionID = await createSession(createInput);
     onCreated();
 
-    let dispatch: Selection & Omit<DispatchResult, 'model'> = { ...selection, promptDispatched: false, dispatchedAsCommand: false };
-    if (prompt) {
-      dispatch = await dispatchPrompt({
-        client,
-        baseUrl,
-        authHeaders,
-        sessionID,
-        directory: sessionDirectory,
-        projectId: resolvedDirectory.chats ? CHATS_SCOPE_PUBLIC_ID : resolvedDirectory.projectId,
-        prompt,
-        goalInput,
-        requestedModel: selection.model,
-        requestedAgent: selection.agent,
-        requestedVariant: selection.variant,
-        promptedBySessionId: asNonEmptyString(payload.promptedBySessionId),
-      });
-    }
-
     const result: CreateResult = {
       sessionId: sessionID,
       directory: sessionDirectory,
-      promptDispatched: dispatch.promptDispatched,
-      dispatchedAsCommand: dispatch.dispatchedAsCommand,
+      promptDispatched: false,
+      dispatchedAsCommand: false,
     };
     if (resolvedDirectory.projectId) result.projectId = resolvedDirectory.projectId;
     if (title) result.title = title;
     if (worktree) result.worktree = worktree;
-    if (dispatch.model) result.model = dispatch.model;
-    if (prompt && dispatch.agent) result.agent = dispatch.agent;
-    if (dispatch.variant) result.variant = dispatch.variant;
-    if (dispatch.promptError) result.promptError = dispatch.promptError;
+    if (selection.model) result.model = selection.model;
+    if (!prompt && selection.variant) result.variant = selection.variant;
     if (goalInput.enabled) result.goalEnabled = true;
     if (goalInput.tokenBudget) result.goalTokenBudget = goalInput.tokenBudget;
     if (startDirectoryFallback) result.startDirectoryFallback = startDirectoryFallback;
     if (setup.untrustedSkipped.length > 0) result.untrustedSetupCommandsSkipped = setup.untrustedSkipped;
-
-    try {
-      if (emitSessionCreatedEvent) {
-        const event: SessionCreatedEvent = {
-          sessionID,
-          directory: sessionDirectory,
-          promptDispatched: dispatch.promptDispatched,
-          dispatchedAsCommand: dispatch.dispatchedAsCommand,
-          createdAt: Date.now(),
-        };
-        if (resolvedDirectory.projectId) event.projectID = resolvedDirectory.projectId;
-        if (title) event.title = title;
-        if (worktree) event.worktree = worktree;
-        if (prompt && dispatch.model) event.model = dispatch.model;
-        if (prompt && dispatch.agent) event.agent = dispatch.agent;
-        if (prompt && dispatch.variant) event.variant = dispatch.variant;
-        if (goalInput.enabled) event.goalEnabled = true;
-        if (goalInput.tokenBudget) event.goalTokenBudget = goalInput.tokenBudget;
-        emitSessionCreatedEvent(event);
-      }
-    } catch {
-      void 0;
-    }
-
-    return result;
+    return { result, dispatch: (prompt) => dispatchPrompt({
+      client, baseUrl, authHeaders, sessionID, directory: sessionDirectory,
+      projectId: resolvedDirectory.chats ? CHATS_SCOPE_PUBLIC_ID : resolvedDirectory.projectId,
+      prompt, goalInput, requestedModel: selection.model, requestedAgent: selection.agent,
+      requestedVariant: selection.variant, promptedBySessionId: asNonEmptyString(payload.promptedBySessionId),
+    }) };
   };
 
-  const create = async (payload: SessionPayload = {}, options: CreateOptions = {}) => {
-    const projectId = asNonEmptyString(payload.projectId) || asNonEmptyString(payload.projectID);
-    if (projectId !== CHATS_SCOPE_PUBLIC_ID) return createInDirectory(payload, options);
-    if (asNonEmptyString(payload.directory)) {
-      throw new OpenChamberControlError('Provide only one of projectId or directory', 400);
-    }
-    if (payload.worktree !== undefined || payload.pullRequest !== undefined) {
-      throw new OpenChamberControlError('Chats cannot create a worktree; choose a project', 400);
-    }
-    if (!chatsScope) throw new OpenChamberControlError('Chats are not available on this server', 503);
-    const directory = await chatsScope.createChatDirectory();
-    let created = false;
-    try {
-      return await createInDirectory({ ...payload, projectId: CHATS_SCOPE_PUBLIC_ID, directory }, options, () => { created = true; });
-    } finally {
-      if (!created) await chatsScope.discardChatDirectory(directory);
-    }
-  };
-
-  const runExisting = async (action: 'send' | 'fork', sourceSessionId: string | undefined, payload: SessionPayload | null = {}) => {
-    const sourceSessionID = asNonEmptyString(sourceSessionId);
-    if (payload === null) throw new TypeError("Cannot read properties of null (reading 'prompt')");
+  const prepareExisting: SessionOperationsBackend['prepareExisting'] = async (action, sourceSessionID, payload, forked) => {
     const prompt = asNonEmptyString(payload.prompt);
-    if (!sourceSessionID) throw new OpenChamberControlError('sessionId is required', 400);
-    if (!prompt) throw new OpenChamberControlError('prompt is required', 400);
     const goalInput = resolveGoalInput(payload, prompt);
     if (!goalInput.ok) throw new OpenChamberControlError(goalInput.error, 400);
     const requestedModel = resolveRequestedModel(payload);
-
     let targetSessionID = sourceSessionID;
     let targetSession = null;
     let directory: string | null = null;
-    try {
-      const resolvedDirectory = await resolveRequestedDirectory({
-        chatsScope,
-        payload,
-        readSettingsFromDiskMigrated,
-        sanitizeProjects,
-        validateDirectoryPath,
-      });
-      if (!resolvedDirectory.ok) {
-        throw new OpenChamberControlError(resolvedDirectory.error, resolvedDirectory.status || 400);
-      }
-      directory = resolvedDirectory.directory;
-      if (waitForOpenCodeReady) await waitForOpenCodeReady(10_000, 250);
-
-      await validateRequestedSelection({
-        directory,
-        requestedModel,
-        requestedAgent: asNonEmptyString(payload.agent),
-        requestedVariant: asNonEmptyString(payload.variant),
-      });
-
-      const baseUrl = openCodeBaseUrl();
-      const authHeaders = getOpenCodeAuthHeaders();
-      const client = clientFor(directory);
-      if (action === 'fork') {
-        const metadata = await sessionMetadataStore.get(sourceSessionID, { directory: resolvedDirectory.directory });
-        targetSession = await forkSession({
-          client,
-          sessionID: sourceSessionID,
-          messageID: asNonEmptyString(payload.messageId) || undefined,
-        });
-        targetSessionID = targetSession.id;
-        targetSession.metadata = z.record(z.string(), z.json()).parse(await writeMetadata(targetSessionID, metadata ?? {}, resolvedDirectory.directory));
-        await applyForkInheritance({
-          sourceSessionID,
-          fork: targetSession,
-          readObjective,
-          writeObjective,
-          writeMetadata: (sessionID, patch) => writeMetadata(sessionID, patch, resolvedDirectory.directory),
-          writePermissions: (sessionID, permissions) => client.session.update({ sessionID, permissions }),
-          readMessages: (sessionID) => listForkMessages(client, sessionID),
-          updatePins: async (sessionID, decide) => { await updateMetadata(sessionID, decide, resolvedDirectory.directory); },
-        });
-      }
-
-      const baselineAssistantMessageId = await latestCompletedAssistantMessageID({
-        client,
-        sessionID: targetSessionID,
-      });
-      const baselineIdleRecordId = await latestIdleRecordID({ client, sessionID: targetSessionID });
-
-      const dispatch = await dispatchPrompt({
-        client,
-        baseUrl,
-        authHeaders,
-        sessionID: targetSessionID,
-        directory,
-        projectId: resolvedDirectory.chats ? CHATS_SCOPE_PUBLIC_ID : resolvedDirectory.projectId,
-        prompt,
-        goalInput,
-        requestedModel,
-        requestedAgent: asNonEmptyString(payload.agent),
-        requestedVariant: asNonEmptyString(payload.variant),
-        reuseSessionSelection: true,
-        clearResponseStyle: action === 'fork',
-        promptedBySessionId: asNonEmptyString(payload.promptedBySessionId),
-      });
-      if (action === 'send' && dispatch.promptDispatched) await restoreArchivedAfterSend(client, targetSessionID, sessionArchive, sessions);
-      const result: ExistingResult = {
-        action,
-        sessionId: targetSessionID,
-        directory,
-        model: dispatch.model,
-        promptDispatched: dispatch.promptDispatched,
-        dispatchedAsCommand: dispatch.dispatchedAsCommand,
-      };
-      if (action === 'fork') result.sourceSessionId = sourceSessionID;
-      if (targetSession?.title) result.title = targetSession.title;
-      if (baselineAssistantMessageId) result.baselineAssistantMessageId = baselineAssistantMessageId;
-      if (baselineIdleRecordId !== undefined) result.baselineIdleRecordId = baselineIdleRecordId;
-      if (dispatch.agent) result.agent = dispatch.agent;
-      if (dispatch.variant) result.variant = dispatch.variant;
-      if (dispatch.promptError) result.promptError = dispatch.promptError;
-      if (goalInput.enabled) result.goalEnabled = true;
-      if (goalInput.tokenBudget) result.goalTokenBudget = goalInput.tokenBudget;
-
-      if (action === 'fork') {
-        try {
-          if (emitSessionCreatedEvent) {
-            const event: SessionCreatedEvent = {
-              sessionID: targetSessionID,
-              directory,
-              sourceSessionID,
-              model: dispatch.model,
-              promptDispatched: dispatch.promptDispatched,
-              dispatchedAsCommand: dispatch.dispatchedAsCommand,
-              createdAt: Date.now(),
-            };
-            if (targetSession?.title) event.title = targetSession.title;
-            if (dispatch.agent) event.agent = dispatch.agent;
-            if (dispatch.variant) event.variant = dispatch.variant;
-            if (goalInput.enabled) event.goalEnabled = true;
-            if (goalInput.tokenBudget) event.goalTokenBudget = goalInput.tokenBudget;
-            emitSessionCreatedEvent(event);
-          }
-        } catch {
-          void 0;
-        }
-      }
-      return result;
-    } catch (error) {
-      const statusCode = Number(controlErrorFields(error)?.statusCode) || 500;
-      const forkCreated = action === 'fork' && targetSessionID !== sourceSessionID;
-      const goalConfigured = controlErrorFields(error)?.goalConfigured === true;
-      const details: ControlErrorDetails = {};
-      if (forkCreated || goalConfigured) {
-        details.partial = true;
-        details.partialAction = forkCreated ? 'fork-created' : 'goal-configured';
-        details.sessionId = targetSessionID;
-        details.directory = directory;
-      }
-      throw new OpenChamberControlError(
-        error instanceof Error ? error.message : `Failed to ${action} session`,
-        statusCode,
-        details,
-      );
+    const resolvedDirectory = await resolveRequestedDirectory({
+      chatsScope,
+      payload,
+      readSettingsFromDiskMigrated,
+      sanitizeProjects,
+      validateDirectoryPath,
+    });
+    if (!resolvedDirectory.ok) {
+      throw new OpenChamberControlError(resolvedDirectory.error, resolvedDirectory.status || 400);
     }
+    directory = resolvedDirectory.directory;
+    if (waitForOpenCodeReady) await waitForOpenCodeReady(10_000, 250);
+
+    await validateRequestedSelection({
+      directory,
+      requestedModel,
+      requestedAgent: asNonEmptyString(payload.agent),
+      requestedVariant: asNonEmptyString(payload.variant),
+    });
+
+    const baseUrl = openCodeBaseUrl();
+    const authHeaders = getOpenCodeAuthHeaders();
+    const client = clientFor(directory);
+    if (action === 'fork') {
+      const metadata = await sessionMetadataStore.get(sourceSessionID, { directory: resolvedDirectory.directory });
+      targetSession = await forkSession({
+        client,
+        sessionID: sourceSessionID,
+        messageID: asNonEmptyString(payload.messageId) || undefined,
+      });
+      targetSessionID = targetSession.id;
+      forked(targetSessionID, directory);
+      targetSession.metadata = z.record(z.string(), z.json()).parse(await writeMetadata(targetSessionID, metadata ?? {}, resolvedDirectory.directory));
+      await applyForkInheritance({
+        sourceSessionID,
+        fork: targetSession,
+        readObjective,
+        writeObjective,
+        writeMetadata: (sessionID, patch) => writeMetadata(sessionID, patch, resolvedDirectory.directory),
+        writePermissions: (sessionID, permissions) => client.session.update({ sessionID, permissions }),
+        readMessages: (sessionID) => listForkMessages(client, sessionID),
+        updatePins: async (sessionID, decide) => { await updateMetadata(sessionID, decide, resolvedDirectory.directory); },
+      });
+    }
+
+    const baselineAssistantMessageId = await latestCompletedAssistantMessageID({
+      client,
+      sessionID: targetSessionID,
+    });
+    const baselineIdleRecordId = await latestIdleRecordID({ client, sessionID: targetSessionID });
+
+    const result: CreateResult & Pick<ExistingResult, 'baselineAssistantMessageId' | 'baselineIdleRecordId'> = {
+      sessionId: targetSessionID, directory, promptDispatched: false, dispatchedAsCommand: false,
+    };
+    if (targetSession?.title) result.title = targetSession.title;
+    if (baselineAssistantMessageId) result.baselineAssistantMessageId = baselineAssistantMessageId;
+    if (baselineIdleRecordId !== undefined) result.baselineIdleRecordId = baselineIdleRecordId;
+    if (goalInput.enabled) result.goalEnabled = true;
+    if (goalInput.tokenBudget) result.goalTokenBudget = goalInput.tokenBudget;
+    return { result, dispatch: (prompt) => dispatchPrompt({
+      client, baseUrl, authHeaders, sessionID: targetSessionID, directory,
+      projectId: resolvedDirectory.chats ? CHATS_SCOPE_PUBLIC_ID : resolvedDirectory.projectId,
+      prompt, goalInput, requestedModel, requestedAgent: asNonEmptyString(payload.agent),
+      requestedVariant: asNonEmptyString(payload.variant), reuseSessionSelection: true,
+      clearResponseStyle: action === 'fork', promptedBySessionId: asNonEmptyString(payload.promptedBySessionId),
+    }), afterSend: () => restoreArchivedAfterSend(client, targetSessionID, sessionArchive, sessions) };
   };
+
+  const operationsBackend: SessionOperationsBackend = { prepareCreate, prepareExisting };
+  const operations = createSessionOperations({ forCreate: async () => operationsBackend, forSession: async () => operationsBackend, chatsScope, emitSessionCreatedEvent });
 
   const worktreeMover = createSessionWorktreeMover({
     createWorktree,
@@ -1500,7 +1380,9 @@ export const createOpenChamberSessionService = (dependencies: SessionServiceDepe
   };
 
   return {
-    create,
+    ...operations,
+    operationsBackend,
+    emitSessionCreatedEvent,
     resolveDirectory,
     archive,
     unarchive,
@@ -1511,8 +1393,6 @@ export const createOpenChamberSessionService = (dependencies: SessionServiceDepe
     compareAndSetMetadata,
     getMetadata,
     setSessionLinks,
-    send: (sessionID: string | undefined, payload: SessionPayload | null | undefined) => runExisting('send', sessionID, payload),
-    fork: (sessionID: string | undefined, payload: SessionPayload | null | undefined) => runExisting('fork', sessionID, payload),
     moveToWorktree,
   };
 };
