@@ -40,6 +40,10 @@ Bootstrap disposal, stream reconnect and the watchdog share recovery state for t
 
 ## Invariants
 
+- Confirmed session deletion requests managed chat-directory cleanup from the
+  host. The server decides whether any backend still references the directory;
+  unloaded, partial or stale client lists cannot authorize file deletion.
+
 - The event pipeline translates and coalesces wire events without consulting store state. The reducer owns decisions about whether a snapshot already contains a delta, because it sees the state produced by all preceding events.
 - A turn start or end (`session.execution.started|succeeded|failed|interrupted`) reaches the store only when its `durable.seq` is newer than every durable event the pipeline has received for that session. A copy or an earlier turn's end never settles, fails or restarts the current turn, and never shows its error under it.
 - A full part snapshot separates the deltas queued before it from those queued after it. Merging across that boundary lets the snapshot overwrite text received later. A text snapshot that extends or repeats streamed text marks the next delta for overlap removal.

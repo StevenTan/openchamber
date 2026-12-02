@@ -186,7 +186,12 @@ mobile clients use the host routes; the VS Code extension uses OpenCode.
   Workspace files and recorded file diffs stay unchanged. OpenCode delegates
   these operations to its native revert API; VS Code retains direct SDK calls.
 - Forks use `/api/conversations/:id/fork`. The Antigravity adapter copies native
-  SQLite history with fresh conversation and trajectory identities, and copies
+  and host history with `session.fork` recording the direct source. Each child
+  has a synthetic fork notice at the copy boundary. Its context is delivered
+  with the first subsequent input; editing that input retains the marker and
+  sends the context with its replacement. Creating a fork runs no model turn.
+  Native SQLite history receives fresh conversation and trajectory identities;
+  the adapter copies
   host messages and file diffs with fresh message identities. A message boundary
   cuts the copied history; a running parent's HEAD fork includes the current user
   message and all content produced so far in its active turn.

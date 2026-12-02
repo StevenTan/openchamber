@@ -11,10 +11,32 @@ import { changeRequestCopy } from '@/lib/source-control/changeRequestCopy';
 import { changeRequestTermOfUrl, useRepositoryUrlMatcher } from '@/lib/source-control/repositoryUrlMatcher';
 import { cn } from '@/lib/utils';
 import { ReasoningTimelineBlock } from './parts/ReasoningPart';
+import { useSession } from '@/sync/sync-context';
+import { useChatTranscriptDirectory } from '../chatColumnSession';
+import { openSessionLink } from '@/lib/router/openSessionFromRoute';
 
 const folderName = (path: string): string => path.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || path;
 
-type FoldedSessionNotice = Exclude<SessionNotice, PullRequestNotice | ExtensionWaitNotice | PageAnswerNotice | LeadNotice>;
+type FoldedSessionNotice = Exclude<SessionNotice, PullRequestNotice | ExtensionWaitNotice | PageAnswerNotice | LeadNotice | { kind: 'fork' }>;
+
+const ForkNoticeRow: React.FC<{ sessionID: string }> = ({ sessionID }) => {
+    const { t } = useI18n();
+    const directory = useChatTranscriptDirectory();
+    const session = useSession(sessionID, directory ?? undefined);
+    const source = session?.fork?.sessionID;
+    if (!source) return null;
+    return (
+        <div className="flex w-full items-center gap-4 py-3">
+            <span aria-hidden="true" className="h-px min-w-0 flex-1 bg-border" />
+            <button type="button" className="flex min-w-0 max-w-[70%] items-center gap-2 text-primary hover:underline focus-visible:underline"
+                onClick={() => { void openSessionLink(source, null); }}>
+                <Icon name="git-branch" className="size-4 shrink-0 text-muted-foreground" />
+                <span className="truncate">{t('chat.sessionNotice.continuedFrom')}</span>
+            </button>
+            <span aria-hidden="true" className="h-px min-w-0 flex-1 bg-border" />
+        </div>
+    );
+};
 
 const useNoticeTitle = (notice: FoldedSessionNotice): string => {
     const { t } = useI18n();
@@ -175,6 +197,7 @@ const FoldedNotice: React.FC<{ notice: FoldedSessionNotice; blockId: string }> =
 };
 
 export const SessionNoticeBlock: React.FC<{ notice: SessionNotice; blockId: string }> = ({ notice, blockId }) => {
+    if (notice.kind === 'fork') return <ForkNoticeRow sessionID={notice.sessionID} />;
     if (notice.kind === 'pull-request') return <PullRequestNoticeRow notice={notice} />;
     if (notice.kind === 'extension-wait') return <ExtensionWaitNoticeRow notice={notice} blockId={blockId} />;
     if (notice.kind === 'page-answer') return <PageAnswerNoticeRow notice={notice} blockId={blockId} />;

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { Message, Metadata, Session } from '@/lib/opencode/model';
 import { compareMessagesChronologically } from '@/sync/message-ordering';
+import { isForkNotice } from '@/lib/opencode/session-notices';
 
 const boundarySchema = z.object({ id: z.string(), created: z.number(), synthetic: z.boolean() });
 const sideChatSchema = z.object({ temporary: z.boolean(), parentSessionID: z.string().optional(), boundary: boundarySchema.nullable() });
@@ -41,9 +42,9 @@ export const withSideChatSaved = (metadata: Metadata): Metadata => {
 export function sideChatMessages<T>(records: T[], boundary: SideChatBoundary | null, messageOf: (record: T) => Message): T[] {
   if (!boundary) return records;
   const index = records.findIndex((record) => messageOf(record).id === boundary.id);
-  if (index >= 0) return records.slice(index + 1);
+  if (index >= 0) return records.filter((record, position) => position > index || isForkNotice(messageOf(record)));
   const marker = { id: boundary.id, role: boundary.synthetic ? 'synthetic' as const : 'idle' as const, time: { created: boundary.created } };
-  return records.filter((record) => compareMessagesChronologically(messageOf(record), marker) > 0);
+  return records.filter((record) => isForkNotice(messageOf(record)) || compareMessagesChronologically(messageOf(record), marker) > 0);
 }
 
 export const SIDE_CHAT_CONTEXT = 'This is a side conversation. The conversation inherited from the parent is reference context. Respond to the user’s messages in this conversation; tasks and tool calls in the inherited history belong to the parent.';

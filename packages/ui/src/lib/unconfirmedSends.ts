@@ -52,7 +52,6 @@ export type UnconfirmedSendServer = {
   ready: () => Promise<void>;
   sessionDirectory: (sessionId: string) => Promise<string | null>;
   hasMessage: (sessionId: string, messageId: string, directory: string) => Promise<boolean>;
-  hasSessionsIn: (directory: string) => Promise<boolean>;
   deleteChatDirectory: (directory: string) => Promise<void>;
 };
 
@@ -206,7 +205,6 @@ const keepForFolderCleanup = (record: UnconfirmedSend): void => {
 const removeOrphanChatDirectory = async (directory: string, server: UnconfirmedSendServer): Promise<'settled' | 'unknown'> => {
   if (!sharedAcrossPages) return 'settled';
   try {
-    if (await server.hasSessionsIn(directory)) return 'settled';
     if (!server.isCurrent()) return 'unknown';
     await server.deleteChatDirectory(directory);
     return 'settled';

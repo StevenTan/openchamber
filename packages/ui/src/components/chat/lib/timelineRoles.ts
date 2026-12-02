@@ -3,6 +3,7 @@ import { readDispatchedSessionResult } from '@/lib/opencode/dispatched-session';
 import { readShareAnswer } from '@/lib/share-pages/answer';
 import { readSubagentRun } from '@/lib/opencode/subagent-run';
 import { readAsyncQuestionAnswer } from '@/lib/opencode/async-question';
+import { isForkNotice } from '@/lib/opencode/session-notices';
 
 const NOTICE_ROLES = new Set<Message['role']>(['compaction', 'shell']);
 
@@ -27,10 +28,10 @@ export const isBackgroundReportEntry = (message: Message): boolean =>
     || readShareAnswer(message) !== undefined;
 
 export const isTurnOpeningNotice = (message: Message): boolean =>
-    message.role === 'compaction' || isBackgroundReportEntry(message);
+    message.role === 'compaction' || isBackgroundReportEntry(message) || isForkNotice(message);
 
 export const isSkippedTimelineMessage = (message: Message): boolean =>
-    isSkippedTimelineRole(message.role) && !isBackgroundReportEntry(message);
+    isSkippedTimelineRole(message.role) && !isBackgroundReportEntry(message) && !isForkNotice(message);
 
 export const createNoticeTurnSplitter = () => {
     let afterAnswer = false;

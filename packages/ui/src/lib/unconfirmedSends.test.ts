@@ -70,11 +70,10 @@ const fakeServer = (state: { sessions?: Record<string, string>; messages?: strin
       if (state.failing) throw new Error('offline');
       return state.messages?.includes(messageId) ?? false;
     },
-    hasSessionsIn: async (directory) => {
+    deleteChatDirectory: async (directory) => {
       if (state.usageUnknown) throw new Error('offline');
-      return state.usedDirectories?.includes(directory) ?? false;
+      if (!state.usedDirectories?.includes(directory)) deleted.push(directory);
     },
-    deleteChatDirectory: async (directory) => { deleted.push(directory); },
   };
   return { server, calls, deleted };
 };

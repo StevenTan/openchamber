@@ -42,7 +42,7 @@ export type Session = {
   revert?: SessionRevert
   fork?: {
     sessionID: string
-    boundary: SessionForkBoundary
+    boundary?: SessionForkBoundary
   }
 }
 

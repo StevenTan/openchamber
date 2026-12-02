@@ -2,13 +2,15 @@
 
 ## Ownership
 
-This module removes generated managed chat folders after confirmed host session deletions. `scheduled-tasks/chats-scope.js` and the shared UI own folder creation. The filesystem routes still serve explicit file operations and draft rollback.
+This module removes generated managed chat folders after confirmed host session deletions and draft cleanup requests. `scheduled-tasks/chats-scope.js` and the shared UI own folder creation. The filesystem routes serve explicit file operations.
 
 ## Invariants
 
 - A continuously updated session can keep moving past pagination cursors. The
   bounded inventory walk gives up without authorizing deletion in that case.
 - Only the locally managed OpenCode process authorizes cleanup. An external OpenCode and isolated-space events cannot remove host files. A process change retires the previous process's session directory evidence and pending cleanup.
+- Every inventory combines fresh OpenCode records with Antigravity directory references from the host index, including drafts, hidden chats and archived sessions. Antigravity creation and deletion events participate in the same directory tracking and mutation checks.
+- `POST /api/chat-directories/cleanup` accepts an absolute directory for the existing cleanup queue. Acceptance is not a claim that the folder was deleted: referenced folders remain, and disconnected cleanup waits for reconnection. The route uses the normal authenticated host middleware and the same generated-path ownership checks as event-triggered cleanup. Frontend session caches authorize no deletion.
 - Session creation and directory updates supply the directory that a deletion event omits. Fork events read the new fork's record through the SDK. A later update or complete snapshot supersedes that read, and a deletion during the read waits for its directory evidence. Each stream connection also seeds the directory index from a complete host session list. A startup list alone supplies no cleanup candidates, and unknown deleted sessions leave their files untouched.
 - A fresh list includes every active and archived root, fork and subagent. It is read oldest first, so a session written during the read moves ahead of the cursor and is read again; the later copy wins. Every session the host stream names during the read (any wire event with a session id, including archives and message writes the translation drops) and the list lacks is read on its own; only a not-found answer drops it. Every continuation cursor must complete; a terminal cursor object can omit `next` or set it to null. A missing cursor object is a failure. Failed, malformed, repeated, unsettled or incomplete pages authorize no removal.
 - Session mutations during a read or filesystem check invalidate its deletion authority. A batch reads again before removing anything. Cascading deletions share the pending read.
@@ -27,7 +29,7 @@ A chat folder can belong to an unsent draft before OpenCode has a session for it
 
 ### Why references come from the host API
 
-Client lists may be unloaded, filtered or missing an event. The server reads the unfiltered global OpenCode list without starting directory locations, so another device's deletion gets the same reference check while forks and archived sessions keep their files.
+Client lists may be unloaded, filtered or missing an event. The server reads the unfiltered global OpenCode list without starting directory locations and queries all Antigravity directory references directly from its index. Display filters never exclude an owner from cleanup checks.
 
 ### Why forks read their own record
 

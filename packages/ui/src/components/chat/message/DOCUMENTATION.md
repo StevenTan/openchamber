@@ -10,6 +10,10 @@ turn projection and scroll-follow policy.
 
 ## Invariants
 
+- A current fork notice renders a source-chat divider using `Session.fork`.
+  The internal prompt and inherited ancestor notices stay hidden. The divider
+  is separate from Activity and remains visible in side-chat and BTW tails.
+
 - Quote highlights use the CSS Custom Highlight API without modifying rendered
   Markdown. Each column publishes and removes only its own marks; named browser
   highlights merge all owners because several columns can share a document.

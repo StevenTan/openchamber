@@ -132,10 +132,10 @@ async function deleteChatDirectoryWithTransport(directory: string, roots: ChatRo
   const allowedRoots = [roots.configured, roots.legacy, roots.canonicalConfigured, roots.canonicalLegacy];
   if (allowedRoots.includes(normalized)) return;
   if (!allowedRoots.some(root => isWithinRoot(normalized, root))) return;
-  const response = await fetch('/api/fs/delete', {
+  const response = await fetch('/api/chat-directories/cleanup', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ path: directory }),
+    body: JSON.stringify({ directory }),
   });
   if (!response.ok && response.status !== 404) {
     throw new Error(`Failed to delete chat directory (${response.status})`);

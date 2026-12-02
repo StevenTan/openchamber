@@ -95,6 +95,17 @@ describe('BtwPanel', () => {
         expect(container.textContent).toContain('Earlier answer');
     });
 
+    test('renders the fork source without exposing its prompt', async () => {
+        const store = getSyncChildStores().getChild(directory)!;
+        const notice: SyntheticMessage = { id: `msg_fork_notice_${sessionID}`, sessionID, role: 'synthetic', time: { created: 1 }, description: 'Fork notice', text: 'Internal fork context' };
+        await act(async () => store.setState({
+            session: [{ ...session, fork: { sessionID: 'parent' } }],
+            message: { [sessionID]: [notice] },
+        }));
+        expect(container.textContent).toContain('Continued from chat');
+        expect(container.textContent).not.toContain('Internal fork context');
+    });
+
     test('draws no session notice row inside a reply', async () => {
         const store = getSyncChildStores().getChild(directory);
         if (!store) throw new Error('Expected mounted directory store');

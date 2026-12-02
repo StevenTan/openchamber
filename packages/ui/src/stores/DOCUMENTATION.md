@@ -917,6 +917,10 @@ run monitor, and made Zustand persist rewrite the session-storage snapshot per c
 
 Invariants to preserve when editing:
 
+- Workspace terminal action functions keep their identity across resource and
+  workspace updates. Actions read current state when invoked; changing output
+  or tab data must not replace stream-effect dependencies and resubscribe.
+
 - Directory keys come from `normalizeTerminalDirectory` (`lib/pathNormalization.ts`) and
   nothing else. Server `cwd` strings, sidebar project paths and the panel's own directory
   all pass through it, so a folder has exactly one entry on every platform. Read `sessions`

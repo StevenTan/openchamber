@@ -855,6 +855,12 @@ as nothing hovers; rows name their group only in the lists that mix groups.
 Deleting a session stays on the desktop, whose confirmation dialog the mobile
 shell does not mount.
 
+## Terminal focus
+
+Terminal focus follows opening the pane, switching tabs and explicit terminal
+interaction. Transport snapshots update content and connection state without
+moving focus or clearing selection in another surface.
+
 ## Terminal fonts
 
 `TerminalView` derives the font family from `useFontPreferences`, using the same

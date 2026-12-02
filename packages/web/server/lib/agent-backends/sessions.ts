@@ -66,7 +66,10 @@ export interface SessionReader {
   }>;
 }
 
-export const sessionInfo = ({ directory, backendID: _backendID, ...info }: Session): SessionInfo => ({ ...info, location: { directory } });
+export const sessionInfo = ({ directory, backendID: _backendID, fork, ...info }: Session): SessionInfo => ({
+  ...info, location: { directory },
+  ...fork?.boundary && { fork: { sessionID: fork.sessionID, boundary: fork.boundary } },
+});
 
 const openCodeReader = (client: SessionClientFactory): SessionReader => ({
   get: async sessionID => (await client()).session.get({ sessionID }),

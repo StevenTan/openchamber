@@ -4,6 +4,10 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createChatDirectoryCleanupRuntime } from './runtime.js';
+import express from 'express';
+import request from 'supertest';
+import { registerChatDirectoryRoutes } from './routes.js';
+import { createConversationStorage } from '../agent-backends/conversation-storage.js';
 
 const temporaryRoots = [];
 const runtimes = [];
@@ -29,8 +33,8 @@ const fixture = async () => {
   return { root, chats, directory, screenshot };
 };
 
-const makeRuntime = ({ roots, sessions = [] }) => {
-  const state = { sessions, owner: Symbol('managed OpenCode') };
+const makeRuntime = ({ roots, sessions = [], applicationSessions = [], readApplicationSessions }) => {
+  const state = { sessions, applicationSessions, owner: Symbol('managed OpenCode') };
   const list = vi.fn(async (input) => {
     // Match the SDK filters so accidentally excluding archives or subagents
     // loses a real reference in the filesystem assertions below.
@@ -52,6 +56,7 @@ const makeRuntime = ({ roots, sessions = [] }) => {
   const runtime = createChatDirectoryCleanupRuntime({
     roots,
     createClient: () => ({ session: { list, get } }),
+    readApplicationSessions: readApplicationSessions ?? (async () => state.applicationSessions),
     getOwner: () => state.owner,
     logger,
   });
@@ -65,6 +70,40 @@ afterEach(async () => {
 });
 
 describe('managed chat directory cleanup', () => {
+  it('HTTP cleanup keeps hidden, archived and draft Antigravity references from the host index', async () => {
+    const { root, chats, directory, screenshot } = await fixture();
+    const storage = createConversationStorage(path.join(root, 'data'));
+    try {
+      const nested = path.join(directory, 'project');
+      await fs.mkdir(nested);
+      for (const [id, folder, draft] of [['ses_ag_parent', directory, false], ['ses_ag_draft', directory, true], ['ses_ag_side', nested, false]]) {
+        storage.catalog.save({ id, directory: folder, title: id, time: { created: 1, updated: 1, archived: 2 }, metadata: { hidden: true } }, 'antigravity', id, draft);
+      }
+      const { runtime } = makeRuntime({ roots: [chats], readApplicationSessions: async () => storage.catalog.directoryReferences('antigravity') });
+      await runtime.onConnected();
+      const app = express();
+      app.use(express.json());
+      registerChatDirectoryRoutes(app, runtime);
+      for (const id of ['ses_ag_parent', 'ses_ag_draft', 'ses_ag_side']) {
+        await request(app).post('/api/chat-directories/cleanup').send({ directory }).expect(200, { accepted: true });
+        expect(await fs.readFile(screenshot, 'utf8')).toBe('screenshot bytes');
+        storage.catalog.record(deleted(id));
+      }
+      await request(app).post('/api/chat-directories/cleanup').send({ directory }).expect(200);
+      expect(await exists(directory)).toBe(false);
+    } finally { storage.close(); }
+  });
+  it('retains an Antigravity shared folder after the last OpenCode session is deleted', async () => {
+    const { chats, directory, screenshot } = await fixture();
+    const { runtime, state } = makeRuntime({ roots: [chats], sessions: [session('oc', directory)], applicationSessions: [{ id: 'ses_ag_parent', directory }] });
+    await runtime.onConnected();
+    state.sessions = [];
+    await runtime.processPayload(deleted('oc'));
+    expect(await fs.readFile(screenshot, 'utf8')).toBe('screenshot bytes');
+    state.applicationSessions = [];
+    await runtime.processPayload(deleted('ses_ag_parent'));
+    expect(await exists(directory)).toBe(false);
+  });
   it('keeps archived forks and nested subagent references, then removes the folder with its last session', async () => {
     const { root, chats, directory, screenshot } = await fixture();
     const childDirectory = path.join(directory, '..generated-project');

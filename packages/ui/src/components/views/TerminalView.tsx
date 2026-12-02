@@ -439,7 +439,6 @@ export const TerminalView: React.FC<TerminalViewProps> = ({ visible, directory, 
                                 setIsReconnectPending(false);
                                 setUnreachableTerminalId(null);
                                 setIsRetryingConnection(false);
-                                focusTerminalWhenWindowActive();
 
                                 replaceBuffer(directory, tabId, event.data ?? '', event.sequence ?? 0, terminalSnapshotSize(event));
                                 scanTerminalPreviewOutput(directory, tabId, event.data ?? '');
@@ -555,7 +554,7 @@ export const TerminalView: React.FC<TerminalViewProps> = ({ visible, directory, 
                 activeTerminalIdRef.current = null;
             };
         },
-        [appendToBuffer, replaceBuffer, closeTerminalTab, closesOnExit, disconnectStream, focusTerminalWhenWindowActive, scanTerminalPreviewOutput, setConnecting, setTabLifecycle, setTabSessionId, t, terminal, terminalApi]
+        [appendToBuffer, replaceBuffer, closeTerminalTab, closesOnExit, disconnectStream, scanTerminalPreviewOutput, setConnecting, setTabLifecycle, setTabSessionId, t, terminal, terminalApi]
     );
 
     const createTerminalSession = React.useCallback(

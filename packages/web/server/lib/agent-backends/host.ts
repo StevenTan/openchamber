@@ -33,6 +33,7 @@ import { createConversationRuntime } from './conversation-runtime.js';
 import { createConversationCatalog } from './conversation-catalog.js';
 import { createConversationInput } from './conversation-input.js';
 import type { createMessageQueueRuntime } from '../message-queue/runtime.js';
+import type { SyncEvent } from '@openchamber/sdk/conversations/events';
 
 interface Options {
   dataDir: string;
@@ -48,6 +49,7 @@ interface Options {
   processForwardedEventPayload?: ForwardEventPayload;
   skillDirectories?(): readonly string[];
   queue: ReturnType<typeof createMessageQueueRuntime>;
+  onSessionEvent?(event: SyncEvent): void;
 }
 export function createAgentBackendHost(options: Options) {
   const storage = createConversationStorage(options.dataDir);
@@ -78,8 +80,11 @@ export function createAgentBackendHost(options: Options) {
     publish: event => {
       if (event.type === 'control') { options.publish({ type: 'openchamber:acp', properties: event }); return; }
       if (event.type === 'turn' || event.type === 'update') return;
-      if (event.type === 'deleted') stream.publish([{ type: 'session.deleted', properties: { sessionID: event.sessionID } }], event.directory);
-      else stream.publish(antigravityEvents(event).map(storage.catalog.record), event.session.directory);
+      const events: SyncEvent[] = event.type === 'deleted'
+        ? [{ type: 'session.deleted', properties: { sessionID: event.sessionID } }]
+        : antigravityEvents(event).map(storage.catalog.record);
+      stream.publish(events, event.type === 'deleted' ? event.directory : event.session.directory);
+      for (const item of events) options.onSessionEvent?.(item);
     },
     publishForm: (type, data, directory) => options.hub.injectEvent({ directory, spaceId: null, payload: { id: randomUUID(), created: Date.now(), type, data: z.record(z.string(), z.json()).parse(data), location: { directory } } }),
     mcpServers: sessionID => {
@@ -115,6 +120,7 @@ export function createAgentBackendHost(options: Options) {
   const conversations = { registry, abortTools: (id: string) => options.tools().abortSession(id), permissions: { list: (directory?: string) => options.tools().permissions.list(directory) }, skillDirectories: () => options.skillDirectories?.() ?? [], input };
   return {
     backend, registry, stream, input,
+    async directoryReferences() { await backend.ready; return storage.catalog.directoryReferences('antigravity'); },
     registerRoutes(app: Application) {
       registerSkillCatalogRoute(app, express, { authorize: req => options.tools().authorizeRequest(req), directories: () => options.skillDirectories?.() ?? [] });
       stream.registerRoutes(app);

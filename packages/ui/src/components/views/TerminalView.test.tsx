@@ -125,8 +125,9 @@ mock.module('@/components/terminal/TerminalViewport', () => ({
     { sessionKey, chunks, isVisible, onResize, fontFamily, fontSize }: { sessionKey: string; chunks: unknown[]; isVisible: boolean; onResize: (cols: number, rows: number) => void; fontFamily: string; fontSize: number },
     ref: React.ForwardedRef<{ focus: () => void; fit: () => void; getSelection: () => null; pasteClipboard: () => Promise<void> }>,
   ) {
+    const element = React.useRef<HTMLDivElement>(null);
     React.useImperativeHandle(ref, () => ({
-      focus: () => undefined,
+      focus: () => element.current?.focus(),
       fit: () => undefined,
       getSelection: () => null,
       pasteClipboard: async () => { pasteClipboardCalls.push(sessionKey); },
@@ -140,6 +141,8 @@ mock.module('@/components/terminal/TerminalViewport', () => ({
     }, [isVisible, onResize, sessionKey]);
 
     return React.createElement('div', {
+      ref: element,
+      tabIndex: -1,
       'data-terminal-viewport': 'true',
       'data-session-key': sessionKey,
       'data-visible': String(isVisible),
@@ -641,6 +644,27 @@ describe('TerminalView project action tab indicator', () => {
 
     await act(async () => handlers!.onEvent({ type: 'snapshot', sequence: 1, data: '$ ', status: 'running' }));
     expect(host.textContent).not.toContain('terminalView.error.cannotConnect');
+  });
+
+  test('snapshot delivery preserves focus outside the terminal', async () => {
+    const store = useTerminalStore.getState();
+    const tab = store.getDirectoryState('/repo')!.tabs[0]!;
+    store.setTabSessionId('/repo', tab.id, 'srv-focus');
+    store.setActiveTab('/repo', tab.id);
+    let handlers: TerminalHandlers | undefined;
+    connectBehavior = (_id, next) => { handlers = next; return { close() {} }; };
+    const focusedWindow = spyOn(document, 'hasFocus');
+    focusedWindow.mockReturnValue(true);
+    try {
+      await act(async () => root.render(React.createElement(TerminalView, { visible: true })));
+      await act(async () => { await new Promise(resolve => window.requestAnimationFrame(resolve)); });
+      const outside = document.createElement('input');
+      document.body.append(outside);
+      outside.focus();
+      await act(async () => handlers!.onEvent({ type: 'snapshot', sequence: 1, data: '$ ', status: 'running' }));
+      expect(document.activeElement).toBe(outside);
+      outside.remove();
+    } finally { focusedWindow.mockRestore(); }
   });
 
   test('would fail if revisit attach skipped the active running project-action snapshot restore', async () => {

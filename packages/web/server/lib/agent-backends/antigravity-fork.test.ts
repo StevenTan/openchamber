@@ -12,7 +12,10 @@ import { createAntigravityBackend } from './antigravity.js';
 import type { StoredConversation } from './antigravity-storage.js';
 import { createConversationStorage } from './conversation-storage.js';
 import { antigravityEvents } from './antigravity-events.js';
-import { copyAntigravityHistory } from './antigravity-fork.js';
+import { copyAntigravityHistory, FORK_NOTICE } from './antigravity-fork.js';
+import { createAntigravityConversations } from './antigravity-conversations.js';
+import { createConversationInput, createConversationQueue } from './conversation-input.js';
+import { conversationPrompt } from './prompt-schema.js';
 
 test('forked steering records retain the identities used by subsequent projection', async t => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'antigravity-steering-fork-'));
@@ -93,7 +96,10 @@ test('native forks copy history and file diffs with independent identities and l
   assert.deepEqual(fork.metadata, source.metadata);
   assert.deepEqual(inherited, [[fork.id, source.id]]);
   const copied = (await backend.messages(fork.id, { order: 'asc' })).items;
-  assert.equal(copied.length, 4);
+  assert.equal(copied.length, 5);
+  assert.deepEqual(fork.fork, { sessionID: source.id, boundary: { type: 'through', messageID: 'assistant_1' } });
+  assert.equal(copied.at(-1)?.info.role, 'synthetic');
+  assert.deepEqual(runtime.pendingContext(fork.id).map(item => item.text), [FORK_NOTICE]);
   assert.ok(copied.every(item => item.info.sessionID === fork.id && !['user_0', 'assistant_0', 'user_1', 'assistant_1'].includes(item.info.id)));
   const [user, assistant] = copied;
   assert.ok(user && assistant);
@@ -113,13 +119,58 @@ test('native forks copy history and file diffs with independent identities and l
   const sideChat = { openchamber: { sideChat: { temporary: true, parentSessionID: source.id, boundary: null } } };
   const cut = await backend.fork(source.id, 'user_1', sideChat);
   assert.deepEqual(metadataAtPublication.at(-1), { ...source.metadata, ...sideChat });
-  assert.equal((await backend.messages(cut.id, {})).items.length, 2);
+  assert.equal((await backend.messages(cut.id, {})).items.length, 3);
+  assert.deepEqual(cut.fork, { sessionID: source.id, boundary: { type: 'before', messageID: 'user_1' } });
   assert.equal((await backend.messages(source.id, {})).items.length, 4);
   const executable = path.join(directory, 'agy');
   const fixture = fileURLToPath(new URL('./antigravity.fixture.mjs', import.meta.url));
   const quote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
   await fs.writeFile(executable, `#!/bin/sh\nexec ${quote(process.execPath)} ${quote(fixture)} "$@"\n`, { mode: 0o700 });
   await backend.configure({ binary: executable });
+  const queue = createConversationQueue({ dataDir: directory, globalEventHub: { subscribeEvent: () => () => {}, subscribeStatus: () => () => {} }, buildOpenCodeUrl: route => `http://127.0.0.1:1${route}`, getOpenCodeAuthHeaders: () => ({}), input: () => input });
+  const input = createConversationInput({ queue, runtime, api: () => createAntigravityConversations(backend, directory), publish: () => {} });
+  t.after(async () => { queue.stop(); await queue.flush(); });
+  const nested = await backend.fork(fork.id);
+  assert.deepEqual(nested.fork?.sessionID, fork.id);
+  assert.equal(runtime.pendingContext(nested.id).length, 1);
+  const reopened = createConversationStorage(directory);
+  assert.deepEqual(createConversationRuntime(reopened).pendingContext(nested.id).map(item => item.text), [FORK_NOTICE]);
+  assert.deepEqual(reopened.catalog.get(nested.id)?.fork, nested.fork);
+  reopened.close();
+  for (const text of ['First child input', 'Second child input']) {
+    await input.deliver(nested.id, directory, { type: 'prompt', prompt: conversationPrompt.parse({ id: text.replaceAll(' ', '_'), text, files: [], context: [], agents: [], skills: [] }) });
+    await backend.wait(nested.id, AbortSignal.timeout(10_000));
+  }
+  const promptRecords = (await fs.readFile(path.join(directory, 'agent-backends', 'antigravity', 'profile', 'prompts.jsonl'), 'utf8')).trim().split('\n').map(line => JSON.parse(line));
+  assert.deepEqual(promptRecords.map(record => record.prompt), [
+    [{ type: 'text', text: FORK_NOTICE }, { type: 'text', text: 'First child input' }],
+    [{ type: 'text', text: 'Second child input' }],
+  ]);
+  assert.equal(runtime.pendingContext(nested.id).length, 0);
+  const nestedNative = new DatabaseSync(path.join(nativeFolder, `${nested.nativeID}.db`));
+  for (const index of [2, 3]) {
+    nestedNative.prepare('INSERT INTO steps VALUES (?, 14, ?, ?)').run(index * 2, Uint8Array.from([162, 1, 2, 24, index]), Buffer.from('Child input'));
+  }
+  nestedNative.close();
+  await backend.stageRevert(nested.id, 'First_child_input');
+  await input.deliver(nested.id, directory, { type: 'prompt', prompt: conversationPrompt.parse({ id: 'edited_child', text: 'Edited child input', files: [], context: [], agents: [], skills: [] }) });
+  await backend.wait(nested.id, AbortSignal.timeout(10_000));
+  const editedRecords = (await fs.readFile(path.join(directory, 'agent-backends', 'antigravity', 'profile', 'prompts.jsonl'), 'utf8')).trim().split('\n');
+  const editedPrompt = JSON.parse(editedRecords[editedRecords.length - 1] ?? 'null');
+  assert.deepEqual(editedPrompt.prompt, [{ type: 'text', text: FORK_NOTICE }, { type: 'text', text: 'Edited child input' }]);
+  assert.equal(runtime.pendingContext(nested.id).length, 0);
+  assert.equal((await backend.messages(nested.id, {})).items.filter(record => record.info.id === `msg_fork_notice_${nested.id}`).length, 1);
+  const editedNative = new DatabaseSync(path.join(nativeFolder, `${nested.nativeID}.db`));
+  editedNative.prepare('INSERT INTO steps VALUES (?, 14, ?, ?)').run(4, Uint8Array.from([162, 1, 2, 24, 2]), Buffer.from('Edited child input'));
+  editedNative.close();
+  await backend.stageRevert(nested.id, 'edited_child');
+  await backend.commitRevert(nested.id);
+  assert.equal(runtime.pendingContext(nested.id).length, 1);
+  await input.deliver(nested.id, directory, { type: 'prompt', prompt: conversationPrompt.parse({ id: 'replacement', text: 'Replacement', files: [], context: [], agents: [], skills: [] }) });
+  await backend.wait(nested.id, AbortSignal.timeout(10_000));
+  const replacementRecords = (await fs.readFile(path.join(directory, 'agent-backends', 'antigravity', 'profile', 'prompts.jsonl'), 'utf8')).trim().split('\n');
+  assert.deepEqual(JSON.parse(replacementRecords[replacementRecords.length - 1] ?? 'null').prompt, [{ type: 'text', text: FORK_NOTICE }, { type: 'text', text: 'Replacement' }]);
+  assert.equal(runtime.pendingContext(nested.id).length, 0);
   step(2);
   const update = new Promise<void>(resolve => { streamed = resolve; });
   const quoteMetadata = { openchamberContext: { kind: 'chat-quote', quote: 'Quoted source', text: 'About this quote' } };
@@ -132,18 +183,18 @@ test('native forks copy history and file diffs with independent identities and l
   const btw = await backend.fork(source.id);
   assert.equal(backend.statuses()[source.id]?.type, 'busy');
   const inheritedHistory = (await backend.messages(btw.id, { order: 'asc' })).items;
-  assert.equal(inheritedHistory.length, 7);
-  const inheritedQuote = inheritedHistory.at(-3)?.info;
+  assert.equal(inheritedHistory.length, 8);
+  const inheritedQuote = inheritedHistory.at(-4)?.info;
   assert.equal(inheritedQuote?.role, 'synthetic');
   assert.notEqual(inheritedQuote?.id, 'quote');
   assert.deepEqual(inheritedQuote?.metadata, quoteMetadata);
-  const inheritedInput = inheritedHistory.at(-2);
+  const inheritedInput = inheritedHistory.at(-3);
   assert.ok(inheritedInput);
   const inheritedTurn = await backend.turn(btw.id, inheritedInput.info.id);
   assert.equal(inheritedTurn?.inputs[0]?.contextIDs[0], inheritedQuote?.id);
   assert.equal(inheritedQuote?.role === 'synthetic' && inheritedQuote.text, 'Quoted source');
-  assert.deepEqual(inheritedHistory.at(-2)?.parts.map(part => part.type === 'text' && part.text), ['working']);
-  const activeReply = inheritedHistory.at(-1);
+  assert.deepEqual(inheritedHistory.at(-3)?.parts.map(part => part.type === 'text' && part.text), ['working']);
+  const activeReply = inheritedHistory.at(-2);
   assert.ok(activeReply?.parts.some(part => part.type === 'text' && part.text === 'Quoted sourceworking'));
   assert.ok(activeReply?.parts.some(part => part.type === 'tool' && part.state.status === 'completed' && part.state.output === 'Edited during active turn'));
   const activeCopy = new DatabaseSync(path.join(nativeFolder, `${btw.nativeID}.db`));
@@ -151,17 +202,17 @@ test('native forks copy history and file diffs with independent identities and l
   activeCopy.close();
   await backend.send(btw.id, { id: 'btw_question', text: 'Side question', files: [], context: [] });
   await backend.wait(btw.id, AbortSignal.timeout(10_000));
-  assert.equal((await backend.messages(btw.id, {})).items.length, 9);
+  assert.equal((await backend.messages(btw.id, {})).items.length, 10);
   assert.deepEqual((await backend.messages(source.id, { order: 'asc' })).items, parentHistory);
   assert.equal(backend.statuses()[source.id]?.type, 'busy');
-  assert.deepEqual(forks, [fork.id, cut.id, btw.id]);
+  assert.deepEqual(forks, [fork.id, cut.id, nested.id, btw.id]);
   step(3);
   await backend.send(source.id, { id: 'steering', text: 'Follow-up prompt', files: [], context: [{ id: 'followup_quote', text: 'Follow-up quote' }] });
   await backend.wait(source.id, AbortSignal.timeout(10_000));
   const cutFollowup = await backend.fork(source.id, 'steering');
   const retained = (await backend.messages(cutFollowup.id, { order: 'asc' })).items;
-  assert.equal(retained.length, 7);
-  assert.equal(retained.at(-1)?.parts.some(part => part.type === 'text' && part.text === 'Quoted sourceworking'), true);
+  assert.equal(retained.length, 8);
+  assert.equal(retained.at(-2)?.parts.some(part => part.type === 'text' && part.text === 'Quoted sourceworking'), true);
   assert.equal(retained.some(record => record.info.role === 'synthetic' && record.info.text === 'Follow-up quote'), false);
   await backend.stageRevert(source.id, 'steering');
   await backend.commitRevert(source.id);

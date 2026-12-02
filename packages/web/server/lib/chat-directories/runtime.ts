@@ -6,11 +6,13 @@ import { canonicalDirectoryPath } from '../fs/canonical-path.js';
 import type { createOpenCodeClient } from '../openchamber-sessions/opencode-client.js';
 import type { TranslatedEvent } from '../event-stream/translate-v2.js';
 import type { JsonValue } from '../shared/json-values.js';
+import type { SyncEvent } from '@openchamber/sdk/conversations/events';
 
 export interface ChatDirectoryCleanupOptions<Owner> {
   roots: string[];
   createClient: () => { session: Pick<ReturnType<typeof createOpenCodeClient>['session'], 'list' | 'get'> };
   getOwner: () => Owner | null;
+  readApplicationSessions: () => Promise<Array<{ id: string; directory: string }>>;
   logger?: Pick<Console, 'warn'>;
 }
 
@@ -133,7 +135,7 @@ const captureDirectory = async (directory: string, roots: string[]): Promise<Cap
   return null;
 };
 
-export const createChatDirectoryCleanupRuntime = <Owner>({ roots, createClient, getOwner, logger = console }: ChatDirectoryCleanupOptions<Owner>) => {
+export const createChatDirectoryCleanupRuntime = <Owner>({ roots, createClient, getOwner, readApplicationSessions, logger = console }: ChatDirectoryCleanupOptions<Owner>) => {
   const managedRoots = [...new Set(roots.map((root) => path.resolve(root)))];
   const controller = new AbortController();
   let owner: Owner | null = null;
@@ -188,6 +190,7 @@ export const createChatDirectoryCleanupRuntime = <Owner>({ roots, createClient, 
     touched = new Set();
     try {
       const sessions = await listSessions(client);
+      for (const session of await readApplicationSessions()) sessions.set(session.id, path.resolve(session.directory));
       for (const id of touched) {
         if (sessions.has(id)) continue;
         try {
@@ -361,6 +364,11 @@ export const createChatDirectoryCleanupRuntime = <Owner>({ roots, createClient, 
   };
 
   return {
+    async cleanup(directory: string) {
+      if (stopped || !adoptOwner()) return;
+      if (!pending.has(directory)) pending.set(directory, null);
+      await refresh('delete');
+    },
     onConnected() {
       if (stopped || !adoptOwner()) return;
       connected = true;
@@ -376,7 +384,7 @@ export const createChatDirectoryCleanupRuntime = <Owner>({ roots, createClient, 
       const parsed = wireSessionEvent.safeParse(payload);
       if (parsed.success) touched.add(parsed.data.data.sessionID);
     },
-    processPayload(payload: TranslatedEvent | undefined) {
+    processPayload(payload: TranslatedEvent | SyncEvent | undefined) {
       if (stopped || !hasEventType(payload) || !SESSION_EVENTS.has(payload.type) || !adoptOwner()) return;
       const parsed = sessionEvent.safeParse(payload);
       if (!parsed.success) return;

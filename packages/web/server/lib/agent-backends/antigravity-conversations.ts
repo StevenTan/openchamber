@@ -99,7 +99,7 @@ export function createAntigravityConversations(backend: ReturnType<typeof create
     statuses: async () => backend.statuses(),
     stageRevert: (id, messageID) => backend.stageRevert(id, messageID),
     clearRevert: id => backend.clearRevert(id),
-    commitRevert: id => backend.commitRevert(id),
+    commitRevert: async id => { await backend.commitRevert(id); },
     fork: async (id, before, metadata) => acpSession(await backend.fork(id, before, metadata)),
     form: {
       ...backend.questionSession.form,

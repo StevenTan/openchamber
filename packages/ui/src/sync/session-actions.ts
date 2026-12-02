@@ -1414,35 +1414,10 @@ export function reconcileExternallyDeletedSession(identity: {
   finalizeConfirmedSessionDeletion(identity.sessionId, identity.directory, identity.runtimeKey)
 }
 
-type ChatDirectoryCleanupPlan = {
-  directory: string | undefined
-  rootDeleted: boolean
-  cascadeIds: ReadonlySet<string>
-}
-
-function planChatDirectoryCleanup(sessionId: string, snapshot: Session | null, directory: string | undefined): ChatDirectoryCleanupPlan {
-  const global = useGlobalSessionsStore.getState()
-  return {
-    directory,
-    rootDeleted: Boolean(snapshot && snapshot.parentID == null),
-    cascadeIds: computeSubtreeIds([...global.activeSessions, ...global.archivedSessions], sessionId),
-  }
-}
-
-export function isChatDirectoryStillReferenced(directory: string, excludedIds: ReadonlySet<string>): boolean {
-  const global = useGlobalSessionsStore.getState()
-  if (!global.hasLoaded) return true
-  const normalized = normalizePath(directory)
-  return [...global.activeSessions, ...global.archivedSessions].some((session) => (
-    !excludedIds.has(session.id) && resolveGlobalSessionDirectory(session) === normalized
-  ))
-}
-
-async function cleanupDeletedChatDirectory(plan: ChatDirectoryCleanupPlan): Promise<void> {
-  if (!plan.directory || !plan.rootDeleted) return
-  if (isChatDirectoryStillReferenced(plan.directory, plan.cascadeIds)) return
+async function cleanupDeletedChatDirectory(directory: string | undefined): Promise<void> {
+  if (!directory) return
   try {
-    await deleteChatDirectory(plan.directory)
+    await deleteChatDirectory(directory)
   } catch (error) {
     console.warn("[session-actions] deleted chat directory cleanup failed", error)
   }
@@ -1458,7 +1433,6 @@ export async function deleteSession(sessionId: string, options?: DeleteSessionOp
   const expectedRuntimeKey = options?.expectedRuntimeKey ?? getRuntimeKey()
   if (isStaleRuntime(expectedRuntimeKey)) return false
   const sessionDirectory = getSessionDirectory(sessionId)
-  const chatDirectoryCleanup = planChatDirectoryCleanup(sessionId, getGlobalSessionSnapshot(sessionId), sessionDirectory)
   try {
     await cleanupReviewMetadataBeforeDelete(sessionId, sessionDirectory, expectedRuntimeKey, options?.temporarySideChatIDs)
     if (isStaleRuntime(expectedRuntimeKey)) return false
@@ -1468,7 +1442,7 @@ export async function deleteSession(sessionId: string, options?: DeleteSessionOp
       throw new Error("session.delete failed: server did not confirm deletion")
     }
     finalizeConfirmedSessionDeletion(sessionId, sessionDirectory, expectedRuntimeKey)
-    await cleanupDeletedChatDirectory(chatDirectoryCleanup)
+    await cleanupDeletedChatDirectory(sessionDirectory)
     return true
   } catch (error) {
     console.error("[session-actions] deleteSession failed", error)
@@ -1476,7 +1450,7 @@ export async function deleteSession(sessionId: string, options?: DeleteSessionOp
     if ((error as { status?: number })?.status === 404) {
       if (isStaleRuntime(expectedRuntimeKey)) return false
       finalizeConfirmedSessionDeletion(sessionId, sessionDirectory, expectedRuntimeKey)
-      await cleanupDeletedChatDirectory(chatDirectoryCleanup)
+      await cleanupDeletedChatDirectory(sessionDirectory)
       return true
     }
     return false

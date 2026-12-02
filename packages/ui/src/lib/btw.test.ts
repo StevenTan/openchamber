@@ -153,6 +153,11 @@ describe('btwSessionTitle', () => {
 });
 
 describe('filterBtwTailMessages', () => {
+  test('keeps the source divider at the inherited boundary', () => {
+    const notice = { info: { id: 'msg_fork_notice_child', sessionID: 'child', role: 'synthetic' as const, time: { created: 2 }, description: 'Fork notice', text: 'Fork context' }, parts: [] };
+    const records = [record('parent'), notice, record('question')];
+    expect(filterBtwTailMessages(records, notice.info.id)).toEqual([notice, records[2]]);
+  });
   test('keeps a newer user message whose ID sorts before the inherited boundary', () => {
     const records = [record('msg_f001', 1), record('msg_0001', 2), record('msg_f002', 3)];
     expect(filterBtwTailMessages(records, 'msg_f001').map((entry) => entry.info.id))

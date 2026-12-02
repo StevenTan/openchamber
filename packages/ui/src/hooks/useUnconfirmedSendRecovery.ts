@@ -7,8 +7,7 @@ import { getSessionBackend } from '@/lib/agent/registry';
 import { captureRuntimeInstance } from '@/lib/runtime-switch';
 import { holdPageLock, recoverUnconfirmedSends, type UnconfirmedSendServer } from '@/lib/unconfirmedSends';
 import { useSessionDraftsStore } from '@/stores/useSessionDraftsStore';
-import { useGlobalSessionsStore } from '@/stores/useGlobalSessionsStore';
-import { isChatDirectoryStillReferenced, waitForConnectionOrThrow } from '@/sync/session-actions';
+import { waitForConnectionOrThrow } from '@/sync/session-actions';
 
 type Restore = (target: ChatDraftIdentity, text: string, confirmedMentions: Set<string>) => void;
 
@@ -34,12 +33,6 @@ const serverOfThisRuntime = (): UnconfirmedSendServer => ({
         conversationClient.getSessionMessage(sessionId, messageId, directory).then(() => true),
         false,
     ),
-    hasSessionsIn: async (directory) => {
-        const sessions = useGlobalSessionsStore.getState();
-        if (!sessions.hasLoaded) await sessions.loadSessions();
-        if (!useGlobalSessionsStore.getState().hasLoaded) throw new Error('The session list did not load');
-        return isChatDirectoryStillReferenced(directory, new Set());
-    },
     deleteChatDirectory,
 });
 

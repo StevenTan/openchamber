@@ -75,6 +75,7 @@ export function createConversationIndex(db: SqliteConnection) {
   };
   return {
     get, save, project,
+    directoryReferences: (backendID: BackendID): Array<{ id: string; directory: string }> => db.all('SELECT id, directory FROM conversations WHERE backend_id = ?', [backendID]).map(row => ({ id: z.string().parse(row.id), directory: z.string().parse(row.directory) })),
     owners: (): Array<[string, BackendID]> => db.all('SELECT id, backend_id FROM conversations').map(row => [z.string().parse(row.id), z.enum(['opencode', 'antigravity']).parse(row.backend_id)]),
     change(id: string, session: Session, fields: Owned): Session {
       const next = { ...owned(id), ...fields };

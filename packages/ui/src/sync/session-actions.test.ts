@@ -1056,7 +1056,7 @@ describe("confirmed session removal", () => {
     parentID,
   })
 
-  test("keeps a shared chat directory while another root session still uses it", async () => {
+  test("requests server cleanup after each deletion in a shared chat directory", async () => {
     const root = chatSession("chat-root")
     const fork = chatSession("chat-fork")
     globalActiveSessions = [root, fork]
@@ -1065,14 +1065,14 @@ describe("confirmed session removal", () => {
     setActionRefs(createChildStores([[chatDirectory, source]]), () => chatDirectory)
 
     expect(await deleteSession("chat-root")).toBe(true)
-    expect(deletedChatDirectories).toEqual([])
+    expect(deletedChatDirectories).toEqual([chatDirectory])
 
     globalActiveSessions = [fork]
     expect(await deleteSession("chat-fork")).toBe(true)
-    expect(deletedChatDirectories).toEqual([chatDirectory])
+    expect(deletedChatDirectories).toEqual([chatDirectory, chatDirectory])
   })
 
-  test("removes the chat directory with its last root even though the root's own subagents share it", async () => {
+  test("requests server cleanup after deleting a root with subagents", async () => {
     const root = chatSession("chat-root")
     const subagent = chatSession("chat-subagent", "chat-root")
     globalActiveSessions = [root, subagent]
@@ -1084,7 +1084,7 @@ describe("confirmed session removal", () => {
     expect(deletedChatDirectories).toEqual([chatDirectory])
   })
 
-  test("keeps the chat directory when the global cache cannot prove it is unused", async () => {
+  test("requests server cleanup without relying on a loaded global cache", async () => {
     const root = chatSession("chat-root")
     globalActiveSessions = [root]
     globalHasLoaded = false
@@ -1093,7 +1093,7 @@ describe("confirmed session removal", () => {
     setActionRefs(createChildStores([[chatDirectory, source]]), () => chatDirectory)
 
     expect(await deleteSession("chat-root")).toBe(true)
-    expect(deletedChatDirectories).toEqual([])
+    expect(deletedChatDirectories).toEqual([chatDirectory])
   })
 
   test("does not archive locally until the server returns the archived session", async () => {

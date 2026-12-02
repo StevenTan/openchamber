@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import type { AssistantMessage, Message, Part, SyntheticMessage, TextPart, UserMessage } from '@/lib/opencode/model';
 import { CONTEXT_METADATA_KEY, readContextPart } from '@/lib/messages/contextParts';
 
-import { readSessionNoticePart } from '@/lib/opencode/session-notices';
+import { readSessionNotice, readSessionNoticePart } from '@/lib/opencode/session-notices';
 
 import { attachSyntheticContext } from './attachSyntheticContext';
 import type { ChatMessageEntry } from './turns/types';
@@ -92,6 +92,18 @@ const pluginNotice = (id: string, description = 'Waiting for quota reset'): Chat
     time: { created: 1 },
     text: 'Retry round 3, the provider answered 429.',
     description,
+});
+
+test('keeps the current fork divider separate from activity and hides inherited fork prompts', () => {
+    const inherited = pluginNotice('ancestor-notice', 'Fork notice');
+    const notice = pluginNotice(`msg_fork_notice_${SESSION}`, 'Fork notice');
+    for (const finish of [undefined, 'stop', 'tool-calls'] as const) {
+        const answer = step('a1', finish);
+        const result = attachSyntheticContext([inherited, userMessage('u1', 'hello'), answer, notice, userMessage('u2', 'continue')]);
+        expect(result.map(message => message.info.id)).toEqual(['u1', 'a1', notice.info.id, 'u2']);
+        expect(result[1]?.parts).toEqual(answer.parts);
+        expect(readSessionNotice(result[2]!.info)?.kind).toBe('fork');
+    }
 });
 
 const noticeLabels = (message: ChatMessageEntry | undefined): string[] => (message?.parts ?? []).flatMap((part) => {

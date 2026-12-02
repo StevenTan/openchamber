@@ -23,6 +23,17 @@ function createMessageEntry({
 }
 
 describe('projectTurnRecords', () => {
+    test('keeps the fork divider outside inherited and new-turn activity', () => {
+        const user = createMessageEntry({ id: 'u1', role: 'user', createdAt: 1 });
+        const notice: ChatMessageEntry = {
+            info: { id: 'msg_fork_notice_ses_1', sessionID: 'ses_1', role: 'synthetic', time: { created: 3 }, text: 'Fork context', description: 'Fork notice' },
+            parts: [],
+        };
+        const next = createMessageEntry({ id: 'u2', role: 'user', createdAt: 4 });
+        const projection = projectTurnRecords([user, notice, next]);
+        expect(projection.turns.map(turn => turn.turnId)).toEqual(['u1', notice.info.id, 'u2']);
+        expect(projection.turns.every(turn => !turn.waitingNotices?.length && !turn.activityParts.length)).toBe(true);
+    });
     test('keeps a notice before the first step in the prompt\'s turn', () => {
         const user = createMessageEntry({ id: 'u1', role: 'user', createdAt: 1 });
         const notice: ChatMessageEntry = {

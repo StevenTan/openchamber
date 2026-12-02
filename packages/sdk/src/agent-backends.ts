@@ -1,4 +1,4 @@
-import type { InputOrigin, SessionOutcome, StructuredError } from './conversations/model.js';
+import type { InputOrigin, SessionOutcome, StructuredError, Session } from './conversations/model.js';
 import type { NewSessionResponse, SessionNotification, ContentBlock } from '@agentclientprotocol/sdk';
 import type { TurnDiffReference } from './turn-diffs.js';
 import type { z } from 'zod';
@@ -82,6 +82,7 @@ export interface AcpConversation {
   archived?: number | null;
   metadata?: Record<string, z.infer<ReturnType<typeof z.json>> | undefined> | undefined;
   revert?: { messageID: string };
+  fork?: Session['fork'];
 }
 
 export type AcpConversationEvent =

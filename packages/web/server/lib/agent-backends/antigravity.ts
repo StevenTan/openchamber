@@ -23,7 +23,7 @@ import type { ConversationStorage } from './conversation-storage.js';
 import { acpSession } from '@openchamber/sdk/conversations/antigravity';
 import { rewindAntigravityHistory } from './antigravity-history.js';
 import { OpenChamberControlError } from '../openchamber-control/error.js';
-import { copyAntigravityDatabase, copyAntigravityHistory } from './antigravity-fork.js';
+import { copyAntigravityDatabase, copyAntigravityHistory, FORK_NOTICE } from './antigravity-fork.js';
 import type { ConversationRuntime } from './conversation-runtime.js';
 import { antigravityChunk } from './antigravity-events.js';
 
@@ -222,7 +222,9 @@ export function createAntigravityBackend(options: Options) {
       loaded.delete(id);
     }
     const reverted = options.storage.session(id, db => rewindAntigravityHistory(db,
-      path.join(root, 'profile', 'antigravity-acp', 'conversations', `${session.nativeID}.db`), boundary.messageID));
+      path.join(root, 'profile', 'antigravity-acp', 'conversations', `${session.nativeID}.db`), boundary.messageID, `msg_fork_notice_${id}`));
+    const notice = reverted.forkNotice && { id: reverted.forkNotice, text: FORK_NOTICE, description: 'Fork notice' };
+    if (notice) options.runtime.stageContext(id, notice);
     session.turns = history().summaries(id);
     delete session.revert;
     delete session.tokens;
@@ -232,10 +234,12 @@ export function createAntigravityBackend(options: Options) {
     await save(session);
     options.publish({ type: 'reverted', session, ...reverted });
     options.publish({ type: 'session', session });
+    return notice;
   };
   const send = async (sessionID: string, input: AcpSend, source: InputOrigin = 'user') => {
     input = { ...input, origin: source };
-    await commitRevert(sessionID);
+    const restoredNotice = await commitRevert(sessionID);
+    if (restoredNotice) input = { ...input, context: [restoredNotice, ...input.context] };
     const session = await get(sessionID);
     return withSession(session, async (acp, resident) => {
       if (!active.has(sessionID)) {
@@ -264,6 +268,7 @@ export function createAntigravityBackend(options: Options) {
       session.updated = created;
       await save(session, turn);
       options.runtime.admit(sessionID, { ...input, context: inputContext }, input.role ?? 'user', session.directory, created);
+      if (restoredNotice) options.runtime.consumedContext(sessionID, [restoredNotice]);
       options.runtime.startReply({ id: accepted.assistantID, sessionID, role: 'assistant', agent: 'antigravity', providerID: 'antigravity', ...selection, time: { created } }, turn.id, turn.created, session.directory);
       publishTurn(session, turn);
       const prompt: AcpPrompt = input.context.map(item => ({ type: 'text' as const, text: item.text }));
@@ -343,6 +348,8 @@ export function createAntigravityBackend(options: Options) {
       const session: StoredConversation = { id: `ses_ag_${randomUUID().replaceAll('-', '')}`, nativeID, directory: source.directory, title: source.title, created: now, updated: now, draft: false, config: structuredClone(source.config), metadata: structuredClone(source.metadata), forms: [], turns: [] };
       if (metadata) session.metadata = { ...session.metadata, ...metadata };
       copyAntigravityHistory(options.storage, id, session.id, nativePath, before);
+      const last = history().messages(id, { limit: 1 }).items[0]?.info;
+      session.fork = { sessionID: id, ...before ? { boundary: { type: 'before', messageID: before } } : last ? { boundary: { type: 'through', messageID: last.id } } : {} };
       session.turns = history().summaries(session.id);
       const usage = readAntigravityUsage(nativePath);
       if (usage) session.tokens = usage.sessionTokens;
@@ -350,6 +357,9 @@ export function createAntigravityBackend(options: Options) {
       conversations.set(session.id, session);
       options.registerSession?.(session.id);
       await options.initializeSession(session.id, session.directory, { id, directory: source.directory });
+      const notice = { id: `msg_fork_notice_${session.id}`, text: FORK_NOTICE, description: 'Fork notice' };
+      options.runtime.stageContext(session.id, { ...notice, resume: false });
+      options.runtime.publish([{ type: 'message.updated', properties: { info: { ...notice, sessionID: session.id, role: 'synthetic', origin: 'host', time: { created: now } } } }], session.directory);
       options.publish({ type: 'forked', session, parentID: id });
       return session;
     },

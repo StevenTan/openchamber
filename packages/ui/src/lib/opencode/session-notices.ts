@@ -56,12 +56,16 @@ export type SessionNotice =
   | { kind: "restart"; text: string }
   | { kind: "command-failed"; command: string; text: string }
   | { kind: "moved"; folder: string | null; text: string }
+  | { kind: "fork"; sessionID: string; text: string }
   | PullRequestNotice
   | ExtensionWaitNotice
   | PageAnswerNotice
   | LeadNotice
 
 const HIDDEN_DESCRIPTIONS = new Set(["ACP embedded context"])
+
+export const isForkNotice = (message: Message): boolean => message.role === 'synthetic'
+  && message.description === 'Fork notice' && message.id === `msg_fork_notice_${message.sessionID}`;
 
 const restartSchema = z.object({ notice: z.literal("restart") })
 const instructionsLoadedSchema = z.object({ instruction: z.object({ paths: z.array(z.string()) }) })
@@ -162,6 +166,7 @@ export function readSessionNotice(message: Message): SessionNotice | undefined {
   if (lead) return lead
   const description = message.description?.trim()
   if (!description) return undefined
+  if (description === 'Fork notice') return isForkNotice(message) ? { kind: 'fork', sessionID: message.sessionID, text: message.text } : undefined
   const metadata = message.metadata ?? {}
   if (metadata.source === "openchamber-async-question") return undefined
   if (readContextPart({ type: "text", metadata: message.metadata })) return undefined
@@ -186,6 +191,7 @@ const noticeSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("restart"), text: z.string() }),
   z.object({ kind: z.literal("command-failed"), command: z.string(), text: z.string() }),
   z.object({ kind: z.literal("moved"), folder: z.string().nullable(), text: z.string() }),
+  z.object({ kind: z.literal("fork"), sessionID: z.string(), text: z.string() }),
   pullRequestNoticeSchema,
   extensionWaitNoticeSchema,
   pageAnswerNoticeSchema,

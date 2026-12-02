@@ -22,6 +22,7 @@ export const sessionNoticesI18n = {
     'chat.sessionNotice.pageAnswer.answered': 'Answer to {title}: {summary}',
     'chat.sessionNotice.pageAnswer.declined': 'You declined {title}',
     'chat.sessionNotice.pageAnswer.notDrawn': 'Could not draw {title}',
+    'chat.sessionNotice.continuedFrom': 'Continued from chat',
   },
   nl: {
     'chat.sessionNotice.restart': 'Gaat verder na herstart',
@@ -45,6 +46,7 @@ export const sessionNoticesI18n = {
     'chat.sessionNotice.pageAnswer.answered': 'Antwoord op {title}: {summary}',
     'chat.sessionNotice.pageAnswer.declined': 'U hebt {title} geweigerd',
     'chat.sessionNotice.pageAnswer.notDrawn': 'Kon {title} niet tonen',
+    'chat.sessionNotice.continuedFrom': 'Voortgezet vanuit chat',
   },
   de: {
     'chat.sessionNotice.restart': 'Fortsetzung nach Neustart',
@@ -68,6 +70,7 @@ export const sessionNoticesI18n = {
     'chat.sessionNotice.pageAnswer.answered': 'Antwort auf {title}: {summary}',
     'chat.sessionNotice.pageAnswer.declined': 'Sie haben {title} abgelehnt',
     'chat.sessionNotice.pageAnswer.notDrawn': '{title} konnte nicht angezeigt werden',
+    'chat.sessionNotice.continuedFrom': 'Aus Chat fortgesetzt',
   },
   es: {
     'chat.sessionNotice.restart': 'Continuando tras el reinicio',
@@ -91,6 +94,7 @@ export const sessionNoticesI18n = {
     'chat.sessionNotice.pageAnswer.answered': 'Respuesta a {title}: {summary}',
     'chat.sessionNotice.pageAnswer.declined': 'Rechazaste {title}',
     'chat.sessionNotice.pageAnswer.notDrawn': 'No se pudo mostrar {title}',
+    'chat.sessionNotice.continuedFrom': 'Continuado desde el chat',
   },
   fr: {
     'chat.sessionNotice.restart': 'Reprise après redémarrage',
@@ -114,6 +118,7 @@ export const sessionNoticesI18n = {
     'chat.sessionNotice.pageAnswer.answered': 'Réponse à {title} : {summary}',
     'chat.sessionNotice.pageAnswer.declined': 'Vous avez refusé {title}',
     'chat.sessionNotice.pageAnswer.notDrawn': 'Impossible d\'afficher {title}',
+    'chat.sessionNotice.continuedFrom': 'Suite de la conversation',
   },
   pl: {
     'chat.sessionNotice.restart': 'Kontynuacja po restarcie',
@@ -137,6 +142,7 @@ export const sessionNoticesI18n = {
     'chat.sessionNotice.pageAnswer.answered': 'Odpowiedź na {title}: {summary}',
     'chat.sessionNotice.pageAnswer.declined': 'Odrzucono {title}',
     'chat.sessionNotice.pageAnswer.notDrawn': 'Nie udało się wyświetlić {title}',
+    'chat.sessionNotice.continuedFrom': 'Kontynuacja z czatu',
   },
   'pt-BR': {
     'chat.sessionNotice.restart': 'Continuando após reiniciar',
@@ -160,6 +166,7 @@ export const sessionNoticesI18n = {
     'chat.sessionNotice.pageAnswer.answered': 'Resposta a {title}: {summary}',
     'chat.sessionNotice.pageAnswer.declined': 'Você recusou {title}',
     'chat.sessionNotice.pageAnswer.notDrawn': 'Não foi possível exibir {title}',
+    'chat.sessionNotice.continuedFrom': 'Continuação da conversa',
   },
   tr: {
     'chat.sessionNotice.restart': 'Yeniden başlatmadan sonra devam ediliyor',
@@ -183,6 +190,7 @@ export const sessionNoticesI18n = {
     'chat.sessionNotice.pageAnswer.answered': '{title} yanıtı: {summary}',
     'chat.sessionNotice.pageAnswer.declined': '{title} reddedildi',
     'chat.sessionNotice.pageAnswer.notDrawn': '{title} gösterilemedi',
+    'chat.sessionNotice.continuedFrom': 'Sohbetten devam edildi',
   },
   uk: {
     'chat.sessionNotice.restart': 'Продовження після перезапуску',
@@ -206,6 +214,7 @@ export const sessionNoticesI18n = {
     'chat.sessionNotice.pageAnswer.answered': 'Відповідь на {title}: {summary}',
     'chat.sessionNotice.pageAnswer.declined': 'Ви відхилили {title}',
     'chat.sessionNotice.pageAnswer.notDrawn': 'Не вдалося показати {title}',
+    'chat.sessionNotice.continuedFrom': 'Продовження чату',
   },
   ar: {
     'chat.sessionNotice.restart': 'المتابعة بعد إعادة التشغيل',
@@ -229,6 +238,7 @@ export const sessionNoticesI18n = {
     'chat.sessionNotice.pageAnswer.answered': 'الرد على {title}: {summary}',
     'chat.sessionNotice.pageAnswer.declined': 'تم رفض {title}',
     'chat.sessionNotice.pageAnswer.notDrawn': 'تعذّر عرض {title}',
+    'chat.sessionNotice.continuedFrom': 'متابعة من المحادثة',
   },
   he: {
     'chat.sessionNotice.restart': 'ממשיך אחרי הפעלה מחדש',
@@ -252,6 +262,7 @@ export const sessionNoticesI18n = {
     'chat.sessionNotice.pageAnswer.answered': 'תשובה ל-{title}: {summary}',
     'chat.sessionNotice.pageAnswer.declined': 'נדחה: {title}',
     'chat.sessionNotice.pageAnswer.notDrawn': 'לא ניתן היה להציג את {title}',
+    'chat.sessionNotice.continuedFrom': 'המשך מתוך שיחה',
   },
   ja: {
     'chat.sessionNotice.restart': '再起動後に続行しています',
@@ -275,6 +286,7 @@ export const sessionNoticesI18n = {
     'chat.sessionNotice.pageAnswer.answered': '{title} への回答: {summary}',
     'chat.sessionNotice.pageAnswer.declined': '{title} を辞退しました',
     'chat.sessionNotice.pageAnswer.notDrawn': '{title} を表示できませんでした',
+    'chat.sessionNotice.continuedFrom': 'チャットから続行',
   },
   ko: {
     'chat.sessionNotice.restart': '재시작 후 계속 진행 중',
@@ -298,6 +310,7 @@ export const sessionNoticesI18n = {
     'chat.sessionNotice.pageAnswer.answered': '{title}에 대한 답변: {summary}',
     'chat.sessionNotice.pageAnswer.declined': '{title} 거절됨',
     'chat.sessionNotice.pageAnswer.notDrawn': '{title} 표시할 수 없음',
+    'chat.sessionNotice.continuedFrom': '채팅에서 계속',
   },
   'zh-CN': {
     'chat.sessionNotice.restart': '重启后继续',
@@ -321,6 +334,7 @@ export const sessionNoticesI18n = {
     'chat.sessionNotice.pageAnswer.answered': '对 {title} 的回答：{summary}',
     'chat.sessionNotice.pageAnswer.declined': '已拒绝 {title}',
     'chat.sessionNotice.pageAnswer.notDrawn': '无法显示 {title}',
+    'chat.sessionNotice.continuedFrom': '从聊天中继续',
   },
   'zh-TW': {
     'chat.sessionNotice.restart': '重新啟動後繼續',
@@ -344,5 +358,6 @@ export const sessionNoticesI18n = {
     'chat.sessionNotice.pageAnswer.answered': '對 {title} 的回答：{summary}',
     'chat.sessionNotice.pageAnswer.declined': '已拒絕 {title}',
     'chat.sessionNotice.pageAnswer.notDrawn': '無法顯示 {title}',
+    'chat.sessionNotice.continuedFrom': '從聊天中繼續',
   },
 } as const;

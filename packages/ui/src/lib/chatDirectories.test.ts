@@ -9,7 +9,7 @@ const nextRuntime = () => switchRuntimeEndpoint({ apiBaseUrl: 'https://chats.tes
 let home = spyOn(opencodeClient, 'getFilesystemHomeInfo');
 let mkdir = spyOn(opencodeClient, 'createDirectory');
 let request = spyOn(globalThis, 'fetch');
-const deleteRequests = () => request.mock.calls.filter(([input]) => String(input).includes('/fs/delete'));
+const deleteRequests = () => request.mock.calls.filter(([input]) => String(input).includes('/chat-directories/cleanup'));
 
 beforeEach(() => {
   nextRuntime();
@@ -151,7 +151,7 @@ describe('server-owned chat directories', () => {
 
     const requests = deleteRequests();
     expect(requests).toHaveLength(1);
-    expect(String(requests[0][0])).toBe('https://old.test/api/fs/delete');
+    expect(String(requests[0][0])).toBe('https://old.test/api/chat-directories/cleanup');
     expect(new Headers(requests[0][1]?.headers).get('authorization')).toBe('Bearer old-runtime');
   });
 

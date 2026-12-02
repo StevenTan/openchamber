@@ -4,7 +4,7 @@ import { OpenChamberControlError } from '../openchamber-control/error.js';
 import { parseProto } from './vendor/protobuf.js';
 import type { AcpTurn } from '@openchamber/sdk/agent-backends';
 
-export function rewindAntigravityHistory(db: SqliteConnection, nativePath: string, messageID: string) {
+export function rewindAntigravityHistory(db: SqliteConnection, nativePath: string, messageID: string, forkNoticeID?: string) {
   const row = z.object({ sequence: z.number(), data: z.string() }).parse(db.get(`SELECT sequence, data FROM turns WHERE EXISTS
     (SELECT 1 FROM json_each(turns.data, '$.inputs') AS input WHERE json_extract(input.value, '$.id') = ?
       OR EXISTS (SELECT 1 FROM json_each(input.value, '$.contextIDs') WHERE value = ?))`, [messageID, messageID]));
@@ -12,7 +12,8 @@ export function rewindAntigravityHistory(db: SqliteConnection, nativePath: strin
   const inputPosition = turn.inputs.findIndex(input => input.id === messageID || input.contextIDs.includes(messageID));
   const input = turn.inputs[inputPosition];
   if (!input) throw new OpenChamberControlError('History input not found', 404);
-  const cutoff = input.contextIDs[0] ?? input.id;
+  const forkNotice = input.contextIDs.find(id => id === forkNoticeID);
+  const cutoff = input.contextIDs.find(id => id !== forkNotice) ?? input.id;
   const boundary = z.object({ turn_sequence: z.number(), ordinal: z.number() }).parse(db.get('SELECT turn_sequence, ordinal FROM messages WHERE id = ?', [cutoff]));
   const inputIndex = input.nativeIndex;
   db.run('ATTACH DATABASE ? AS native_history', [nativePath]);
@@ -43,5 +44,5 @@ export function rewindAntigravityHistory(db: SqliteConnection, nativePath: strin
   } finally {
     db.exec('DETACH DATABASE native_history');
   }
-  return { messageID: cutoff };
+  return { messageID: cutoff, forkNotice };
 }

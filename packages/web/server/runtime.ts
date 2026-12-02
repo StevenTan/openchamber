@@ -120,6 +120,7 @@ import { createScheduledTasksRuntime } from './lib/scheduled-tasks/runtime.js';
 import { createReadSessionDefaults, resolveSessionDefaults } from './lib/scheduled-tasks/session-defaults.js';
 import { createChatsScope } from './lib/scheduled-tasks/chats-scope.js';
 import { createChatDirectoryCleanupRuntime } from './lib/chat-directories/runtime.js';
+import { registerChatDirectoryRoutes } from './lib/chat-directories/routes.js';
 import { createUnregisteredScheduledWorktreeBridge } from './lib/scheduled-tasks/worktree-bridge.js';
 import { createServerStartupRuntime } from './lib/server-frame/server-startup-runtime.js';
 import { createTunnelWiringRuntime } from './lib/tunnels/tunnel-wiring-runtime.js';
@@ -1432,6 +1433,7 @@ void sessionTodosRuntime.start().catch((error) => {
 const chatDirectoryCleanupRuntime = createChatDirectoryCleanupRuntime({
   roots: [OPENCHAMBER_CHATS_DIR, path.join(OPENCHAMBER_DEFAULT_CONFIG_ROOT, 'chats')],
   createClient: () => openCodeSessionClient(''),
+  readApplicationSessions: () => agentBackendHost.directoryReferences(),
   getOwner: () => ENV_SKIP_OPENCODE_START || isExternalOpenCode || isShuttingDown ? null : openCodeProcess,
 });
 
@@ -1648,6 +1650,7 @@ const agentBackendHost = createManagedAgentBackendHost({
   syncKnowledge: sessionKnowledgeRuntime.sync,
   readInstructions: sessionInstructions.read, skillDirectories: () => managedConfigRuntime?.skillDirectories() ?? [],
   onUserInput: createNativeWorkInput(sessionID => openChamberControlService.userInput(sessionID), event => agentToolRuntime?.observeCommandEvent(event), sessionWorkRuntime.onUserMessage),
+  onSessionEvent: event => { void chatDirectoryCleanupRuntime.processPayload(event); },
 });
 const staticRoutesRuntime = createStaticRoutesRuntime({
   fs,
@@ -2777,6 +2780,7 @@ async function main(options: WebUiServerOptions = {}) {
   app.use((req, res, next) => (spacesHost ? spacesHost.middleware(req, res, next) : next()));
   agentToolRuntime.registerQuestionFormRoutes(app, express);
   agentBackendHost.registerRoutes(app);
+  registerChatDirectoryRoutes(app, chatDirectoryCleanupRuntime);
   server.prependListener('upgrade', (...args) => { spacesHost?.upgradeHandler(...args); });
   const startSpacesHost = (host: NonNullable<typeof spacesHost>) => {
     host.prepareUpgrades({ uiAuthController, isRequestOriginAllowed });

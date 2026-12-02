@@ -36,6 +36,11 @@ describe('side chat persistence and visibility', () => {
 });
 
 describe('side chat transcript projection', () => {
+  test('retains the current fork divider while hiding the inherited prefix', () => {
+    const notice = { info: { id: 'msg_fork_notice_side', sessionID: 'side', role: 'synthetic' as const, time: { created: 100 }, description: 'Fork notice', text: 'Fork context' } };
+    const records = [record('old', 50), notice, record('own', 200)];
+    expect(sideChatMessages(records, { id: notice.info.id, created: 100, synthetic: true }, messageOf)).toEqual([notice, records[2]]);
+  });
   test('hides inherited history and keeps the underlying transcript intact', () => {
     const records = [record('old', 50), record(boundary.id, 100), record('own', 200)];
     expect(sideChatMessages(records, boundary, messageOf)).toEqual([records[2]]);

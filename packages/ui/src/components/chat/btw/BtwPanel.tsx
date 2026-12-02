@@ -29,7 +29,7 @@ import { getRuntimeKey, subscribeRuntimeEndpointChanged } from '@/lib/runtime-sw
 import { destroyBtwSession, filterBtwTailMessages, promoteBtwSession, type BtwSessionRef } from '@/lib/btw';
 import type { BtwPanelState } from './useBtwPanelState';
 import { attachSyntheticContext } from '../lib/attachSyntheticContext';
-import { readSessionNotice } from '@/lib/opencode/session-notices';
+import { isForkNotice, readSessionNotice } from '@/lib/opencode/session-notices';
 import { ChatSurfaceProvider } from '../ChatSurfaceContext';
 import { ChatTranscriptDirectoryContext } from '../chatColumnSession';
 import { useMobileAutocompleteMaxHeight } from '../useMobileAutocompleteMaxHeight';
@@ -40,6 +40,7 @@ import { groupAsyncQuestionForms } from '../asyncQuestionForms';
 import { useDropSettledFormDrafts } from '@/hooks/useDropSettledFormDrafts';
 import { SessionErrorNotice } from '../SessionErrorNotice';
 import { ScrollableOverlay } from '@/components/ui/ScrollableOverlay';
+import { SessionNoticeBlock } from '../message/SessionNoticeBlock';
 
 const IDLE_SESSION_STATUS = { type: 'idle' as const };
 
@@ -157,7 +158,7 @@ const useBtwSessionData = (
     const sessionRecoveredQuestions = useRecoveredQuestions(sessionId, directory);
 
     const tailRecords = React.useMemo(
-        () => attachSyntheticContext(filterBtwTailMessages(messageRecords, boundaryMessageID).filter((record) => !readSessionNotice(record.info))),
+        () => attachSyntheticContext(filterBtwTailMessages(messageRecords, boundaryMessageID).filter((record) => isForkNotice(record.info) || !readSessionNotice(record.info))),
         [boundaryMessageID, messageRecords],
     );
 
@@ -440,7 +441,9 @@ const BtwMessages: React.FC<{
             disableHorizontal
         >
             <div ref={contentRef}>
-                {data.messageRecords.map((record, index) => (
+                {data.messageRecords.map((record, index) => isForkNotice(record.info) ? (
+                    <SessionNoticeBlock key={record.info.id} notice={{ kind: 'fork', sessionID: record.info.sessionID, text: '' }} blockId={record.info.id} />
+                ) : (
                     <ChatMessage
                         key={record.info.id}
                         message={record}

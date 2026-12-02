@@ -88,6 +88,22 @@ describe('session panel workspaces', () => {
     expect(terminalsA.getState().getDirectoryState(directory)?.tabs[0].id).toBe(idA);
   });
 
+  test('terminal output and tab changes retain action subscriptions', () => {
+    const api = getWorkspaceTerminalApi(ownerA);
+    const id = api.getState().createTab(directory);
+    const actions = (state: ReturnType<typeof api.getState>) => [state.ensureDirectory, state.reconcileServerSessions, state.setTabSessionId, state.setActiveTab, state.moveTab, state.closeTab];
+    const initial = actions(api.getState());
+    let actionChanges = 0;
+    const stop = api.subscribe(state => { if (actions(state).some((action, index) => action !== initial[index])) actionChanges++; });
+    api.getState().setTabSessionId(directory, id, 'pty-A');
+    api.getState().appendToBuffer(directory, id, 'output');
+    api.getState().replaceBuffer(directory, id, 'snapshot', 1);
+    const other = api.getState().createTab(directory);
+    api.getState().setActiveTab(directory, other);
+    stop();
+    expect(actionChanges).toBe(0);
+  });
+
   test('server rediscovery restores the original owner without exposing its PTY to another session', () => {
     const a = getWorkspaceTerminalApi(ownerA);
     const b = getWorkspaceTerminalApi(ownerB);

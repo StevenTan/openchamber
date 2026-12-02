@@ -13,6 +13,7 @@ import { Binary } from '@/sync/binary';
 import type { ContextPartMetadata } from '@/lib/messages/contextParts';
 import type { AttachedFile } from '@/stores/types/sessionTypes';
 import { getRuntimeKey } from '@/lib/runtime-switch';
+import { isForkNotice } from '@/lib/opencode/session-notices';
 
 export const btwPendingComposerKey = (parentSessionId: string): string => `btw-pending:${parentSessionId}`;
 
@@ -249,7 +250,7 @@ export function filterBtwTailMessages(
 ): Array<{ info: Message; parts: Part[] }> {
   if (!boundaryMessageID) return records;
   const boundaryIndex = records.findIndex((record) => record.info.id === boundaryMessageID);
-  return boundaryIndex < 0 ? records : records.slice(boundaryIndex + 1);
+  return records.filter((record, index) => index > boundaryIndex || isForkNotice(record.info));
 }
 
 export type BtwSessionRef = {

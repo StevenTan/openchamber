@@ -9,6 +9,9 @@ shared history-truncation event with the conversation's existing identity.
 The `@openchamber/sdk/conversations/*` entries own shared conversation, message,
 catalog and interaction types. The Antigravity projection supplies identical
 message identities and parts for stored history and live UI updates.
+`Session.fork` records the direct source conversation and its copy boundary.
+An empty source has no message boundary. This provenance is separate from
+`parentID`, which describes subagent ownership.
 Each input has an origin independent of its model role. Tool calls retain their
 owning reply and turn across steering. Replies carry usage mapped from native
 generation boundaries and model identities. Turn completion carries an explicit
