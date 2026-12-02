@@ -126,6 +126,22 @@ describe('session panel workspaces', () => {
     expect(a.getState().getDirectoryState(directory)?.tabs.map((tab) => tab.id)).toEqual([second, first]);
   });
 
+  test('a restored workspace can open a shell after its saved PTY has ended', () => {
+    const api = getWorkspaceTerminalApi(ownerA);
+    const id = api.getState().createTab(directory);
+    api.getState().setTabSessionId(directory, id, 'ended-pty');
+    useTerminalStore.getState().clearAll();
+
+    api.getState().ensureDirectory(directory);
+    expect(api.getState().getDirectoryState(directory)?.tabs).toEqual([]);
+    api.getState().reconcileServerSessions(directory, []);
+    expect(api.getState().getDirectoryState(directory)).toBeUndefined();
+
+    api.getState().ensureDirectory(directory);
+    expect(api.getState().getDirectoryState(directory)?.tabs.map(tab => tab.terminalSessionId)).toEqual([null]);
+    expect(getWorkspaceTerminalApi(ownerB).getState().getDirectoryState(directory)).toBeUndefined();
+  });
+
   test('discovery preserves a running terminal created after its server snapshot', () => {
     const a = getWorkspaceTerminalApi(ownerA);
     const id = a.getState().createTab(directory);

@@ -142,7 +142,7 @@ export function getWorkspaceTerminalApi(owner: string): StoreApi<TerminalState> 
         };
         const tabs = refs?.tabIds.flatMap((id) => resolve(id) ?? []) ?? [];
         const active = refs?.activeTabId ? resolve(refs.activeTabId) : undefined;
-        const state = tabs.length ? { tabs, activeTabId: active?.id ?? tabs[0].id } : undefined;
+        const state = refs?.tabIds.length ? { tabs, activeTabId: active?.id ?? tabs[0]?.id ?? null } : undefined;
         directories.set(key, state);
         return state;
       },

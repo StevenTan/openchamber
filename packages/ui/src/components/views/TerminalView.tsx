@@ -143,6 +143,7 @@ export const TerminalView: React.FC<TerminalViewProps> = ({ visible, directory, 
     const hasExplicitTerminalTarget = targetDirectory !== null;
     const terminalApi = useWorkspaceTerminalApi();
     const directoryTerminalState = useWorkspaceTerminalStore((s) => terminalDirectory ? s.getDirectoryState(terminalDirectory) : undefined);
+    const hasDirectoryTerminalState = directoryTerminalState !== undefined;
     const terminalHydrated = useWorkspaceTerminalStore((s) => s.hasHydrated);
     const ensureDirectory = useWorkspaceTerminalStore((s) => s.ensureDirectory);
     const createTab = useWorkspaceTerminalStore((s) => s.createTab);
@@ -703,7 +704,7 @@ export const TerminalView: React.FC<TerminalViewProps> = ({ visible, directory, 
             terminalIdRef.current = null;
             disconnectStream();
         };
-    }, [hasActiveContext, terminalDirectory, hasExplicitTerminalTarget, terminalSessionId, terminalLifecycle, activeTabId, hasOpenedTerminalViewport, createTerminalSession, enableTabs, terminalHydrated, ensureDirectory, setConnecting, setTabLifecycle, setTabSessionId, startStream, disconnectStream, t, terminal, terminalLoginShell, terminalShell, terminalApi]);
+    }, [hasActiveContext, terminalDirectory, hasExplicitTerminalTarget, terminalSessionId, terminalLifecycle, activeTabId, hasOpenedTerminalViewport, createTerminalSession, enableTabs, terminalHydrated, ensureDirectory, setConnecting, setTabLifecycle, setTabSessionId, startStream, disconnectStream, t, terminal, terminalLoginShell, terminalShell, terminalApi, hasDirectoryTerminalState]);
 
     const zoneInteractive = useZoneInteractive();
     React.useEffect(() => {
