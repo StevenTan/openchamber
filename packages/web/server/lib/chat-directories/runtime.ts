@@ -8,12 +8,14 @@ import type { TranslatedEvent } from '../event-stream/translate-v2.js';
 import type { JsonValue } from '../shared/json-values.js';
 import type { SyncEvent } from '@openchamber/sdk/conversations/events';
 
+type NativeSessionClient = { session: Pick<ReturnType<typeof createOpenCodeClient>['session'], 'list' | 'get'> };
+
 export interface ChatDirectoryCleanupOptions<Owner> {
   roots: string[];
-  createClient: () => { session: Pick<ReturnType<typeof createOpenCodeClient>['session'], 'list' | 'get'> };
+  openCode: () => (() => NativeSessionClient) | null;
   getOwner: () => Owner | null;
   readApplicationSessions: () => Promise<Array<{ id: string; directory: string }>>;
-  logger?: Pick<Console, 'warn'>;
+  logger?: Pick<Console, 'warn' | 'info'>;
 }
 
 interface CapturedDirectory {
@@ -40,7 +42,11 @@ interface DirectoryClaim {
   directory: string;
   captured: CapturedDirectory;
   claimed: ClaimedDirectory;
+  trigger: CleanupTrigger;
 }
+
+type CleanupTrigger = { type: 'session-deleted'; sessionID: string } | { type: 'cleanup-request' };
+interface CleanupCandidate { captured: CapturedDirectory | null; trigger: CleanupTrigger }
 
 interface ErrorDetails {
   code?: unknown;
@@ -135,7 +141,7 @@ const captureDirectory = async (directory: string, roots: string[]): Promise<Cap
   return null;
 };
 
-export const createChatDirectoryCleanupRuntime = <Owner>({ roots, createClient, getOwner, readApplicationSessions, logger = console }: ChatDirectoryCleanupOptions<Owner>) => {
+export const createChatDirectoryCleanupRuntime = <Owner>({ roots, openCode, getOwner, readApplicationSessions, logger = console }: ChatDirectoryCleanupOptions<Owner>) => {
   const managedRoots = [...new Set(roots.map((root) => path.resolve(root)))];
   const controller = new AbortController();
   let owner: Owner | null = null;
@@ -143,12 +149,13 @@ export const createChatDirectoryCleanupRuntime = <Owner>({ roots, createClient, 
   let directoriesBySession = new Map<string, string>();
   let touched: Set<string> | null = null;
   const forkReads = new Map<string, ForkRead>();
-  const pending = new Map<string, CapturedDirectory | null>();
-  const failedRemovals = new Set<string>();
+  const pending = new Map<string, CleanupCandidate>();
+  const failedRemovals = new Map<string, { directory: string; trigger: CleanupTrigger }>();
   let revision = 0;
   let requested: 'connect' | 'delete' | null = null;
   let running: Promise<void> | null = null;
   let stopped = false;
+  const referencesAvailable = () => connected || openCode() === null;
 
   const adoptOwner = () => {
     const next = getOwner();
@@ -164,7 +171,7 @@ export const createChatDirectoryCleanupRuntime = <Owner>({ roots, createClient, 
 
   const readSignal = () => AbortSignal.any([controller.signal, AbortSignal.timeout(READ_TIMEOUT_MS)]);
 
-  const listSessions = async (client: ReturnType<typeof createClient>) => {
+  const listSessions = async (client: NativeSessionClient) => {
     const sessions = new Map<string, string>();
     const cursors = new Set<string>();
     let cursor: string | null | undefined;
@@ -186,18 +193,20 @@ export const createChatDirectoryCleanupRuntime = <Owner>({ roots, createClient, 
   };
 
   const readInventory = async () => {
-    const client = createClient();
+    const client = openCode()?.();
     touched = new Set();
     try {
-      const sessions = await listSessions(client);
+      const sessions = client ? await listSessions(client) : new Map<string, string>();
       for (const session of await readApplicationSessions()) sessions.set(session.id, path.resolve(session.directory));
-      for (const id of touched) {
-        if (sessions.has(id)) continue;
-        try {
-          const record = sessionRecord.parse(await client.session.get({ sessionID: id }, { signal: readSignal() }));
-          sessions.set(record.id, path.resolve(record.location.directory));
-        } catch (error) {
-          if (!isSessionNotFound(error)) throw error;
+      if (client) {
+        for (const id of touched) {
+          if (sessions.has(id)) continue;
+          try {
+            const record = sessionRecord.parse(await client.session.get({ sessionID: id }, { signal: readSignal() }));
+            sessions.set(record.id, path.resolve(record.location.directory));
+          } catch (error) {
+            if (!isSessionNotFound(error)) throw error;
+          }
         }
       }
       return sessions;
@@ -247,44 +256,47 @@ export const createChatDirectoryCleanupRuntime = <Owner>({ roots, createClient, 
     });
   };
 
-  const remove = async (quarantine: string) => {
+  const remove = async (quarantine: string, details: { directory: string; trigger: CleanupTrigger }) => {
     try {
       await fs.rm(quarantine, { recursive: true });
     } catch (error) {
       if (!isMissing(error)) {
-        failedRemovals.add(quarantine);
+        failedRemovals.set(quarantine, details);
         logger.warn(`[chat-directories] could not finish removing ${quarantine}; retrying on the next check:`, errorProperty(error, 'message'));
         return;
       }
+      failedRemovals.delete(quarantine);
+      return;
     }
     failedRemovals.delete(quarantine);
+    logger.info('[chat-directories] removed', { ...details, removedAt: new Date().toISOString() });
   };
 
   const refresh = (reason: 'connect' | 'delete'): Promise<void> => {
     if (requested !== 'connect') requested = reason;
     if (running) return running;
     running = Promise.resolve().then(async () => {
-      while (requested && !stopped && connected && adoptOwner()) {
+      while (requested && !stopped && referencesAvailable() && adoptOwner()) {
         const reason = requested;
         requested = null;
         const readOwner = owner;
         const readRevision = revision;
         const retry = () => { requested ??= reason; };
-        const isCurrent = () => !stopped && connected && getOwner() === readOwner && revision === readRevision;
-        const ownsCandidate = (directory: string, candidate: CapturedDirectory | null) => !stopped && getOwner() === readOwner
+        const isCurrent = () => !stopped && referencesAvailable() && getOwner() === readOwner && revision === readRevision;
+        const ownsCandidate = (directory: string, candidate: CleanupCandidate) => !stopped && getOwner() === readOwner
           && pending.get(directory) === candidate;
         const claims: DirectoryClaim[] = [];
         try {
-          for (const quarantine of failedRemovals) await remove(quarantine);
-          for (const [directory, captured] of pending) {
-            if (captured) continue;
+          for (const [quarantine, details] of failedRemovals) await remove(quarantine, details);
+          for (const [directory, candidate] of pending) {
+            if (candidate.captured) continue;
             try {
               const entry = await captureDirectory(directory, managedRoots);
-              if (!ownsCandidate(directory, captured)) break;
-              if (entry) pending.set(directory, entry);
+              if (!ownsCandidate(directory, candidate)) break;
+              if (entry) pending.set(directory, { ...candidate, captured: entry });
               else pending.delete(directory);
             } catch (error) {
-              if (!ownsCandidate(directory, captured)) break;
+              if (!ownsCandidate(directory, candidate)) break;
               pending.delete(directory);
               logger.warn('[chat-directories] could not inspect a deleted chat folder:', errorProperty(error, 'message'));
             }
@@ -300,8 +312,9 @@ export const createChatDirectoryCleanupRuntime = <Owner>({ roots, createClient, 
           if (pending.size === 0) continue;
 
           const references = await resolveReferences(sessions);
-          for (const [directory, captured] of pending) {
+          for (const [directory, candidate] of pending) {
             if (!isCurrent()) { retry(); break; }
+            const { captured, trigger } = candidate;
             if (!captured) continue;
             if (isReferenced(captured, references)) {
               pending.delete(directory);
@@ -309,11 +322,11 @@ export const createChatDirectoryCleanupRuntime = <Owner>({ roots, createClient, 
             }
             try {
               const claimed = await claim(captured);
-              if (claimed) claims.push({ directory, captured, claimed });
-              if (!ownsCandidate(directory, captured)) { retry(); break; }
+              if (claimed) claims.push({ directory, captured, claimed, trigger });
+              if (!ownsCandidate(directory, candidate)) { retry(); break; }
               if (!claimed) pending.delete(directory);
             } catch (error) {
-              if (!ownsCandidate(directory, captured)) { retry(); break; }
+              if (!ownsCandidate(directory, candidate)) { retry(); break; }
               if (isMissing(error)) pending.delete(directory);
               else logger.warn('[chat-directories] deleted chat folder cleanup failed:', errorProperty(error, 'message'));
             }
@@ -326,10 +339,10 @@ export const createChatDirectoryCleanupRuntime = <Owner>({ roots, createClient, 
             if (!isCurrent()) { retry(); break; }
             const next = claims.shift();
             if (!next) throw new Error('Missing chat directory claim');
-            const { directory, captured, claimed } = next;
+            const { directory, captured, claimed, trigger } = next;
             pending.delete(directory);
             if (isReferenced(captured, fresh)) await release(claimed);
-            else await remove(claimed.quarantine);
+            else await remove(claimed.quarantine, { directory: captured.target, trigger });
           }
         } catch (error) {
           if (!stopped) logger.warn('[chat-directories] could not verify chat folder references:', errorProperty(error, 'message'));
@@ -339,7 +352,7 @@ export const createChatDirectoryCleanupRuntime = <Owner>({ roots, createClient, 
       }
     }).finally(() => {
       running = null;
-      if (requested && !stopped && connected && getOwner()) void refresh(requested);
+      if (requested && !stopped && referencesAvailable() && getOwner()) void refresh(requested);
     });
     return running;
   };
@@ -347,13 +360,15 @@ export const createChatDirectoryCleanupRuntime = <Owner>({ roots, createClient, 
   const readFork = async (id: string, entry: ForkRead) => {
     const readOwner = owner;
     try {
-      const record = sessionRecord.parse(await createClient().session.get({ sessionID: id }, { signal: readSignal() }));
+      const client = openCode()?.();
+      if (!client) return;
+      const record = sessionRecord.parse(await client.session.get({ sessionID: id }, { signal: readSignal() }));
       if (stopped || getOwner() !== readOwner || forkReads.get(id) !== entry) return;
       if (record.id !== id) throw new Error('Fork lookup returned another session');
       const directory = path.resolve(record.location.directory);
       revision += 1;
       if (entry.state === 'deleted') {
-        if (!pending.has(directory)) pending.set(directory, null);
+        if (!pending.has(directory)) pending.set(directory, { captured: null, trigger: { type: 'session-deleted', sessionID: id } });
         await refresh('delete');
       } else directoriesBySession.set(id, directory);
     } catch (error) {
@@ -364,9 +379,10 @@ export const createChatDirectoryCleanupRuntime = <Owner>({ roots, createClient, 
   };
 
   return {
+    start: () => refresh('connect'),
     async cleanup(directory: string) {
       if (stopped || !adoptOwner()) return;
-      if (!pending.has(directory)) pending.set(directory, null);
+      if (!pending.has(directory)) pending.set(directory, { captured: null, trigger: { type: 'cleanup-request' } });
       await refresh('delete');
     },
     onConnected() {
@@ -419,7 +435,7 @@ export const createChatDirectoryCleanupRuntime = <Owner>({ roots, createClient, 
         return reading.promise;
       }
       if (!directory) return;
-      if (!pending.has(directory)) pending.set(directory, null);
+      if (!pending.has(directory)) pending.set(directory, { captured: null, trigger: { type: 'session-deleted', sessionID: id } });
       return refresh('delete');
     },
     stop() {

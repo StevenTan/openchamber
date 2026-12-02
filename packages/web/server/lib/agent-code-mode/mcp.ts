@@ -55,12 +55,12 @@ export function createCodeModeMcpRuntime(
     server.setRequestHandler(ListToolsRequestSchema, async () => {
       const entries = await inventory();
       const scriptEntries = entries.filter(entry => entry.namespace !== 'openchamber' || !DIRECT_CONTROL_MCP_TOOLS.includes(entry.tool.name));
-      const { catalog } = scriptRuntime(scriptEntries.map(entry => descriptor(entry, () => Effect.die('Catalog only'))), () => Effect.void);
       const tool: Tool = { name: 'execute', inputSchema: { type: 'object', properties: { code: { type: 'string' } }, required: ['code'], additionalProperties: false }, outputSchema: { type: 'object' },
         description: [
-          'Run JavaScript with { code }. The complete catalog below supplies every available tools path, description and parameter signature. Call these paths directly. Await calls whose results matter; run independent calls with Promise.allSettled. Return the results needed for reasoning. Pending calls stop when the script ends.',
-          'Tools also have direct MCP entries accepting the same JSON arguments. Prefer direct command and file calls for multiline scripts, source code and patches. fetch(url, init?) returns text(), json(), bytes(), status, ok, url and headers; it uses webfetch permissions.',
-          ...catalog.map(entry => `## ${entry.path}\n\n${entry.description}\n\nDirect tool entry: \`${entry.path.replace('.', '_')}\`. JavaScript call:\n\n\`\`\`typescript\n${entry.signature}\n\`\`\``),
+          'Run JavaScript with { code }. Await calls whose results matter; run independent calls with Promise.allSettled. Return the results needed for reasoning. Pending calls stop when the script ends.',
+          'Use each direct tool definition for its purpose and JSON arguments. Call the same arguments through tools.<namespace>.<tool>(args). The direct name is <namespace>_<tool>, optionally prefixed with mcp_. For example, mcp_openchamber_commands_exec_command maps to tools.openchamber_commands.exec_command. The available paths are listed below.',
+          'Prefer direct command and file calls for multiline scripts, source code and patches. fetch(url, init?) returns text(), json(), bytes(), status, ok, url and headers; it uses webfetch permissions.',
+          'Available JavaScript paths:\n' + scriptEntries.map(entry => `tools.${entry.namespace}.${entry.tool.name}`).join('\n'),
         ].join('\n\n'),
       };
       return { tools: [tool, ...entries.filter(entry => entry.namespace === 'openchamber').map(entry => entry.tool)] };
@@ -81,7 +81,8 @@ export function createCodeModeMcpRuntime(
         await policy.assert({ action: 'execute', resources: ['*'], save: ['*'] }, context.signal);
         const entries = (await inventory()).filter(entry => (entry.namespace !== 'openchamber' || !DIRECT_CONTROL_MCP_TOOLS.includes(entry.tool.name)) && !policy.denied(entry.permission(entry.tool.name), '*'));
         const tools = entries.map(entry => descriptor(entry, args => Effect.tryPromise({ try: async signal => {
-          const result = CallToolResultSchema.parse(await entry.client.callTool({ name: entry.tool.name, arguments: object(args), _meta: nestedMeta }, CallToolResultSchema, { signal, timeout: 43_200_000 }));
+          const { toolSummary: _toolSummary, ...arguments_ } = object(args);
+          const result = CallToolResultSchema.parse(await entry.client.callTool({ name: entry.tool.name, arguments: arguments_, _meta: nestedMeta }, CallToolResultSchema, { signal, timeout: 43_200_000 }));
           const text = result.content.filter(part => part.type === 'text').map(part => part.text).join('\n');
           if (result.isError) throw new Error(text);
           const value = json(result.structuredContent ?? (text || null));

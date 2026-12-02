@@ -196,8 +196,8 @@ both settings are `false`.
   Backend-specific control, scheduling and terminal tools keep direct entries.
   `openchamber_render`, `openchamber_secret` and `openchamber_image` have direct entries
   because the chat renders their dedicated cards from the original calls.
-- Shared Code Mode supplies complete tool descriptions and signatures in its
-  MCP definition, including direct entry names. Its catalog contract is owned
+- Shared Code Mode supplies JavaScript usage and callable paths in its MCP
+  definition. Direct tools supply descriptions and argument schemas. This contract is owned
   by `../agent-code-mode/DOCUMENTATION.md`.
 - The plugin accepts the action's inputs either inside `parameters` or beside
   `action`, because models produce both shapes; an explicit `parameters` object

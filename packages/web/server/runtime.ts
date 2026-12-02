@@ -1432,9 +1432,9 @@ void sessionTodosRuntime.start().catch((error) => {
 
 const chatDirectoryCleanupRuntime = createChatDirectoryCleanupRuntime({
   roots: [OPENCHAMBER_CHATS_DIR, path.join(OPENCHAMBER_DEFAULT_CONFIG_ROOT, 'chats')],
-  createClient: () => openCodeSessionClient(''),
-  readApplicationSessions: () => agentBackendHost.directoryReferences(),
-  getOwner: () => ENV_SKIP_OPENCODE_START || isExternalOpenCode || isShuttingDown ? null : openCodeProcess,
+  openCode: () => ENV_SKIP_OPENCODE_START || isExternalOpenCode ? null : openCodeSessionClient,
+  readApplicationSessions: () => agentBackendHost.directoryReferences(ENV_SKIP_OPENCODE_START || isExternalOpenCode ? undefined : 'antigravity'),
+  getOwner: () => isShuttingDown ? null : true,
 });
 
 const openCodeWatcherRuntime = createOpenCodeWatcherRuntime({
@@ -1443,11 +1443,11 @@ const openCodeWatcherRuntime = createOpenCodeWatcherRuntime({
   getOpenCodeAuthHeaders,
   globalEventHub: globalMessageStreamHub,
   onWirePayload: (payload, { spaceId }) => {
-    if (!spaceId) chatDirectoryCleanupRuntime.observeWirePayload(payload);
+    if (!spaceId && !ENV_SKIP_OPENCODE_START && !isExternalOpenCode) chatDirectoryCleanupRuntime.observeWirePayload(payload);
   },
   onDisconnect: () => chatDirectoryCleanupRuntime.onDisconnected(),
   onPayload: (payload, { spaceId }) => {
-    if (!spaceId) void chatDirectoryCleanupRuntime.processPayload(payload);
+    if (!spaceId && !ENV_SKIP_OPENCODE_START && !isExternalOpenCode) void chatDirectoryCleanupRuntime.processPayload(payload);
     maybeCacheSessionInfoFromEvent(payload, { spaceId });
     void maybeSendPushForTrigger(payload, { spaceId });
     sessionRuntime.processOpenCodeSsePayload(payload, { spaceId });
@@ -1652,6 +1652,7 @@ const agentBackendHost = createManagedAgentBackendHost({
   onUserInput: createNativeWorkInput(sessionID => openChamberControlService.userInput(sessionID), event => agentToolRuntime?.observeCommandEvent(event), sessionWorkRuntime.onUserMessage),
   onSessionEvent: event => { void chatDirectoryCleanupRuntime.processPayload(event); },
 });
+void chatDirectoryCleanupRuntime.start();
 const staticRoutesRuntime = createStaticRoutesRuntime({
   fs,
   path,

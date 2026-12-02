@@ -32,15 +32,18 @@ script is cancelled, including while reading a response body. Skill filtering us
 
 ## Invariants
 
-- The MCP `execute` description contains every available script tool's full
-  description, parameter signature and direct entry name. Script calls use those
-  `tools` paths. Namespace diagnostics refer to the same catalog. The script's
+- The MCP `execute` description supplies JavaScript usage and the available
+  `tools` paths. Direct tool definitions supply descriptions and argument schemas
+  for both direct and script calls. Namespace diagnostics refer to the runtime catalog. The script's
   local `tools` object contains only registered namespaces; `search` is undefined.
 - Shared command, file, browser, asynchronous question and control tools support
   direct and script calls with identical arguments and permission checks.
   Managed requests expose `openchamber_execute` as their script entry.
   Session control, schedules and terminal reads use `tools.openchamber.control`,
   `tools.openchamber.schedule` and `tools.openchamber.terminal`.
+- Script calls accept Antigravity's top-level `toolSummary` wrapper field. The
+  execution record retains it in the original input; the MCP bridge forwards
+  only business arguments for service validation and execution.
 - Whole-tool permission denies filter the script inventory on every invocation.
   Individual MCP services own resource-specific approvals and validation.
   OpenCode-specific native tools remain direct. Rendering, image generation and secrets
@@ -73,11 +76,13 @@ skill attachments remain user-provided context.
 
 ## Decisions
 
-### Why the catalog lives in the MCP tool description
+### Why execution guidance lists paths
 
-MCP discovery supplies execution and the complete catalog through the same
-backend-neutral definition. The OpenCode adapter only supplies host identity and
-presentation metadata; catalog generation belongs to the service that runs scripts.
+Direct tools own their descriptions and parameter schemas. Code Mode lists only
+callable JavaScript paths, so discovery does not repeat those definitions inside
+the execution tool. Explicit paths disambiguate namespaces containing underscores
+and backend-prefixed direct names. The execution service owns this path list for
+all backends; adapters supply host identity and presentation metadata.
 
 ### Why tools use in-memory MCP connections
 

@@ -120,7 +120,7 @@ export function createAgentBackendHost(options: Options) {
   const conversations = { registry, abortTools: (id: string) => options.tools().abortSession(id), permissions: { list: (directory?: string) => options.tools().permissions.list(directory) }, skillDirectories: () => options.skillDirectories?.() ?? [], input };
   return {
     backend, registry, stream, input,
-    async directoryReferences() { await backend.ready; return storage.catalog.directoryReferences('antigravity'); },
+    async directoryReferences(backendID?: BackendID) { await backend.ready; return storage.catalog.directoryReferences(backendID); },
     registerRoutes(app: Application) {
       registerSkillCatalogRoute(app, express, { authorize: req => options.tools().authorizeRequest(req), directories: () => options.skillDirectories?.() ?? [] });
       stream.registerRoutes(app);

@@ -73,9 +73,9 @@ export function scriptRuntime(tools: readonly ScriptTool[], progress: (calls: Sc
   })])) });
   const namespaces = [...new Set(runtime.catalog.map(tool => tool.path.split(".")[0]))];
   const bindings = `{${namespaces.map(name => `[${JSON.stringify(name)}]: tools[${JSON.stringify(name)}]`).join(",")}}`;
-  return { catalog: runtime.catalog, execute: (code: string) => runtime.execute(`return await (async (tools, search) => {\n${code}\n})(${bindings}, undefined);`).pipe(Effect.map(result => ({
+  return { execute: (code: string) => runtime.execute(`return await (async (tools, search) => {\n${code}\n})(${bindings}, undefined);`).pipe(Effect.map(result => ({
     result: !result.ok && result.error.kind === "UnknownTool" ? {
-      ...result, error: { ...result.error, suggestions: ["Use the exact JavaScript tools path shown in the complete Code Mode catalog in the execute tool description."] },
+      ...result, error: { ...result.error, suggestions: ["Use a JavaScript tools path listed in the execute description and the arguments from its direct tool definition."] },
     } : result,
     calls, files,
   }))) };

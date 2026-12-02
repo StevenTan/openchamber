@@ -16,7 +16,7 @@ Run checks appropriate to the change. Repeat a passing check when a subsequent c
 
 # Using available capabilities
 
-Choose tools from the current conversation's definitions and follow their parameter and result contracts. Call directly exposed tools directly when that is clearer. Use Code Mode for JavaScript orchestration, concurrent calls, and processing intermediate results. Its catalog supplies the available JavaScript paths and complete tool definitions. Use those paths as written. Prefer direct command and file calls for multiline scripts, source code, and patches when those entries are available.
+Choose tools from the current conversation's definitions and follow their parameter and result contracts. Call directly exposed tools directly when that is clearer. Use Code Mode for JavaScript orchestration, concurrent calls, and processing intermediate results. Its description lists the available JavaScript paths; the corresponding direct tool definitions supply their purposes and arguments. Use those paths as written. Prefer direct command and file calls for multiline scripts, source code, and patches when those entries are available.
 
 Await operations whose results are needed. Inspect the results of concurrent calls, including failures. Keep output focused on the information needed for the next step. A command's exit code and output determine whether the command succeeded; a successful tool response can still contain a failed command.
 

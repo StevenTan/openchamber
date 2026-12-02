@@ -96,13 +96,16 @@ async function fixture({ pluginOptions, events = Stream.never, ...dependencies }
   return { directory, client, tools, permissions, policy, skills, skillDirectories, request, toolHooks, run, invoke, sessionHooks, turnDiffs, progress, runtime, url: `http://127.0.0.1:${listener.address().port}/page` };
 }
 
-it('discovers execute through MCP with the complete shared catalog and keeps backend tools direct', async () => {
+it('discovers execute with script paths and uses direct tools for parameter definitions', async () => {
   const contexts = [];
   const f = await fixture({ resolveMcpContext: request => { const context = resolveOpenCodeMcpContext(request); contexts.push(context); return context; } });
   const tool = (await f.client.listTools()).tools.find(tool => tool.name === 'execute');
   expect(tool.inputSchema).toMatchObject({ required: ['code'], properties: { code: { type: 'string' } } });
-  for (const name of ['openchamber_commands.exec_command', 'file.patch', 'browser.click', 'request.user_input_async']) expect(tool.description).toContain(`tools.${name}(`);
-  expect(tool.description).toContain('Direct tool entry: `file_patch`');
+  for (const name of ['openchamber_commands.exec_command', 'file.patch', 'browser.click', 'request.user_input_async']) expect(tool.description).toContain(`tools.${name}`);
+  expect(tool.description).toContain('mcp_openchamber_commands_exec_command maps to tools.openchamber_commands.exec_command');
+  const patch = fileTools.find(tool => tool.name === 'patch');
+  expect(tool.description).not.toContain(patch.description);
+  expect(f.tools.get('file_patch').input).toEqual(patch.inputSchema);
   expect(tool.description).not.toContain('native_probe');
   const event = await f.request();
   expect(event.tools).toEqual({ openchamber_execute: {}, native_probe: {} });
@@ -123,11 +126,13 @@ it('discovers execute through MCP with the complete shared catalog and keeps bac
 
 it('runs shared MCP files and commands concurrently with structured output, progress and image attachments', async () => {
   const f = await fixture();
-  const result = await f.run('return await Promise.all([tools.file.write({path:"probe.txt",content:"MCP_BODY"}), tools.openchamber_commands.exec_command({cmd:"printf command-proof",yield_time_ms:1000})]);');
+  const result = await f.run('return await Promise.all([tools.file.write({path:"probe.txt",content:"MCP_BODY",toolSummary:"Write probe"}), tools.openchamber_commands.exec_command({cmd:"printf command-proof",yield_time_ms:1000,toolSummary:"Run probe"})]);');
   expect(result.output.ok).toBe(true);
   expect(result.output.value[1]).toMatchObject({ status: 'completed', output: 'command-proof', exit_code: 0 });
   expect(await fs.readFile(path.join(f.directory, 'probe.txt'), 'utf8')).toBe('MCP_BODY');
   expect(result.metadata.openchamberToolCalls).toMatchObject([{ tool: 'file_write', status: 'completed', metadata: { files: [{ file: 'probe.txt' }] } }, { tool: 'openchamber_commands_exec_command', status: 'completed' }]);
+  expect(result.metadata.openchamberToolCalls.map(call => call.input.toolSummary)).toEqual(['Write probe', 'Run probe']);
+  expect((await f.run('return await tools.openchamber_commands.exec_command({cmd:"printf invalid",unknownArgument:true});')).output.ok).toBe(false);
   expect(f.progress.some(update => update.toolCalls.some(call => call.status === 'running'))).toBe(true);
   expect((await f.turnDiffs.read('session', 'message')).files).toMatchObject([{ file: 'probe.txt', status: 'added' }]);
   const image = 'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEUlEQVR4nGP4z8AARGDiPwMAHfAD/aAzCYkAAAAASUVORK5CYII=';
@@ -143,7 +148,7 @@ it('shares control, schedule and terminal calls between direct MCP and scripts w
   const tools = (await f.client.listTools()).tools;
   for (const name of ['control', 'schedule', 'terminal']) {
     expect(tools.map(tool => tool.name)).toContain(name);
-    expect(tools.find(tool => tool.name === 'execute').description).toContain(`tools.openchamber.${name}(`);
+    expect(tools.find(tool => tool.name === 'execute').description).toContain(`tools.openchamber.${name}`);
   }
   const direct = await f.client.callTool({ name: 'control', arguments: { action: 'session.list' }, _meta: { 'ai.opencode/sessionID': 'session' } });
   expect(direct.structuredContent).toMatchObject({ ok: true, action: 'session.list' });

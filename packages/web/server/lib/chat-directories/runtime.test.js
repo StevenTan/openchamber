@@ -33,8 +33,8 @@ const fixture = async () => {
   return { root, chats, directory, screenshot };
 };
 
-const makeRuntime = ({ roots, sessions = [], applicationSessions = [], readApplicationSessions }) => {
-  const state = { sessions, applicationSessions, owner: Symbol('managed OpenCode') };
+const makeRuntime = ({ roots, sessions = [], applicationSessions = [], readApplicationSessions, native = true }) => {
+  const state = { sessions, applicationSessions, owner: Symbol('OpenChamber'), native };
   const list = vi.fn(async (input) => {
     // Match the SDK filters so accidentally excluding archives or subagents
     // loses a real reference in the filesystem assertions below.
@@ -47,21 +47,22 @@ const makeRuntime = ({ roots, sessions = [], applicationSessions = [], readAppli
     const data = records.slice(start, end);
     return page(data, data.length ? String(end) : undefined);
   });
-  const logger = { warn: vi.fn() };
+  const logger = { warn: vi.fn(), info: vi.fn() };
   const get = vi.fn(async ({ sessionID }) => {
     const record = state.sessions.find((session) => session.id === sessionID);
     if (!record) throw Object.assign(new Error('Session not found'), { _tag: 'SessionNotFoundError' });
     return record;
   });
+  const createClient = vi.fn(() => ({ session: { list, get } }));
   const runtime = createChatDirectoryCleanupRuntime({
     roots,
-    createClient: () => ({ session: { list, get } }),
+    openCode: () => state.native ? createClient : null,
     readApplicationSessions: readApplicationSessions ?? (async () => state.applicationSessions),
     getOwner: () => state.owner,
     logger,
   });
   runtimes.push(runtime);
-  return { runtime, state, list, get, logger };
+  return { runtime, state, list, get, logger, createClient };
 };
 
 afterEach(async () => {
@@ -70,6 +71,37 @@ afterEach(async () => {
 });
 
 describe('managed chat directory cleanup', () => {
+  it('keeps a saved side chat through host restart without OpenCode and logs the final deletion', async () => {
+    const { root, chats, directory, screenshot } = await fixture();
+    const dataDir = path.join(root, 'data');
+    let storage = createConversationStorage(dataDir);
+    const parent = { id: 'ses_ag_parent', directory, title: 'Parent', time: { created: 1, updated: 1 } };
+    const side = { ...parent, id: 'ses_ag_side', title: 'Saved side chat', metadata: { hidden: true, openchamber: { sideChat: { temporary: false, boundary: null, parentSessionID: parent.id } } }, time: { created: 2, updated: 3, archived: 4 } };
+    storage.catalog.save(parent, 'antigravity');
+    storage.catalog.save(side, 'antigravity');
+    const first = makeRuntime({ roots: [chats], native: false, readApplicationSessions: async () => storage.catalog.directoryReferences() });
+    await first.runtime.start();
+    await first.runtime.cleanup(directory);
+    expect(await fs.readFile(screenshot, 'utf8')).toBe('screenshot bytes');
+    await first.runtime.stop();
+    storage.close();
+    storage = createConversationStorage(dataDir);
+    try {
+      const { runtime, logger, list } = makeRuntime({ roots: [chats], native: false, readApplicationSessions: async () => storage.catalog.directoryReferences() });
+      await runtime.start();
+      storage.catalog.record(deleted(parent.id));
+      await runtime.processPayload(deleted(parent.id));
+      expect(await fs.readFile(screenshot, 'utf8')).toBe('screenshot bytes');
+      expect(logger.info).not.toHaveBeenCalled();
+      storage.catalog.record(deleted(side.id));
+      await runtime.processPayload(deleted(side.id));
+      expect(await exists(directory)).toBe(false);
+      expect(list).not.toHaveBeenCalled();
+      expect(logger.info).toHaveBeenCalledExactlyOnceWith('[chat-directories] removed', {
+        directory, trigger: { type: 'session-deleted', sessionID: side.id }, removedAt: expect.any(String),
+      });
+    } finally { storage.close(); }
+  });
   it('HTTP cleanup keeps hidden, archived and draft Antigravity references from the host index', async () => {
     const { root, chats, directory, screenshot } = await fixture();
     const storage = createConversationStorage(path.join(root, 'data'));
@@ -82,7 +114,6 @@ describe('managed chat directory cleanup', () => {
       const { runtime } = makeRuntime({ roots: [chats], readApplicationSessions: async () => storage.catalog.directoryReferences('antigravity') });
       await runtime.onConnected();
       const app = express();
-      app.use(express.json());
       registerChatDirectoryRoutes(app, runtime);
       for (const id of ['ses_ag_parent', 'ses_ag_draft', 'ses_ag_side']) {
         await request(app).post('/api/chat-directories/cleanup').send({ directory }).expect(200, { accepted: true });
@@ -269,7 +300,9 @@ describe('managed chat directory cleanup', () => {
     const { chats, directory, screenshot } = await fixture();
     const draft = path.join(chats, '2026-11-10', `session-${randomUUID()}`);
     await fs.mkdir(draft);
-    const { runtime, list } = makeRuntime({ roots: [chats] });
+    const { runtime, list, createClient } = makeRuntime({ roots: [chats] });
+    await runtime.start();
+    expect(createClient).not.toHaveBeenCalled();
     await runtime.onConnected();
     await runtime.processPayload(deleted('unknown-session'));
     expect(await exists(draft)).toBe(true);
