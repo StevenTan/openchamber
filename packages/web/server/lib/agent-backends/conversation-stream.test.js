@@ -115,12 +115,12 @@ test('shared SSE and WebSocket streams deliver native and OpenCode events with r
   await probeStarted.promise;
   const progress = (await host.backend.messages(session.id, { order: 'asc' })).items.at(-1)?.parts.find(part => part.type === 'tool' && part.tool === 'openchamber_execute');
   assert.equal(progress?.state.status, 'running');
-  assert.equal(progress?.state.metadata?.openchamberToolCalls?.[0]?.tool, 'fetch');
-  assert.equal(progress?.state.metadata?.openchamberToolCalls?.[0]?.status, 'running');
+  const fetchPart = (await host.backend.messages(session.id, { order: 'asc' })).items.at(-1)?.parts.find(part => part.type === 'tool' && part.tool === 'webfetch');
+  assert.equal(fetchPart?.state.status, 'running');
   const finishTool = Promise.withResolvers();
   const context = host.toolOptions.applicationContext({ _meta: { 'ai.opencode/sessionID': session.id }, requestId: 'mcp-call', signal: controller.signal });
   const tool = context.record('file', 'edit', { path: 'code.txt' }, () => finishTool.promise);
-  await untilEvent(event => event.type === 'message.parts.replaced' && event.properties.parts.some(part => part.type === 'tool' && part.tool === 'file_edit' && part.state.status === 'running'));
+  await untilEvent(event => event.type === 'message.part.updated' && event.properties.part.tool === 'file_edit' && event.properties.part.state.status === 'running');
   await host.input.deliver(session.id, directory, { type: 'context', context: { id: 'msg_answer', text: 'Steer now', description: 'Question answer', metadata: { question: 'second' }, delivery: 'steer' } });
   finishProbe.resolve();
   await fetching;
@@ -143,7 +143,8 @@ test('shared SSE and WebSocket streams deliver native and OpenCode events with r
   const script = ordered[4].parts.find(part => part.type === 'tool' && part.tool === 'openchamber_execute');
   assert.equal(script.state.status, 'completed');
   assert.match(script.state.output, /42/);
-  assert.deepEqual(script.state.metadata.openchamberToolCalls.map(call => ({ tool: call.tool, status: call.status })), [{ tool: 'fetch', status: 'completed' }]);
+  assert.equal(script.state.metadata.completedTools, 2);
+  assert.equal(ordered[4].parts.find(part => part.id === fetchPart.id)?.state.status, 'completed');
   assert.equal(ordered[6].parts.some(part => part.type === 'tool'), false);
   assert.ok(ordered[4].parts.some(part => part.type === 'tool' && part.tool === 'probe_check' && part.state.status === 'completed'));
   assert.ok(ordered[6].parts[0].text.endsWith('Steer now'));

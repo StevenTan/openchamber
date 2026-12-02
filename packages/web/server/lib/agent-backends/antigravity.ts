@@ -77,7 +77,8 @@ export function createAntigravityBackend(options: Options) {
   };
   const save = async (session: StoredConversation, turn?: AcpTurn) => { history().save(session, turn); };
   const refreshUsage = (session: StoredConversation, turn: AcpTurn) => {
-    const usage = readAntigravityUsage(path.join(root, 'profile', 'antigravity-acp', 'conversations', `${session.nativeID}.db`));
+    const usage = readAntigravityUsage(path.join(root, 'profile', 'antigravity-acp', 'conversations', `${session.nativeID}.db`),
+      session.tokens && turn.inputs[0] ? { inputIndex: turn.inputs[0].nativeIndex, tokens: session.tokens } : undefined);
     if (!usage) return;
     session.tokens = usage.sessionTokens;
     const inputs = new Set(turn.inputs.map(input => input.nativeIndex));
@@ -118,7 +119,7 @@ export function createAntigravityBackend(options: Options) {
     const turn = active.get(session.id);
     if (!turn) return;
     const messageID = options.runtime.owner(session.id)?.messageID;
-    const message = messageID && options.runtime.message(session.id, messageID);
+    const message = messageID && options.runtime.messageTail(session.id, messageID);
     if (message) options.runtime.publish(antigravityChunk(message, notification.update), session.directory);
     options.publish({ type: 'update', sessionID: session.id, directory: session.directory, turnID: turn.id, update: notification.update, turn, session });
   };

@@ -1,5 +1,5 @@
 import { CodeMode, Extension, Tool } from "@opencode/codemode";
-import { Cause, Effect, Exit, Predicate, Schema } from "effect";
+import { Effect, Predicate, Schema } from "effect";
 import { display } from "./fetch.js";
 
 export interface ScriptTool {
@@ -10,64 +10,46 @@ export interface ScriptTool {
   output: Tool.SchemaType;
   execute(input: Schema.Json): Effect.Effect<{
     value: Schema.Json;
-    text: string;
-    metadata?: Schema.JsonObject | undefined;
     files?: Array<{ type: "file"; uri: string; mime: string }>;
   }, unknown>;
 }
 export interface ScriptCall {
+  id: string;
   tool: string;
   input: Schema.Json;
   status: "running" | "completed" | "error";
   time: { start: number; end?: number };
-  output?: string;
-  error?: string;
-  metadata?: Schema.JsonObject | undefined;
 }
 
-export function scriptRuntime(tools: readonly ScriptTool[], progress: (calls: ScriptCall[]) => Effect.Effect<void>, extensions: readonly Extension.Extension[] = []) {
-  const calls: ScriptCall[] = [];
+export function scriptRuntime(tools: readonly ScriptTool[], progress: (update: { completedTools: number; fetchCall?: ScriptCall }) => Effect.Effect<void>, extensions: readonly Extension.Extension[] = []) {
+  let completedTools = 0;
+  let nextFetch = 0;
   const files: Array<{ type: "file"; uri: string; mime: string }> = [];
   const networkCalls = new WeakMap<object, ScriptCall>();
   const runtime = CodeMode.make({ extensions, hooks: {
     "extension.before": call => Effect.gen(function* () {
       if (call.name !== "fetch") return;
-      const row: ScriptCall = { tool: "fetch", input: display(call.args), status: "running", time: { start: Date.now() } };
-      calls.push(row);
+      const row: ScriptCall = { id: String(nextFetch++), tool: "fetch", input: display(call.args), status: "running", time: { start: Date.now() } };
       networkCalls.set(call, row);
-      yield* progress(calls);
+      yield* progress({ completedTools, fetchCall: row });
     }),
     "extension.after": (call, result) => Effect.gen(function* () {
       const row = networkCalls.get(call);
       if (!row) return;
       row.status = result.status === "success" ? "completed" : "error";
       row.time.end = Date.now();
-      yield* progress(calls);
+      yield* progress({ completedTools: ++completedTools, fetchCall: row });
     }),
   }, tools: Object.fromEntries(tools.map(tool => [tool.path, Tool.make({
     description: tool.description, input: tool.input, output: tool.output,
     execute: input => Effect.gen(function* () {
       const args = yield* Schema.decodeUnknownEffect(Schema.Json)(input);
-      const call: ScriptCall = { tool: tool.id, input: args, status: "running", time: { start: Date.now() } };
-      calls.push(call);
-      yield* progress(calls);
       return yield* tool.execute(args).pipe(
         Effect.tap(result => Effect.sync(() => {
-          call.status = "completed";
-          call.output = result.text;
-          call.metadata = result.metadata;
           files.push(...result.files ?? []);
         })),
         Effect.map(result => result.value),
-        Effect.onExit(exit => Effect.gen(function* () {
-          call.time.end = Date.now();
-          if (Exit.isFailure(exit)) {
-            call.status = "error";
-            const error = Cause.squash(exit.cause);
-            call.error = error instanceof Error ? error.message : String(error);
-          }
-          yield* progress(calls);
-        })),
+        Effect.onExit(() => progress({ completedTools: ++completedTools })),
       );
     }),
   })])) });
@@ -77,7 +59,7 @@ export function scriptRuntime(tools: readonly ScriptTool[], progress: (calls: Sc
     result: !result.ok && result.error.kind === "UnknownTool" ? {
       ...result, error: { ...result.error, suggestions: ["Use a JavaScript tools path listed in the execute description and the arguments from its direct tool definition."] },
     } : result,
-    calls, files,
+    completedTools, files,
   }))) };
 }
 

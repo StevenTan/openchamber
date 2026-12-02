@@ -105,7 +105,7 @@ export function createTurnDiffRuntime(dataDir: string, storage: ConversationStor
     current: (sessionID: string) => active.get(sessionID),
     begin: (context: TurnContext) => serial(context.sessionID, async () => {
       active.set(context.sessionID, context);
-      if (!storage.diff(context.sessionID, context.turnID)) storage.saveDiff({ version: 1, sessionID: context.sessionID, turnID: context.turnID, revision: 0, files: [], directory: context.directory });
+      if (!storage.diff(context.sessionID, context.turnID, false)) storage.saveDiff({ version: 1, sessionID: context.sessionID, turnID: context.turnID, revision: 0, files: [], directory: context.directory });
     }),
     before: (sessionID: string, paths: string[]) => serial(sessionID, async () => {
       let turn: Turn | undefined;
@@ -163,7 +163,7 @@ export function createTurnDiffRuntime(dataDir: string, storage: ConversationStor
         const manifest = path.join(directory, name, 'manifest.json');
         const stored = activeSchema.parse(await readJson(manifest, activeSchema));
         const current = turns.get(key(stored)) ?? stored;
-        const record = storage.diff(stored.sessionID, stored.turnID);
+        const record = storage.diff(stored.sessionID, stored.turnID, false);
         if (current.dirty || !record || record.files?.some(file => file.error)) continue;
         await fs.rm(path.dirname(manifest), { recursive: true });
         turns.delete(key(stored));

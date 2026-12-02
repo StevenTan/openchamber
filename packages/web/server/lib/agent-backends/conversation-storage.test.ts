@@ -8,6 +8,7 @@ import type { MessageRecord } from '@openchamber/sdk/conversations/http';
 import { createConversationStorage } from './conversation-storage.js';
 import { createAntigravityStorage, type StoredConversation } from './antigravity-storage.js';
 import type { Session } from '@openchamber/sdk/conversations/model';
+import { createConversationRuntime } from './conversation-runtime.js';
 
 test('conversation databases isolate history and diffs while only five remain open', async t => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'conversation-storage-'));
@@ -116,4 +117,49 @@ test('the shared index persists owned metadata, native identities and filtered s
   assert.equal(storage.index.get('SELECT native_id FROM conversations WHERE id = ?', ['adopted'])?.native_id, 'native-id');
   storage.remove('adopted');
   assert.equal(storage.catalog.get('adopted'), undefined);
+});
+
+test('large file patches share compressed content and load only for an exact message read', async t => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'conversation-patches-'));
+  let storage = createConversationStorage(directory);
+  t.after(async () => { storage.close(); await fs.rm(directory, { recursive: true }); });
+  const body = '@@ -1 +0,0 @@\n-' + 'x'.repeat(128 * 1024) + '\n';
+  const patch = '--- a/file\n+++ /dev/null\n' + body;
+  const record: MessageRecord = { info: { id: 'message', sessionID: 'session', role: 'assistant', agent: 'test', providerID: 'test', modelID: 'test', time: { created: 1 } },
+    parts: [{ id: 'tool', sessionID: 'session', messageID: 'message', callID: 'call', type: 'tool', tool: 'file_patch', state: { status: 'completed', input: {}, output: 'Deleted file', time: { start: 1, end: 2 }, metadata: { openchamberActivityID: 'call', files: [{ file: 'file', status: 'deleted', patch }] } } }] };
+  storage.saveMessages([record]);
+  storage.saveDiff({ version: 1, sessionID: 'session', turnID: 'turn', files: [{ file: 'file', status: 'deleted', patch: 'diff --git a/file b/file\n--- a/file\n+++ /dev/null\n' + body }] });
+  assert.equal(storage.session('session', db => db.get('SELECT COUNT(*) AS count FROM patch_contents')?.count), 1);
+  const preview = storage.messages('session', {}).items[0]?.parts[0];
+  assert.ok(preview?.type === 'tool' && preview.state.status === 'completed');
+  assert.deepEqual(preview.state.metadata?.openchamberContentShell, { chars: patch.length });
+  assert.ok(JSON.stringify(preview).length < 1000);
+  assert.deepEqual(storage.message('session', 'message'), record);
+  storage.close();
+  storage = createConversationStorage(directory);
+  storage.copy('session', 'copy');
+  storage.remove('session');
+  assert.equal(storage.diff('copy', 'turn')?.files?.[0]?.patch?.endsWith(body), true);
+  assert.deepEqual(storage.message('copy', 'message')?.parts, record.parts);
+});
+
+test('text increments persist without rewriting message or sibling tool content and survive reopen', async t => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'conversation-increments-'));
+  let storage = createConversationStorage(directory);
+  t.after(async () => { storage.close(); await fs.rm(directory, { recursive: true }); });
+  const record: MessageRecord = { info: { id: 'message', sessionID: 'session', role: 'user', time: { created: 1 } }, parts: [{ id: 'text', messageID: 'message', sessionID: 'session', type: 'text', text: '' }] };
+  storage.saveMessages([record]);
+  const runtime = createConversationRuntime(storage);
+  for (let i = 0; i < 100; i++) runtime.publish([{ type: 'message.part.delta', properties: { sessionID: 'session', messageID: 'message', partID: 'text', field: 'text', delta: 'x'.repeat(1024) } }], directory);
+  storage.session('session', db => {
+    assert.ok(Number(db.get('SELECT length(data) AS bytes FROM messages')?.bytes) < 200);
+    assert.equal(db.get("SELECT json_extract(data, '$.text') AS text FROM message_parts")?.text, '');
+    assert.deepEqual({ ...db.get('SELECT COUNT(*) AS count, SUM(length(delta)) AS bytes FROM message_deltas') }, { count: 100, bytes: 102400 });
+  });
+  storage.close();
+  storage = createConversationStorage(directory);
+  assert.deepEqual(storage.message('session', 'message')?.parts, [{ ...record.parts[0], text: 'x'.repeat(102400) }]);
+  storage.savePart(record.info, { id: 'text', messageID: 'message', sessionID: 'session', type: 'text', text: 'Authoritative text' });
+  assert.equal(storage.session('session', db => db.get('SELECT COUNT(*) AS count FROM message_deltas')?.count), 0);
+  assert.deepEqual(storage.message('session', 'message')?.parts, [{ ...record.parts[0], text: 'Authoritative text' }]);
 });

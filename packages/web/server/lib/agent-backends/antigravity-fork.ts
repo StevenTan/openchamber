@@ -75,10 +75,12 @@ export function copyAntigravityHistory(storage: ConversationStorage, from: strin
           storage.saveDiff({ ...diff, sessionID: to, turnID: turn.id });
         }
       }
-      const records = db.all('SELECT id, data FROM messages ORDER BY turn_sequence, ordinal');
-      db.run('DELETE FROM messages');
-      for (const row of records) {
+      const records = db.all('SELECT data FROM messages ORDER BY turn_sequence, ordinal').map(row => {
         const record: MessageRecord = JSON.parse(z.string().parse(row.data));
+        return storage.hydrate(to, record.info);
+      });
+      db.run('DELETE FROM messages');
+      for (const record of records) {
         const messageID = remap(record.info.id);
         record.info = { ...record.info, id: messageID, sessionID: to };
         record.parts = record.parts.map(part => {

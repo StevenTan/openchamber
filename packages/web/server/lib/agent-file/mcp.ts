@@ -25,7 +25,7 @@ export function createFileMcpRuntime(permissions: ToolPermissions, resolveContex
     server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: fileTools }));
     server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
       const context = resolveContext(extra);
-      return recordMcpCall(context, 'file', request.params.name, request.params.arguments ?? {}, async () => {
+      return recordMcpCall(context, 'file', request.params.name, request.params.arguments ?? {}, async reportProgress => {
         const { sessionID } = context;
         const session = await permissions.session(sessionID);
         const { directory, projectDirectory } = session;
@@ -57,12 +57,14 @@ export function createFileMcpRuntime(permissions: ToolPermissions, resolveContex
         }
         const operation = Effect.tryPromise({ try: async () => {
           const changes = await prepareFileMutation(call, directory);
-          await session.assert({ action: 'edit', resources, save: ['*'], metadata: { files: changes.map(fileDiff) } }, extra.signal);
+          const files = changes.map(fileDiff);
+          await session.assert({ action: 'edit', resources, save: ['*'], metadata: { files } }, extra.signal);
           const capture = await turnDiffs.before(sessionID, paths);
           let openchamberTurnDiff;
           try { await applyFileChanges(changes, extra.signal); }
           finally { openchamberTurnDiff = await turnDiffs.after(capture); }
-          return { message: 'Success. Updated the following files:\n' + changes.map(change => change.file).join('\n'), files: changes.map(fileDiff), openchamberTurnDiff };
+          await reportProgress({ files, openchamberTurnDiff });
+          return { message: 'Success. Updated the following files:\n' + changes.map(change => change.file).join('\n'), files: files.map(({ patch: _patch, ...file }) => file), openchamberTurnDiff };
         }, catch: error => error });
         const result = await Effect.runPromise(fileCallPaths(call, directory).sort().reduceRight((effect, file) => withLock(file)(effect), operation), { signal: extra.signal });
         return { structuredContent: result, content: [{ type: 'text', text: JSON.stringify(result) }] };

@@ -9,17 +9,19 @@ const emptyTokens = (): AcpTokenUsage => ({ input: 0, output: 0, reasoning: 0, c
 const nested = (fields: Map<number, number | Uint8Array>, key: number) => parseProto(z.instanceof(Uint8Array).parse(fields.get(key) ?? new Uint8Array()));
 const count = (fields: Map<number, number | Uint8Array>, key: number) => z.number().parse(fields.get(key) ?? 0);
 
-export function readAntigravityUsage(dbPath: string) {
+export function readAntigravityUsage(dbPath: string, previous?: { inputIndex: number; tokens: AcpTokenUsage }) {
   if (!existsSync(dbPath)) return undefined;
   const db = new DatabaseSync(dbPath, { readOnly: true });
   try {
-    const sessionTokens = emptyTokens();
-    const inputs = db.prepare('SELECT metadata FROM steps WHERE step_type = 14 ORDER BY idx').all().map(row => {
+    const sessionTokens = previous ? structuredClone(previous.tokens) : emptyTokens();
+    const inputOffset = previous?.inputIndex ?? 0;
+    const inputs = db.prepare('SELECT metadata FROM steps WHERE step_type = 14 ORDER BY idx LIMIT -1 OFFSET ?').all(inputOffset).map(row => {
       const metadata = parseProto(z.instanceof(Uint8Array).parse(row.metadata));
       return count(nested(metadata, 20), 3);
     });
     const samples: AcpInputUsage[] = [];
-    for (const row of db.prepare('SELECT idx, data FROM gen_metadata ORDER BY idx').iterate()) {
+    if (previous && inputs.length === 0) return { samples, sessionTokens };
+    for (const row of db.prepare('SELECT idx, data FROM gen_metadata WHERE idx >= ? ORDER BY idx').iterate(previous ? inputs[0] ?? 0 : 0)) {
       const generation = z.number().parse(row.idx);
       const chat = nested(parseProto(metadataRow.parse(row).data), 1);
       const usage = nested(chat, 4);
@@ -32,7 +34,7 @@ export function readAntigravityUsage(dbPath: string) {
       if (tokens.input + tokens.cache.read + tokens.cache.write === 0) continue;
       const model = chat.get(19);
       const modelID = model instanceof Uint8Array ? Buffer.from(model).toString('utf8') : undefined;
-      samples.push({ generation, inputIndex: inputs.findLastIndex(start => start <= generation),
+      samples.push({ generation, inputIndex: inputOffset + inputs.findLastIndex(start => start <= generation),
         ...modelID && { modelID }, tokens,
         context: { used: tokens.input + tokens.cache.read + tokens.cache.write, limit: count(nested(nested(chat, 9), 10), 4) },
       });

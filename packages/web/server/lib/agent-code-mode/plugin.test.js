@@ -22,6 +22,7 @@ import { createToolPermissions } from '../agent-tool/permissions.js';
 import { createOpenChamberControlService } from '../openchamber-control/service.js';
 import { createSecretFiles } from '../openchamber-control/secret-request.js';
 import { fileTools } from '../agent-file/contracts.js';
+import { createToolActivity } from '../agent-tool/activity.js';
 
 const cleanup = [];
 afterEach(async () => { for (const close of cleanup.splice(0).reverse()) await close(); vi.unstubAllEnvs(); });
@@ -40,7 +41,12 @@ async function fixture({ pluginOptions, events = Stream.never, ...dependencies }
   cleanup.push(() => turnDiffs.close());
   await turnDiffs.begin({ sessionID: 'session', turnID: 'message', directory });
   let listener;
-  const runtime = createAgentToolRuntime({ resolveMcpContext: resolveOpenCodeMcpContext, crypto,
+  const recorded = new Map();
+  const activity = createToolActivity({ changed: async (_sessionID, call) => { recorded.set(call.id, structuredClone(call)); } });
+  const runtime = createAgentToolRuntime({ resolveMcpContext: extra => {
+    const context = resolveOpenCodeMcpContext(extra);
+    return { ...context, record: activity.record(context.sessionID, context.callID, { messageID: 'message' }) };
+  }, crypto,
     resolveSessionDirectory: async () => directory, getActivePort: () => listener.address().port, permissions: policy,
     turnDiffs,
     ...dependencies,
@@ -93,7 +99,7 @@ async function fixture({ pluginOptions, events = Stream.never, ...dependencies }
     await sessionHooks.get(hook)(event);
     return event;
   };
-  return { directory, client, tools, permissions, policy, skills, skillDirectories, request, toolHooks, run, invoke, sessionHooks, turnDiffs, progress, runtime, url: `http://127.0.0.1:${listener.address().port}/page` };
+  return { directory, client, tools, permissions, policy, skills, skillDirectories, request, toolHooks, run, invoke, sessionHooks, turnDiffs, progress, recorded, runtime, url: `http://127.0.0.1:${listener.address().port}/page` };
 }
 
 it('discovers execute with script paths and uses direct tools for parameter definitions', async () => {
@@ -130,15 +136,38 @@ it('runs shared MCP files and commands concurrently with structured output, prog
   expect(result.output.ok).toBe(true);
   expect(result.output.value[1]).toMatchObject({ status: 'completed', output: 'command-proof', exit_code: 0 });
   expect(await fs.readFile(path.join(f.directory, 'probe.txt'), 'utf8')).toBe('MCP_BODY');
-  expect(result.metadata.openchamberToolCalls).toMatchObject([{ tool: 'file_write', status: 'completed', metadata: { files: [{ file: 'probe.txt' }] } }, { tool: 'openchamber_commands_exec_command', status: 'completed' }]);
-  expect(result.metadata.openchamberToolCalls.map(call => call.input.toolSummary)).toEqual(['Write probe', 'Run probe']);
+  expect(result.metadata).toEqual({ completedTools: 2 });
+  expect([...f.recorded.values()].filter(call => call.name === 'write' || call.name === 'exec_command').map(call => call.completed)).toEqual([expect.any(Number), expect.any(Number)]);
   expect((await f.run('return await tools.openchamber_commands.exec_command({cmd:"printf invalid",unknownArgument:true});')).output.ok).toBe(false);
-  expect(f.progress.some(update => update.toolCalls.some(call => call.status === 'running'))).toBe(true);
+  expect(f.progress.some(update => update.completedTools === 2)).toBe(true);
   expect((await f.turnDiffs.read('session', 'message')).files).toMatchObject([{ file: 'probe.txt', status: 'added' }]);
   const image = 'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEUlEQVR4nGP4z8AARGDiPwMAHfAD/aAzCYkAAAAASUVORK5CYII=';
   await fs.writeFile(path.join(f.directory, 'image.png'), Buffer.from(image, 'base64'));
   const viewed = await f.run('return await tools.file.view_image({path:"image.png"});');
   expect(viewed.content).toContainEqual({ type: 'file', mime: 'image/png', uri: `data:image/png;base64,${image}` });
+});
+
+it('bounds model output and preserves the complete structured result in a readable file', async () => {
+  const f = await fixture();
+  const result = await f.invoke('openchamber_execute', { code: 'return "x".repeat(1024 * 1024);', max_output_tokens: 256 });
+  expect(result.output).toMatchObject({ ok: true, truncated: true, outputFile: expect.any(String) });
+  expect(JSON.stringify(result.output).length).toBeLessThan(1600);
+  expect(JSON.parse(await fs.readFile(result.output.outputFile, 'utf8')).value).toBe('x'.repeat(1024 * 1024));
+});
+
+it('reports constant-size progress while nested services record their own results', async () => {
+  const f = await fixture();
+  await f.run('await tools.openchamber_commands.store({key:"sample",value:"x".repeat(4096)});');
+  const sizes = [];
+  for (const count of [20, 40]) {
+    f.progress.length = 0;
+    const result = await f.run(`for (let i = 0; i < ${count}; i++) await tools.openchamber_commands.load({key:"sample"}); return 1;`);
+    expect(result.output.value).toBe(1);
+    expect(result.metadata).toEqual({ completedTools: count });
+    expect(f.progress).toHaveLength(count);
+    sizes.push(f.progress.reduce((sum, value) => sum + Buffer.byteLength(JSON.stringify(value)), 0));
+  }
+  expect(sizes[1]).toBeLessThan(sizes[0] * 2.2);
 });
 
 it('shares control, schedule and terminal calls between direct MCP and scripts with session identity and permissions', async () => {
@@ -158,7 +187,8 @@ it('shares control, schedule and terminal calls between direct MCP and scripts w
     expect(directory).toBe(f.directory);
     expect(options).toMatchObject({ contextSessionId: 'session', contextCallId: expect.any(String), signal: expect.any(AbortSignal) });
   }
-  expect(result.metadata.openchamberToolCalls.map(call => call.metadata.openchamber.action)).toEqual(['session.list', 'schedule.list', 'terminal.list']);
+  expect(result.metadata).toEqual({ completedTools: 3 });
+  expect([...f.recorded.values()].filter(call => ['control', 'schedule', 'terminal'].includes(call.name)).map(call => call.metadata.openchamber.action)).toEqual(['session.list', 'session.list', 'schedule.list', 'terminal.list']);
   f.permissions.push({ action: 'openchamber', resource: '*', effect: 'deny' });
   const count = executeAction.mock.calls.length;
   expect((await f.run('return await tools.openchamber.control({action:"session.list"});')).output.ok).toBe(false);

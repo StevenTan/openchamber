@@ -10,7 +10,9 @@ import type { ToolPermissions } from '../agent-tool/permissions.js';
 import { DIRECT_CONTROL_MCP_TOOLS } from '../agent-tool/control-mcp.js';
 import { scriptRuntime, scriptOutput, type ScriptTool, type ScriptCall } from './src/execution.js';
 import { fetchExtension } from './src/fetch.js';
-import { toolResultMetadata } from '../agent-tool/tool-metadata.js';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { truncateOutput } from '../agent-command/src/output.js';
 
 export interface CodeModeSource {
   namespace: string;
@@ -19,7 +21,7 @@ export interface CodeModeSource {
   enabled?(): boolean;
 }
 
-const input = z.object({ code: z.string() });
+const input = z.object({ code: z.string(), max_output_tokens: z.number().int().min(0).default(10000) });
 const json = Schema.decodeUnknownSync(Schema.Json);
 const object = Schema.decodeUnknownSync(Schema.JsonObject);
 
@@ -55,7 +57,7 @@ export function createCodeModeMcpRuntime(
     server.setRequestHandler(ListToolsRequestSchema, async () => {
       const entries = await inventory();
       const scriptEntries = entries.filter(entry => entry.namespace !== 'openchamber' || !DIRECT_CONTROL_MCP_TOOLS.includes(entry.tool.name));
-      const tool: Tool = { name: 'execute', inputSchema: { type: 'object', properties: { code: { type: 'string' } }, required: ['code'], additionalProperties: false }, outputSchema: { type: 'object' },
+      const tool: Tool = { name: 'execute', inputSchema: { type: 'object', properties: { code: { type: 'string' }, max_output_tokens: { type: 'integer', minimum: 0, default: 10000, description: 'Approximate text output budget. Larger results are saved to outputFile for selective reading with command tools.' } }, required: ['code'], additionalProperties: false }, outputSchema: { type: 'object' },
         description: [
           'Run JavaScript with { code }. Await calls whose results matter; run independent calls with Promise.allSettled. Return the results needed for reasoning. Pending calls stop when the script ends.',
           'Use each direct tool definition for its purpose and JSON arguments. Call the same arguments through tools.<namespace>.<tool>(args). The direct name is <namespace>_<tool>, optionally prefixed with mcp_. For example, mcp_openchamber_commands_exec_command maps to tools.openchamber_commands.exec_command. The available paths are listed below.',
@@ -86,7 +88,7 @@ export function createCodeModeMcpRuntime(
           const text = result.content.filter(part => part.type === 'text').map(part => part.text).join('\n');
           if (result.isError) throw new Error(text);
           const value = json(result.structuredContent ?? (text || null));
-          return { value, text, metadata: toolResultMetadata(entry.namespace, entry.tool.name, value, args),
+          return { value,
             files: result.content.filter(part => part.type === 'image').map(part => ({ type: 'file' as const, uri: `data:${part.mimeType};base64,${part.data}`, mime: part.mimeType })),
           };
         }, catch: error => error })));
@@ -94,20 +96,31 @@ export function createCodeModeMcpRuntime(
           (url, metadata) => Effect.tryPromise({ try: signal => policy.assert({ action: 'webfetch', resources: [url], save: ['*'], metadata }, signal), catch: error => error }),
           url => policy.denied('webfetch', url) ? Effect.fail(new Error(`Permission denied: webfetch ${url}`)) : Effect.void,
         );
-        const progress = (calls: ScriptCall[]) => Effect.tryPromise({
+        const progress = (update: { completedTools: number; fetchCall?: ScriptCall }) => Effect.tryPromise({
           try: async () => {
-            await reportProgress({ toolCalls: calls, openchamberToolCalls: calls });
+            await reportProgress(object(update));
             if (extra._meta?.progressToken !== undefined) await extra.sendNotification({ method: 'notifications/progress', params: {
-              progressToken: extra._meta.progressToken, progress: calls.filter(call => call.status !== 'running').length,
-              message: JSON.stringify({ toolCalls: calls }),
+              progressToken: extra._meta.progressToken, progress: update.completedTools,
+              message: JSON.stringify({ completedTools: update.completedTools }),
             } });
           }, catch: error => error,
         }).pipe(Effect.orDie);
-        const { result, calls, files } = await Effect.runPromise(scriptRuntime(tools, progress, [network]).execute(input.parse(request.params.arguments).code), { signal: extra.signal });
-        return { structuredContent: object(result), content: [{ type: 'text' as const, text: scriptOutput(result) }, ...files.map(file => {
+        const args = input.parse(request.params.arguments);
+        const { result, completedTools, files } = await Effect.runPromise(scriptRuntime(tools, progress, [network]).execute(args.code), { signal: extra.signal });
+        const fullOutput = scriptOutput(result);
+        const preview = truncateOutput(fullOutput, args.max_output_tokens);
+        let outputFile: string | undefined;
+        if (preview.truncated) {
+          const directory = path.join(policy.directory, '.openchamber', 'tool-output');
+          await fs.mkdir(directory, { recursive: true, mode: 0o700 });
+          outputFile = path.join(directory, `${encodeURIComponent(context.callID)}.json`);
+          await fs.writeFile(outputFile, JSON.stringify(result), { mode: 0o600 });
+        }
+        const visible = outputFile ? { ok: result.ok, truncated: true, outputFile, output: preview.output } : result;
+        return { structuredContent: object(visible), content: [{ type: 'text' as const, text: outputFile ? JSON.stringify(visible) : fullOutput }, ...files.map(file => {
           const comma = file.uri.indexOf(',');
           return { type: 'image' as const, mimeType: file.mime, data: file.uri.slice(comma + 1) };
-        })], _meta: { toolCalls: calls, openchamberToolCalls: calls } };
+        })], _meta: { completedTools, ...outputFile && { outputFile } } };
       });
     });
     return server;

@@ -34,7 +34,11 @@ export function createConversationRuntime(store: ConversationStorage, notify: (e
   };
   const publish = (events: SyncEvent[], directory: string) => {
     for (const event of events) record(event);
-    notify(events, directory);
+    notify(events.map(event => {
+      if (event.type !== 'message.part.updated' || event.properties.part.type !== 'tool') return event;
+      const part = store.displayPart(event.properties.sessionID, event.properties.part.messageID, event.properties.part.id);
+      return part ? { ...event, properties: { ...event.properties, part } } : event;
+    }), directory);
   };
   return {
     record, publish, userInput,
@@ -64,7 +68,7 @@ export function createConversationRuntime(store: ConversationStorage, notify: (e
       if (event.type !== 'message.part.updated' && event.type !== 'message.part.delta' && event.type !== 'message.tool.transition') return event;
       const messageID = event.type === 'message.part.updated' ? event.properties.part.messageID : event.properties.messageID;
       const partID = event.type === 'message.part.updated' ? event.properties.part.id : event.properties.partID;
-      const part = store.message(event.properties.sessionID, messageID)?.parts.find(item => item.id === partID);
+      const part = store.part(event.properties.sessionID, messageID, partID);
       return part?.type === 'tool' && part.state.status !== 'pending' && part.state.metadata?.openchamberActivityID ? undefined : event;
     },
     stageContext(sessionID: string, input: ConversationContext) {
@@ -93,13 +97,15 @@ export function createConversationRuntime(store: ConversationStorage, notify: (e
       return values;
     },
     tool(sessionID: string, call: AgentToolCall & { messageID: string }, directory: string) {
-      const partID = call.partID ?? `host_tool_${call.id}`;
-      const message = store.message(sessionID, call.messageID);
-      if (!message) throw new Error('Tool activity has no assistant message');
-      const base = { sessionID, messageID: message.info.id };
+      const info = store.messageInfo(sessionID, call.messageID);
+      if (!info) throw new Error('Tool activity has no assistant message');
+      const recorded = store.toolPart(sessionID, call.messageID, call.callID, `${call.namespace}_${call.name}`);
+      const partID = recorded?.id ?? call.partID ?? `host_tool_${call.id}`;
+      const base = { sessionID, messageID: info.id };
       const output = call.result?.content.filter(item => item.type === 'text').map(item => item.text).join('\n') ?? '';
-      const recorded = message.parts.find(item => item.id === partID);
       const metadata = z.record(z.string(), z.json()).parse({ ...recorded?.type === 'tool' && recorded.state.status !== 'pending' && recorded.state.metadata, ...call.result?._meta, ...call.metadata, openchamberActivityID: call.id });
+      const fetchCall = z.object({ id: z.string(), input: z.record(z.string(), z.json()), status: z.enum(['running', 'completed', 'error']), time: z.object({ start: z.number(), end: z.number().optional() }) }).optional().parse(metadata.fetchCall);
+      delete metadata.fetchCall;
       if (call.namespace === 'openchamber' && call.name === 'execute') {
         for (const key of ['toolCalls', 'openchamberToolCalls']) {
           const calls = z.array(z.object({ tool: z.string() }).catchall(z.json())).optional().parse(metadata[key]);
@@ -112,15 +118,20 @@ export function createConversationRuntime(store: ConversationStorage, notify: (e
         state: error !== undefined ? { status: 'error', input, error, metadata, time: { start: call.started, end: call.completed ?? call.started } }
           : call.completed ? { status: 'completed', input, output, metadata, time: { start: call.started, end: call.completed }, attachments: (call.result?.content ?? []).filter(item => item.type === 'image').map((item, index) => ({ ...base, type: 'file', id: `${call.id}_${index}`, mime: z.string().parse(item.mimeType), url: `data:${item.mimeType};base64,${item.data}` })) }
             : { status: 'running', input, metadata, time: { start: call.started } } };
-      const native = message.parts.find(item => item.type === 'tool' && item.callID === call.callID && item.tool === part.tool && item.id !== part.id);
-      const parts: Part[] = [...message.parts.filter(item => item.id !== part.id && item.id !== native?.id), part];
-      const position = message.parts.findIndex(item => item.id === part.id || item.id === native?.id);
-      if (position !== -1) { parts.pop(); parts.splice(position, 0, part); }
-      publish([{ type: 'message.parts.replaced', properties: { sessionID, messageID: message.info.id, parts } }], directory);
+      const events: SyncEvent[] = [{ type: 'message.part.updated', properties: { sessionID, part } }];
+      if (fetchCall) {
+        const id = `host_fetch_${call.callID}_${fetchCall.id}`;
+        const fetchPart: ToolPart = { ...base, id, callID: id, type: 'tool', tool: 'webfetch', state: fetchCall.status === 'error'
+          ? { status: 'error', input: fetchCall.input, error: 'Fetch failed', metadata: { openchamberActivityID: id }, time: { start: fetchCall.time.start, end: z.number().parse(fetchCall.time.end) } }
+          : fetchCall.status === 'completed' ? { status: 'completed', input: fetchCall.input, output: '', metadata: { openchamberActivityID: id }, time: { start: fetchCall.time.start, end: z.number().parse(fetchCall.time.end) } }
+            : { status: 'running', input: fetchCall.input, metadata: { openchamberActivityID: id }, time: { start: fetchCall.time.start } } };
+        events.push({ type: 'message.part.updated', properties: { sessionID, part: fetchPart } });
+      }
+      publish(events, directory);
     },
-    mergeMessages(records: MessageRecord[]) {
+    mergeMessages(records: MessageRecord[], whole = true) {
       return records.map(message => {
-        const existing = store.message(message.info.sessionID, message.info.id);
+        const existing = store.message(message.info.sessionID, message.info.id, whole);
         return existing ? mergeToolActivity(message, existing) : message;
       });
     },
@@ -130,11 +141,11 @@ export function createConversationRuntime(store: ConversationStorage, notify: (e
         const page = await read(cursor);
         for (const message of page.items) {
           const callIDs = message.parts.flatMap(part => part.type === 'tool' ? [part.callID] : []);
-          const source = store.readSession(from, db => db.get(`SELECT messages.data FROM messages,
-            json_each(messages.data, '$.parts') AS part WHERE json_extract(part.value, '$.type') = 'tool'
-            AND json_extract(part.value, '$.callID') IN (SELECT value FROM json_each(?)) LIMIT 1`, [JSON.stringify(callIDs)]));
+          const source = store.readSession(from, db => db.get(`SELECT messages.data FROM message_parts JOIN messages ON messages.id = message_parts.message_id WHERE json_extract(message_parts.data, '$.type') = 'tool'
+            AND json_extract(message_parts.data, '$.callID') IN (SELECT value FROM json_each(?)) LIMIT 1`, [JSON.stringify(callIDs)]));
           if (!source) continue;
-          const original: MessageRecord = JSON.parse(z.string().parse(source.data));
+          const saved: MessageRecord = JSON.parse(z.string().parse(source.data));
+          const original = store.hydrate(from, saved.info);
           const copied = { ...original, parts: original.parts.map(part => ({ ...part, sessionID: to, messageID: message.info.id, ...part.type === 'tool' && part.state.status === 'completed' && { state: { ...part.state, ...part.state.attachments && { attachments: part.state.attachments.map(file => ({ ...file, sessionID: to, messageID: message.info.id })) } } } })) };
           const record = mergeToolActivity(message, copied);
           store.saveMessages([record]);
@@ -151,6 +162,7 @@ export function createConversationRuntime(store: ConversationStorage, notify: (e
     },
     messages: store.messages,
     message: store.message,
+    messageTail: store.messageTail,
     remove(id: string) {
       store.remove(id);
     },

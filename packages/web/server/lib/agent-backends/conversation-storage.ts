@@ -7,6 +7,9 @@ import type { SqliteConnection } from '../message-search/sqlite.js';
 import { recordedTurnDiffSchema } from '@openchamber/sdk/agent-backends';
 import { migrateConversationStorage } from './conversation-storage-migration.js';
 import { createConversationIndex } from './conversation-index.js';
+import { readMessagePatches, readPatches, storePatches, patchFilesSchema } from './conversation-patches.js';
+import { initializeMessages, messageTransaction, readMessage, readMessageInfo, readPart, replaceMessageParts, saveMessageInfo, savePart } from './conversation-messages.js';
+import type { Part } from '@openchamber/sdk/conversations/model';
 
 const messageCursor = z.object({ id: z.string(), order: z.enum(['asc', 'desc']), direction: z.literal('next') });
 
@@ -41,7 +44,9 @@ export function createConversationStorage(dataDir: string) {
         );
         CREATE INDEX IF NOT EXISTS turn_model ON turns(session_id, model_id, sequence);
         CREATE TABLE IF NOT EXISTS turn_diffs (turn_id TEXT PRIMARY KEY, data TEXT NOT NULL);
-        CREATE TABLE IF NOT EXISTS context_inputs (id TEXT PRIMARY KEY, data TEXT NOT NULL);`);
+        CREATE TABLE IF NOT EXISTS context_inputs (id TEXT PRIMARY KEY, data TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS patch_contents (id TEXT PRIMARY KEY, data BLOB NOT NULL);`);
+      initializeMessages(db);
     }
     connections.delete(id);
     connections.set(id, db);
@@ -55,17 +60,43 @@ export function createConversationStorage(dataDir: string) {
     readSession,
     copy(from: string, to: string) { session(from, db => db.run('VACUUM INTO ?', [file(to)])); },
     saveMessages(records: MessageRecord[], sequence?: number) {
-      for (const [ordinal, record] of records.entries()) {
-        session(record.info.sessionID, db => db.run(`INSERT INTO messages(session_id, id, turn_sequence, ordinal, data)
-          VALUES (?, ?, COALESCE(?, (SELECT turn_sequence FROM messages WHERE session_id = ? AND id = ?),
-            (SELECT COALESCE(MAX(turn_sequence), 0) + 1 FROM messages WHERE session_id = ?)), ?, ?)
-          ON CONFLICT(session_id, id) DO UPDATE SET turn_sequence = excluded.turn_sequence, ordinal = excluded.ordinal, data = excluded.data`,
-        [record.info.sessionID, record.info.id, sequence ?? null, record.info.sessionID, record.info.id, record.info.sessionID, sequence === undefined ? 0 : ordinal, JSON.stringify(record)]));
-      }
+      for (const [ordinal, record] of records.entries()) session(record.info.sessionID, db => messageTransaction(db, () => {
+        saveMessageInfo(db, record.info, sequence, sequence === undefined ? 0 : ordinal);
+        replaceMessageParts(db, record.info, record.parts);
+      }));
     },
-    message(id: string, messageID: string): MessageRecord | undefined {
-      const row = readSession(id, db => db.get('SELECT data FROM messages WHERE session_id = ? AND id = ?', [id, messageID]));
+    messageInfo(id: string, messageID: string) { return readSession(id, db => readMessageInfo(db, messageID)); },
+    saveInfo(info: MessageRecord['info']) { session(info.sessionID, db => saveMessageInfo(db, info)); },
+    part(id: string, messageID: string, partID: string) { return readSession(id, db => readPart(db, messageID, partID)); },
+    displayPart(id: string, messageID: string, partID: string) {
+      return readSession(id, db => {
+        const info = readMessageInfo(db, messageID);
+        const part = readPart(db, messageID, partID);
+        return info && part ? readMessagePatches(db, { info, parts: [part] }, false).parts[0] : undefined;
+      });
+    },
+    toolPart(id: string, messageID: string, callID: string, tool: string): Part | undefined {
+      const row = readSession(id, db => db.get("SELECT data FROM message_parts WHERE message_id = ? AND json_extract(data, '$.callID') = ? AND json_extract(data, '$.tool') = ? ORDER BY ordinal LIMIT 1", [messageID, callID, tool]));
       return row ? JSON.parse(z.string().parse(row.data)) : undefined;
+    },
+    savePart(info: MessageRecord['info'], part: Part) { session(info.sessionID, db => savePart(db, info, part)); },
+    replaceParts(info: MessageRecord['info'], parts: Part[]) { session(info.sessionID, db => replaceMessageParts(db, info, parts)); },
+    appendDelta(id: string, messageID: string, partID: string, delta: string) {
+      session(id, db => db.run('INSERT INTO message_deltas(message_id, part_id, delta) VALUES (?, ?, ?)', [messageID, partID, delta]));
+    },
+    messageTail(id: string, messageID: string) {
+      return readSession(id, db => {
+        const info = readMessageInfo(db, messageID);
+        if (!info) return undefined;
+        const last = db.get("SELECT id, json_extract(data, '$.type') AS type FROM message_parts WHERE message_id = ? ORDER BY ordinal DESC LIMIT 1", [messageID]);
+        return { info, partCount: Number(db.get('SELECT COUNT(*) AS count FROM message_parts WHERE message_id = ?', [messageID])?.count), lastPart: last ? { id: z.string().parse(last.id), type: z.string().parse(last.type) } : undefined };
+      });
+    },
+    message(id: string, messageID: string, whole = true): MessageRecord | undefined {
+      return readSession(id, db => { const info = readMessageInfo(db, messageID); return info && readMessage(db, info, whole); });
+    },
+    hydrate(id: string, info: MessageRecord['info'], whole = true): MessageRecord {
+      return session(id, db => readMessage(db, info, whole));
     },
     messages(id: string, input: MessageListOptions): MessagePage {
       const position = input.cursor ? messageCursor.parse(JSON.parse(Buffer.from(input.cursor, 'base64url').toString())) : undefined;
@@ -77,17 +108,19 @@ export function createConversationStorage(dataDir: string) {
       const rows = readSession(id, db => db.all(`SELECT data FROM messages WHERE session_id = ? ${anchor}
         ORDER BY turn_sequence ${direction}, ordinal ${direction} LIMIT ?`,
       [id, ...position ? [id, position.id] : [], limit + 1])) ?? [];
-      const items: MessageRecord[] = rows.slice(0, limit).map(row => JSON.parse(z.string().parse(row.data)));
+      const items: MessageRecord[] = rows.slice(0, limit).map(row => { const record: MessageRecord = JSON.parse(z.string().parse(row.data)); return storage.hydrate(id, record.info, false); });
       const last = items.at(-1);
       return { items, cursor: last && rows.length > items.length ? { next: Buffer.from(JSON.stringify({ id: last.info.id, order, direction: 'next' })).toString('base64url') } : {} };
     },
     clearMessages(id: string) { session(id, db => db.run('DELETE FROM messages')); },
     saveDiff(record: z.infer<typeof recordedTurnDiffSchema>) {
-      session(record.sessionID, db => db.run('INSERT INTO turn_diffs(turn_id, data) VALUES (?, ?) ON CONFLICT(turn_id) DO UPDATE SET data = excluded.data', [record.turnID, JSON.stringify(record)]));
+      session(record.sessionID, db => db.run('INSERT INTO turn_diffs(turn_id, data) VALUES (?, ?) ON CONFLICT(turn_id) DO UPDATE SET data = excluded.data', [record.turnID, JSON.stringify({ ...record, files: storePatches(db, patchFilesSchema.parse(record.files ?? [])) })]));
     },
-    diff(id: string, turnID: string) {
+    diff(id: string, turnID: string, whole = true) {
       const row = readSession(id, db => db.get('SELECT data FROM turn_diffs WHERE turn_id = ?', [turnID]));
-      return row ? recordedTurnDiffSchema.parse(JSON.parse(z.string().parse(row.data))) : undefined;
+      if (!row) return undefined;
+      const record = JSON.parse(z.string().parse(row.data));
+      return session(id, db => recordedTurnDiffSchema.parse({ ...record, files: whole ? readPatches(db, record.files ?? []) : record.files }));
     },
     clearDiffs(id: string) { readSession(id, db => db.run('DELETE FROM turn_diffs')); },
     rename(from: string, to: string) {

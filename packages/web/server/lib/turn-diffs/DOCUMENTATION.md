@@ -17,6 +17,11 @@ The conversation storage converts existing host JSON records at startup.
 Recording requires an OpenChamber-managed backend. Standalone OpenCode and
 VS Code plugin installations do not establish this host connection.
 
+Patch bodies are compressed in the same database's `patch_contents` table.
+Content hashes share identical hunks between tool activity and turn records;
+each reference retains its own diff headers. Reads reconstruct the exact patch.
+Session deletion removes the database and its patch content; archive retains it.
+
 ## Invariants
 
 - Shared MCP `write`, `edit`, and `patch` tools copy each path's first original bytes into a

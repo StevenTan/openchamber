@@ -3,6 +3,7 @@ import path from 'node:path';
 import { z } from 'zod';
 import { recordedTurnDiffSchema } from '@openchamber/sdk/agent-backends';
 import type { SqliteConnection, SqliteOpener } from '../message-search/sqlite.js';
+import { migrateMessageParts } from './conversation-messages.js';
 
 interface Storage {
   index: SqliteConnection;
@@ -27,6 +28,7 @@ export function migrateConversationStorage(dataDir: string, open: SqliteOpener, 
           try {
             db.transaction(() => {
               db.run('INSERT OR REPLACE INTO messages SELECT * FROM legacy.messages WHERE session_id = ?', [id]);
+              migrateMessageParts(db);
               if (backend === 'antigravity') db.run('INSERT OR REPLACE INTO turns SELECT * FROM legacy.turns WHERE session_id = ?', [id]);
             });
           } finally { db.exec('DETACH DATABASE legacy'); }

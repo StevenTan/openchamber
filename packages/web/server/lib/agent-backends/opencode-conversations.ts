@@ -23,7 +23,7 @@ export function createOpenCodeConversations({ client, directory }: ConversationC
     rename: async (id, title) => { await client.session.update({ sessionID: id, title }); },
     async messages(id, options) {
       const native = await client.message.list({ sessionID: id, limit: options.limit ?? 100, cursor: options.cursor, order: options.cursor ? undefined : options.order });
-      const page = { items: history.mergeMessages(projectMessages(native.data, id).map(item => ({ info: item.message, parts: item.parts }))), cursor: cursor(native.cursor) };
+      const page = { items: history.mergeMessages(projectMessages(native.data, id).map(item => ({ info: item.message, parts: item.parts })), false), cursor: cursor(native.cursor) };
       return options.partShells ? { ...page, items: shellMessageRecords(page.items) } : page;
     },
     async message(id, messageID) {

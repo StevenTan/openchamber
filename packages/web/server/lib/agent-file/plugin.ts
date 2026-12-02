@@ -13,7 +13,7 @@ interface Context {
   mcp: { transform(run: (servers: { set(name: string, config: { type: 'remote'; url: string; oauth: false; codemode: false; headers: { authorization: string } }): void }) => void): Promise<void> };
 }
 const resultFiles = z.object({ files: z.array(z.object({
-  file: z.string(), patch: z.string(), status: z.enum(['added', 'modified', 'deleted']), additions: z.number(), deletions: z.number(),
+  file: z.string(), status: z.enum(['added', 'modified', 'deleted']), additions: z.number(), deletions: z.number(),
 })), openchamberTurnDiff: turnDiffReferenceSchema });
 export default {
   id: 'openchamber-file-tools',

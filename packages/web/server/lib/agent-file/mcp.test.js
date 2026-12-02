@@ -82,7 +82,8 @@ it.each(['body', 'complete'])('discovers shared file tools, preserves edit previ
   expect(await fs.readFile(path.join(f.directory, 'moved.txt'), 'utf8')).toBe('\uFEFFpatched\nlast\n');
   await expect(fs.stat(path.join(f.directory, 'src/code.txt'))).rejects.toHaveProperty('code', 'ENOENT');
   await expect(fs.stat(path.join(f.directory, 'disposable'))).rejects.toHaveProperty('code', 'ENOENT');
-  expect(patched.metadata.files[0].patch).toContain('+patched');
+  expect(patched.output.files[0].patch).toBeUndefined();
+  expect(f.approve.mock.calls.at(-1)[0].metadata.files[0].patch).toContain('+patched');
   expect(f.approve.mock.calls.at(-1)[0]).toMatchObject({ action: 'edit', resources: ['src/code.txt', 'moved.txt', 'disposable'], metadata: { files: expect.any(Array) } });
   const large = 'x'.repeat(1024 * 1024);
   await f.invoke('write', { path: 'large.txt', content: large });

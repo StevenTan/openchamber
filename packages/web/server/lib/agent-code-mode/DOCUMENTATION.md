@@ -22,8 +22,7 @@ progress, structured results and images. File MCP calls capture their changes
 through the host's shared turn-diffs runtime.
 The adapter applies this identity contract to direct calls across all shared MCP
 services. Script child calls retain the message identity and receive independent
-part IDs. The outer activity retains fetch-extension entries; service calls have
-their own recorded activities.
+part IDs. Fetch requests and service calls have their own recorded activities.
 
 The fetch extension adapts the upstream OpenCode implementation under this
 module's MIT license. The script's Effect scope aborts the HTTP request when the
@@ -42,8 +41,7 @@ script is cancelled, including while reading a response body. Skill filtering us
   Session control, schedules and terminal reads use `tools.openchamber.control`,
   `tools.openchamber.schedule` and `tools.openchamber.terminal`.
 - Script calls accept Antigravity's top-level `toolSummary` wrapper field. The
-  execution record retains it in the original input; the MCP bridge forwards
-  only business arguments for service validation and execution.
+  MCP bridge forwards only business arguments for service validation and execution.
 - Whole-tool permission denies filter the script inventory on every invocation.
   Individual MCP services own resource-specific approvals and validation.
   OpenCode-specific native tools remain direct. Rendering, image generation and secrets
@@ -53,12 +51,15 @@ script is cancelled, including while reading a response body. Skill filtering us
   completion matters; pending calls stop when the script ends. Independent calls
   support `Promise.allSettled`.
 - Results preserve structured values and attach tool images to the outer result.
-  Script text is formatted once without additional output truncation.
-- MCP progress notifications carry live `toolCalls`. Result metadata includes
-  `openchamberToolCalls` with inputs, outputs, errors and timing for shared UI
-  projection. Each run owns its activity records. The host records the outer
-  execution and each service call. Transcript parts show nested service activity
-  separately; the outer part carries the script and its returned output.
+  `max_output_tokens` defaults to 10,000 approximate text tokens. An oversized
+  result is saved as complete JSON under the session directory's
+  `.openchamber/tool-output/<callID>.json`; the model receives a preview and
+  `outputFile` path for selective reading. These files follow the workspace's
+  lifetime. Image attachments are independent of the text budget.
+- MCP progress notifications and final metadata carry `completedTools`. Each
+  service records its own activity, and fetch progress updates one fetch activity.
+  Transcript parts show child activity separately; the outer part carries the
+  script and its returned output.
 - Scripted file changes use the original outer call identity and the same
   before/after snapshot capture as direct calls. The backend adapter supplies
   the turn's net change reference for transcript rendering.

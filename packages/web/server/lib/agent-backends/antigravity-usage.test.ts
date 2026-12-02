@@ -29,6 +29,12 @@ test('native usage reads the latest generation and totals without creating a mis
       ],
       sessionTokens: { input: 6, output: 7, reasoning: 3, cache: { read: 32, write: 2 } },
     });
+    const firstTokens = { input: 1, output: 3, reasoning: 1, cache: { read: 9, write: 0 } };
+    const incremental = readAntigravityUsage(file, { inputIndex: 1, tokens: firstTokens });
+    assert.ok(incremental);
+    assert.deepEqual(incremental?.samples.map(sample => sample.generation), [1]);
+    assert.deepEqual(incremental?.sessionTokens, readAntigravityUsage(file)?.sessionTokens);
+    assert.deepEqual(readAntigravityUsage(file, { inputIndex: 2, tokens: incremental.sessionTokens }), { samples: [], sessionTokens: incremental.sessionTokens });
   } finally {
     await rm(directory, { recursive: true, force: true });
   }

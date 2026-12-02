@@ -1,16 +1,15 @@
 import type { AcpConversationEvent } from '@openchamber/sdk/agent-backends';
 import { acpSession } from '@openchamber/sdk/conversations/antigravity';
 import type { SyncEvent } from '@openchamber/sdk/conversations/events';
-import type { MessageRecord } from '@openchamber/sdk/conversations/http';
 import type { SessionNotification } from '@agentclientprotocol/sdk';
 
-export function antigravityChunk(message: MessageRecord, update: SessionNotification['update']): SyncEvent[] {
+export function antigravityChunk(message: { info: { id: string; sessionID: string }; partCount: number; lastPart?: { id: string; type: string } | undefined }, update: SessionNotification['update']): SyncEvent[] {
   if ((update.sessionUpdate !== 'agent_message_chunk' && update.sessionUpdate !== 'agent_thought_chunk') || update.content.type !== 'text') return [];
   const type = update.sessionUpdate === 'agent_message_chunk' ? 'text' : 'reasoning';
   const { sessionID, id: messageID } = message.info;
-  const last = message.parts.at(-1);
+  const last = message.lastPart;
   if (last?.type === type) return [{ type: 'message.part.delta', properties: { sessionID, messageID, partID: last.id, field: 'text', delta: update.content.text } }];
-  return [{ type: 'message.part.updated', properties: { sessionID, part: { id: `${messageID}_${message.parts.length}`, sessionID, messageID, type, text: update.content.text, time: { start: Date.now() } } } }];
+  return [{ type: 'message.part.updated', properties: { sessionID, part: { id: `${messageID}_${message.partCount}`, sessionID, messageID, type, text: update.content.text, time: { start: Date.now() } } } }];
 }
 
 export function antigravityEvents(event: Exclude<AcpConversationEvent, { type: 'control' | 'deleted' }>): SyncEvent[] {

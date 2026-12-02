@@ -84,7 +84,13 @@ mobile clients use the host routes; the VS Code extension uses OpenCode.
   the latest small turn summary for each model; message bodies remain on disk.
   Turn records retain input and reply identities, selected models, native input
   indices, measured usage and completion outcomes. Message bodies and tool results
-  are stored in the canonical message rows.
+  are stored in message info and ordered part rows. Streamed text, reasoning,
+  pending tool arguments and compaction summaries append delta rows; reads
+  reconstruct their text. Authoritative part replacement folds its text and
+  clears its deltas. Existing message JSON is split into parts when opened.
+  Host file patches use compressed content references shared with turn diffs.
+  Large patch metadata uses the existing content-shell contract in history pages
+  and live events; an exact message read returns the full patches.
   `conversation-runtime.ts` records normalized message events and their insertion
   order before publishing them. History reads query these same messages. The latest
   assistant message for each input includes its native token and context measurements.
@@ -158,6 +164,9 @@ mobile clients use the host routes; the VS Code extension uses OpenCode.
   measurements have no fabricated context limit. Native input-step generation
   boundaries assign usage to replies; each generation supplies its actual model.
   Measurements persist when a turn ends and remain available on reopen and fork.
+  Turn completion reads generations starting at that turn's first native input
+  and adds them to the previous session total. Fork and rewind recompute totals
+  for the resulting native history.
 - Account quotas use the signed-in ACP worker's localhost
   `RetrieveUserQuotaSummary` endpoint. A native session-list request starts the
   worker without a model turn; the front and worker logs identify its HTTP port.
