@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test"
 import { createStore } from "zustand/vanilla"
 import { opencodeClient } from "@/lib/opencode/client"
-import type { Config, FormRequest, Session } from "@/lib/opencode/model"
+import { openCodeRuntime } from "@/lib/opencode/runtime"
+import type { FormRequest, Session } from "@/lib/opencode/model"
 import { bootstrapDirectory } from "./bootstrap"
 import { INITIAL_STATE, type State } from "./types"
 import { getBackgroundNetworkState, runBackgroundNetworkTask } from "../lib/background-network"
@@ -51,7 +52,7 @@ afterEach(() => {
 const inputFor = (state: Partial<State> = {}) => {
   const store = createStore<State>(() => ({ ...INITIAL_STATE, ...state }))
   return {
-    directory: "/repo", store,
+    directory: "/repo", store, runtime: openCodeRuntime,
     set: (patch: Partial<State>) => { store.setState(patch) },
     global: { config: {}, projects: [], path: { directory: "", worktree: "", home: "/home" } },
     loadSessions: async () => undefined,
@@ -69,9 +70,9 @@ const sessionRecord = (id: string): Session => ({
 })
 
 describe("bootstrapDirectory", () => {
-  test("finishes session loading while the config read is unresolved", async () => {
+  test("finishes session loading while the location read is unresolved", async () => {
     const blocked = deferred<void>()
-    config.mockImplementation(async () => { await blocked.promise; return {} })
+    location.mockImplementation(async () => { await blocked.promise; return { directory: '/repo', project: { id: 'project-a', directory: '/repo', canonical: '/repo' } } })
     const input = inputFor()
     let initialized = false
     const bootstrap = bootstrapDirectory(input)
@@ -96,14 +97,15 @@ describe("bootstrapDirectory", () => {
     expect(input.store.getState().session).toBe(cached)
   })
 
-  test("a config failure cannot suppress status or pending-form recovery", async () => {
+  test("initializes the directory without reading backend configuration", async () => {
     config.mockRejectedValue(Object.assign(new Error("invalid config"), { status: 400 }))
     const pending = form("pending")
     forms.mockResolvedValue([pending])
     const input = inputFor()
     const bootstrap = bootstrapDirectory(input)
     expect(await bootstrap.sessions).toBe("complete")
-    expect(await bootstrap.environment).toBe("failed")
+    expect(await bootstrap.environment).toBe("complete")
+    expect(config).not.toHaveBeenCalled()
     expect(input.store.getState().form.session).toEqual([pending])
     expect(input.store.getState().sessionStatusReady).toBe(true)
   })
@@ -197,17 +199,17 @@ describe("bootstrapDirectory", () => {
   })
 
   test("an in-flight response cannot commit after its initialization is superseded", async () => {
-    const response = deferred<Config>()
+    const response = deferred<Awaited<ReturnType<typeof opencodeClient.getLocation>>>()
     const started = deferred<void>()
     let stale = false
-    config.mockImplementation(() => { started.resolve(); return response.promise })
+    location.mockImplementation(() => { started.resolve(); return response.promise })
     const input = inputFor()
     const bootstrap = bootstrapDirectory({ ...input, isStale: () => stale })
     await bootstrap.sessions
     await started.promise
     stale = true
     const state = input.store.getState()
-    response.resolve({ instructions: ["old configuration"] })
+    response.resolve({ directory: '/old', project: { id: 'old', directory: '/old', canonical: '/old' } })
     expect(await bootstrap.environment).toBe("stale")
     expect(input.store.getState()).toBe(state)
   })
@@ -235,7 +237,8 @@ describe("bootstrapDirectory", () => {
       const bootstrap = bootstrapDirectory(input)
       expect(await bootstrap.sessions).toBe("complete")
       expect(await bootstrap.environment).toBe("complete")
-      for (const spy of [location, config, vcs]) expect(spy.mock.calls).toEqual([[directory]])
+      for (const spy of [location, vcs]) expect(spy.mock.calls).toEqual([[directory]])
+      expect(config).not.toHaveBeenCalled()
       for (const spy of [forms, permissions]) expect(spy.mock.calls).toEqual([[{ directories: [directory] }]])
       // The directory travels with the read; the client keeps the host's snapshot global and
       // asks a directory inside an isolated space for its own.

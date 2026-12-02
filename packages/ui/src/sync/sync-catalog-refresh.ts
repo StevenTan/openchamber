@@ -36,7 +36,7 @@ async function reloadCatalog(
     if (!store) return
     if (!isCatalogRuntimeCurrent(runtime)) return
     try {
-      const config = await getAgentBackend().runtime.getConfiguration(directory)
+      const config = await getAgentBackend('opencode').runtime.getConfiguration(directory)
       if (!isCatalogRuntimeCurrent(runtime)) return
       store.setState({ config })
       emitSyncConfigChanged(directory, config)

@@ -2938,6 +2938,14 @@ export async function getCheckedOutBranch(directory: string) {
   throw new Error(head.message || 'Failed to read the checked-out branch');
 }
 
+export async function getConversationVcs(directory: string) {
+  const branch = await getCheckedOutBranch(directory);
+  const head = await runGitCommand(directory, ['symbolic-ref', '--quiet', '--short', 'refs/remotes/origin/HEAD']);
+  if (!head.success && head.exitCode !== 1 && !isNotGitRepositoryError(head.message)) throw new Error(head.message);
+  const defaultBranch = head.success ? head.stdout.trim().replace(/^origin\//, '') : '';
+  return { ...branch && { branch }, ...defaultBranch && { defaultBranch } };
+}
+
 export async function getPathsWithoutChanges(directory: string, paths: string[]) {
   const unchanged = [];
   for (const filePath of paths) {

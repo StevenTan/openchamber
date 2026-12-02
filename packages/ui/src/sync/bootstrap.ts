@@ -3,7 +3,6 @@ import { getAgentBackend } from "@/lib/agent/active"
 import type { AgentRuntime } from "@/lib/agent/runtime"
 import { retry } from "./retry"
 import type { GlobalState, State } from "./types"
-import { emitSyncConfigChanged } from "./sync-refs"
 import { warmChatsRootDirectory } from "../lib/chatDirectories"
 import { runBackgroundNetworkTask } from "../lib/background-network"
 import { refreshBackgroundShells } from "./background-shells"
@@ -32,7 +31,6 @@ export async function bootstrapGlobal(set: (patch: Partial<GlobalState>) => void
       const [location, home] = await Promise.all([runtime.getLocation(), runtime.getFilesystemHome()])
       set({ path: { directory: location.directory, worktree: location.project.directory, home: home ?? "" } })
     }),
-    retry(() => runtime.getConfiguration().then((config) => set({ config }))),
     retry(() =>
       runtime.listProjects().then((data) => {
         const projects = data
@@ -103,13 +101,8 @@ async function initializeDirectory(input: DirectoryBootstrapInput, sessions: Pro
     set(patch)
     return true
   }
-  const state = store.getState()
-
   const seededProject = projectID(directory, g.projects)
   if (seededProject) commit({ project: seededProject })
-  if (Object.keys(state.config ?? {}).length === 0 && Object.keys(g.config ?? {}).length > 0) {
-    if (commit({ config: g.config })) emitSyncConfigChanged(directory, g.config)
-  }
   commit({ status: "partial" })
   if (input.isStale?.()) return "stale"
 
@@ -137,9 +130,6 @@ async function initializeDirectory(input: DirectoryBootstrapInput, sessions: Pro
       ))
       commit({ permission })
     }),
-    read(() => runtime.getConfiguration(directory).then((config) => {
-      if (commit({ config })) emitSyncConfigChanged(directory, config)
-    })),
     read(() =>
       runtime.getLocation(directory).then((location) => {
         commit({

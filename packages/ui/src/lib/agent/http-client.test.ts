@@ -111,7 +111,7 @@ test('managed directory initialization and status recovery use the host runtime 
       expect(await bootstrap.sessions).toBe('complete');
       expect(await bootstrap.environment).toBe('complete');
       expect(store.getState().path.directory).toBe(directory);
-      expect(store.getState().config).toEqual({ defaultAgent: 'codex', defaultModel: 'codex/gpt' });
+      expect(store.getState().config).toEqual({});
       expect(store.getState().vcs).toEqual({ branch: 'main' });
       expect(store.getState().session_status).toEqual({ [session(directory).id]: { type: 'busy' } });
       failed = true;
@@ -127,6 +127,7 @@ test('managed directory initialization and status recovery use the host runtime 
     await backend.runtime.getActiveSessionStatuses('/spaces/123456789abc');
     expect(statusDirectories.at(-1)).toBe('/spaces/123456789abc');
     expect(calls.filter(route => route === '/api/conversation-runtime/statuses')).toHaveLength(8);
+    expect(calls).not.toContain('/api/conversation-runtime/configuration');
     expect(calls.some(route => route.startsWith('/api/agent/antigravity/'))).toBe(false);
   } finally {
     getAgentBackend().runtime.setDirectory(undefined);

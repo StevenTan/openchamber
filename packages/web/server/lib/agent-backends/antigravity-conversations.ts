@@ -3,7 +3,6 @@ import type { ConversationApi } from './conversation-contract.js';
 import type { createAntigravityBackend } from './antigravity.js';
 import { OpenChamberControlError } from '../openchamber-control/error.js';
 import os from 'node:os';
-import fs from 'node:fs/promises';
 import { z } from 'zod';
 import type { SessionApi } from '@opencode/client/promise/api';
 import type { FormField, FormRequest } from '@openchamber/sdk/conversations/requests';
@@ -89,13 +88,7 @@ export function createAntigravityConversations(backend: ReturnType<typeof create
     pendingForms: async () => (await backend.list(directory)).flatMap(session => session.forms.filter(form => form.state.status === 'pending').map(projectForm)),
     pendingPermissions: async () => [],
     replyPermission: async () => { throw new OpenChamberControlError('Permission request not found', 404); },
-    async location() {
-      const folder = directory ?? os.homedir();
-      return { directory: folder, project: { id: folder, directory: folder, canonical: await fs.realpath(folder) } };
-    },
     configuration: async () => ({ defaultAgent: 'antigravity' }),
-    projects: async () => [...new Set((await backend.list()).map(session => session.directory))].map(folder => ({ id: folder, worktree: folder, time: { created: 0, updated: 0 }, sandboxes: [] })),
-    vcs: async () => ({}),
     statuses: async () => backend.statuses(),
     stageRevert: (id, messageID) => backend.stageRevert(id, messageID),
     clearRevert: id => backend.clearRevert(id),

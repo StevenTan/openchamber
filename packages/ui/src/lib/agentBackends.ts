@@ -15,6 +15,7 @@ const opencode = { ...standard, events, client, runtime: {
   listPendingForms: client.listPendingForms,
   listPendingPermissions: client.listPendingPermissions,
   getLocation: client.getLocation,
+  getFilesystemHome: client.getFilesystemHome,
   getConfiguration: client.getConfiguration,
   listProjects: client.listProjects,
   getVcs: client.getVcs,

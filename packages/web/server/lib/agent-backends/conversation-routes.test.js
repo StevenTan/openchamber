@@ -72,10 +72,7 @@ test('conversation HTTP normalizes both backends and adopts the prepared native 
     if (req.path.endsWith('/inbox')) return res.json({ data: nativeInbox });
     if (req.path.includes('/inbox/') && req.method === 'DELETE') { nativeInbox = nativeInbox.filter(item => item.id !== req.path.split('/').at(-1)); return res.status(204).end(); }
     if (/\/(model|agent)$/.test(req.path) && req.method === 'POST') return res.status(204).end();
-    if (req.path === '/api/location') return res.json({ directory, project: { id: 'project', directory, canonical: directory } });
     if (req.path === '/api/config') return res.json([{ type: 'document', info: { default_agent: 'build', model: 'codex/gpt' } }, { type: 'document', info: { default_agent: 'codex' } }]);
-    if (req.path === '/api/project') return res.json([{ id: 'project', canonical: directory, time: { created: 1, updated: 2 }, sandboxes: [] }]);
-    if (req.path === '/api/vcs') return res.json({ location: { directory }, data: { branch: { current: 'main', default: 'main' } } });
     if (req.path === '/api/form' || req.path === '/api/permission/request') {
       if (pendingFailure) return res.status(503).json({ _tag: 'ServiceUnavailableError', message: 'Pending requests unavailable' });
       return res.json({ location: { directory }, data: req.path === '/api/form' ? [upstreamForm] : [upstreamPermission] });
@@ -152,15 +149,9 @@ test('conversation HTTP normalizes both backends and adopts the prepared native 
   assert.ok(standardSkill.body.text.includes(skillFile));
   assert.equal(calls.findLast(call => call.path.endsWith('/prompt')).body.skills, undefined);
   const runtime = '/api/conversation-runtime';
-  assert.deepEqual(await request(`${runtime}/location${folder}`), { directory, project: { id: 'project', directory, canonical: directory } });
-  assert.equal(calls.at(-1).directory, encodeURIComponent(directory));
   assert.deepEqual(await request(`${runtime}/configuration${folder}`), { defaultAgent: 'codex', defaultModel: 'codex/gpt' });
-  assert.deepEqual(await request(`${runtime}/projects${folder}`), [{ id: 'project', worktree: directory, time: { created: 1, updated: 2 }, sandboxes: [] }]);
-  assert.deepEqual(await request(`${runtime}/vcs${folder}`), { branch: 'main', defaultBranch: 'main' });
+  assert.equal(calls.at(-1).directory, encodeURIComponent(directory));
   assert.deepEqual(await request(`${runtime}/configuration${folder}&backendID=antigravity`), { defaultAgent: 'antigravity' });
-  assert.deepEqual(await request(`${runtime}/location${folder}&backendID=antigravity`), { directory, project: { id: directory, directory, canonical: await fs.realpath(directory) } });
-  assert.deepEqual(await request(`${runtime}/projects?backendID=antigravity`), [{ id: directory, worktree: directory, time: { created: 0, updated: 0 }, sandboxes: [] }]);
-  assert.deepEqual(await request(`${runtime}/vcs${folder}&backendID=antigravity`), {});
   const all = await request(`${root}?global=true&limit=2`);
   assert.deepEqual(all.sessions.map(session => session.backendID), ['antigravity', 'opencode']);
   assert.ok(all.cursor.next);

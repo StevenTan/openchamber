@@ -29,7 +29,7 @@ export function createAntigravityAdapter(events = createConversationEventSource(
     reconnectToRuntimeBaseUrl: () => {},
     prepare: () => {}, releaseLocation: async () => {},
     getLocation: folder => client.getLocation(folder),
-    getFilesystemHome: () => antigravityRequest<string>('/home'),
+    getFilesystemHome: () => client.getFilesystemHome(),
     clearConfigurationCache: () => {},
     getConfiguration: folder => client.getConfiguration(folder),
     listProjects: () => client.listProjects(),

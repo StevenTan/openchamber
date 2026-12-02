@@ -23,7 +23,6 @@ import { useSelectionStore } from '@/sync/selection-store';
 import { notifyAutoUnavailable } from '@/lib/routing/autoUnavailableNotice';
 import { captureConfigRuntimeContext, isConfigRuntimeContextCurrent } from './runtime';
 import { getSyncConfig } from '@/sync/sync-refs';
-import { getAgentBackend } from '@/lib/agent/active';
 import { markStartupTrace } from '@/lib/startupTrace';
 
 export const createDefaultSelection: ConfigSlice<
@@ -168,14 +167,14 @@ export const createDefaultSelection: ConfigSlice<
         if (!configDirectory) return null;
         const directoryKey = toDirectoryKey(configDirectory);
         const source = 'resolveDirectoryDefaultSelection';
-        const [, , config] = await Promise.all([
+        await Promise.all([
             get().loadProviders({ directory: configDirectory, source }).catch(() => undefined),
             get().loadAgents({ directory: configDirectory, source }).catch(() => false),
-            getSyncConfig(configDirectory) ?? getAgentBackend().runtime.getConfiguration(configDirectory).catch(() => undefined),
         ]);
         if (!isConfigRuntimeContextCurrent(runtimeContext)) return null;
 
         const state = get();
+        const config = getSyncConfig(configDirectory);
         const snapshot = state.directoryScoped[directoryKey];
         const isActive = state.activeDirectoryKey === directoryKey;
         const resolved = resolveDefaultAgentModelSelection({

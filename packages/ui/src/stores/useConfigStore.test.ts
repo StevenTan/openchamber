@@ -230,6 +230,11 @@ const { useSelectionStore } = await import('@/sync/selection-store');
 const { useSessionUIStore } = await import('@/sync/session-ui-store');
 const { useRoutingStore } = await import('@/stores/useRoutingStore');
 const { useUIStore } = await import('@/stores/useUIStore');
+const { registerAgentBackend } = await import('@/lib/agent/registry');
+const { createOpenCodeBackend } = await import('@/lib/opencode/backend');
+const backend = createOpenCodeBackend();
+registerAgentBackend('application', () => backend);
+registerAgentBackend('opencode', () => backend);
 let testRuntime = 0;
 
 test('configuration subscriptions stay singleton when setup is called again', async () => {
@@ -1814,7 +1819,7 @@ describe('useConfigStore provider persistence', () => {
     });
   });
 
-  test('loadAgents does not fetch OpenCode config directly', async () => {
+  test('loadAgents reads directory configuration with the agent catalog', async () => {
     useConfigStore.setState({
       activeDirectoryKey: DIRECTORY,
       providers: [provider('openai', 'gpt-5.5')],
@@ -1836,10 +1841,13 @@ describe('useConfigStore provider persistence', () => {
     });
     liveAgents = [testAgent('build')];
 
-    await useConfigStore.getState().loadAgents({ directory: DIRECTORY, source: 'test:noConfigFetch' });
+    configByDirectory.set(DIRECTORY, { default_agent: 'build', model: 'openai/gpt-5.5' });
+    await useConfigStore.getState().loadAgents({ directory: DIRECTORY, source: 'test:directoryConfig' });
 
     expect(listAgentsCalls).toBe(1);
-    expect(getConfigCalls).toBe(0);
+    expect(getConfigCalls).toBe(1);
+    expect(useConfigStore.getState().opencodeDefaultAgent).toBe('build');
+    expect(useConfigStore.getState().opencodeDefaultModel).toBe('openai/gpt-5.5');
   });
 
   test('refreshes cached OpenChamber defaults after the default model changes', async () => {
@@ -3258,6 +3266,7 @@ describe('useConfigStore provider persistence', () => {
     liveAgents = [testAgent('build'), testAgent('review')];
 
     emitSyncConfigChanged(worktree, { defaultAgent: 'review', defaultModel: 'openai/gpt-5.5' });
+    configByDirectory.set(worktree, { default_agent: 'review', model: 'openai/gpt-5.5' });
     await useConfigStore.getState().loadAgents({ directory: worktree, source: 'test:preserveWorktreeDefaults' });
 
     const state = useConfigStore.getState();
@@ -3904,6 +3913,7 @@ describe('useConfigStore provider persistence', () => {
       const resolved = await useConfigStore.getState().resolveDirectoryDefaultSelection(worktree);
 
       expect(resolved).toEqual({ agentName: 'plan', providerId: 'wt', modelId: 'wt-model', variant: undefined });
+      expect(getConfigCalls).toBe(1);
       const state = useConfigStore.getState();
       expect(state.activeDirectoryKey).toBe(DIRECTORY);
       expect([state.currentProviderId, state.currentModelId, state.currentAgentName]).toEqual(['live', 'chosen', 'review']);

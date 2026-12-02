@@ -9,8 +9,9 @@ public import path. Session-specific picks belong to `sync/selection-store.ts`;
 the conversation client supplies model and agent catalogs; the backend adapter
 owns transport and native-record conversion.
 Connection probes and directory initialization use the selected backend runtime.
-Synced defaults contain application agent and model selections; native settings
-remain with each backend's configuration editor.
+Loading the OpenCode agent catalog also reads its directory's native model and
+agent defaults. Public directory bootstrap does not read backend configuration.
+Native settings remain with each backend's configuration editor.
 
 ## Invariants
 

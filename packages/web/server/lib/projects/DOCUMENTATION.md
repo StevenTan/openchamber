@@ -3,6 +3,12 @@
 ## Purpose
 
 Project directory activation and server-owned project config storage.
+The host serves `/api/conversation-runtime/location`, `/projects`, `/vcs` and
+`/home` before backend readiness middleware. Project records come from saved
+OpenChamber settings. Directory validation uses the host resolver; linked
+worktrees resolve to their primary project. VCS reads local HEAD and the cached
+origin default branch without starting a backend or contacting a remote.
+Backend model and agent defaults remain in the conversation adapters.
 `POST /api/openchamber/directory` validates a path, adds it to OpenChamber's
 project list if needed, and saves `activeProjectId` and `lastDirectory`.
 `{ create: true }` creates the directory before validation, including outside

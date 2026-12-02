@@ -85,13 +85,14 @@ export const createAgentCatalog: ConfigSlice<'loadAgents'> = (set, get) => ({
                 if (initialSyncedOpencodeConfig) {
                     markStartupTrace('loadAgents:syncConfigHit', { directoryKey, source });
                 }
-                const [agents, defaultsLoaded] = await Promise.all([
+                const [agents, defaultsLoaded, backendConfig] = await Promise.all([
                     measureStartupTrace(
                         'loadAgents:api',
                         () => conversationClient.listAgents(configDirectoryPath),
                         { directoryKey, source, requestedDirectory, effectiveDirectory, attempt: attempt + 1 },
                     ),
                     get().loadSessionDefaults(),
+                    getAgentBackend('opencode').runtime.getConfiguration(configDirectoryPath),
                 ]);
 
                 if (!isCurrentAgentLoad()) return false;
@@ -100,7 +101,7 @@ export const createAgentCatalog: ConfigSlice<'loadAgents'> = (set, get) => ({
                 }
                 const safeAgents = Array.isArray(agents) ? agents : [];
                 const latestSyncedOpencodeConfig = getSyncConfig(requestedDirectory ?? undefined)
-                    ?? getSyncConfig(configDirectoryPath ?? undefined);
+                    ?? getSyncConfig(configDirectoryPath ?? undefined) ?? backendConfig;
                 const hasLatestSyncedOpencodeConfig = latestSyncedOpencodeConfig !== undefined;
                 const latestSyncedOpencodeDefaultAgent = hasLatestSyncedOpencodeConfig
                     ? normalizeOptionalString(latestSyncedOpencodeConfig.defaultAgent)

@@ -130,10 +130,7 @@ export function registerConversationRoutes(app: Application, express: Pick<Expre
     await api.form.cancel({ sessionID: req.params.id, formID: req.params.formID, message: formCancel.parse(req.body ?? {}).message });
     return true;
   }));
-  router.get(`${runtimeRoot}/location`, handle(api => api.location()));
   router.get(`${runtimeRoot}/configuration`, handle(api => api.configuration()));
-  router.get(`${runtimeRoot}/projects`, handle(api => api.projects()));
-  router.get(`${runtimeRoot}/vcs`, handle(api => api.vcs()));
   router.get(`${runtimeRoot}/statuses`, handle(async (api, req) => {
     const directory = z.string().optional().parse(req.query.directory);
     const additional = await Promise.all(options.registry.additional.map(adapter => adapter.conversations({ directory, fetch: options.fetch }).statuses()));

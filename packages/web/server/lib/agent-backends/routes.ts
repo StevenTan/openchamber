@@ -1,4 +1,3 @@
-import os from 'node:os';
 import fs from 'node:fs/promises';
 import { z } from 'zod';
 import type { Application, ExpressFactory, ErrorRequestHandler } from '../shared/http-contracts.js';
@@ -19,7 +18,6 @@ export function registerAgentBackendRoutes(app: Application, express: Pick<Expre
   app.post(`${base}/logout`, async (_req, res) => res.json(await backend.logout()));
   app.get(`${base}/sessions`, async (req, res) => res.json(await backend.list(z.string().optional().parse(req.query.directory))));
   app.get<unknown, { id: string }>(`${base}/sessions/:id`, async (req, res) => res.json(await backend.get(req.params.id)));
-  app.get(`${base}/home`, (_req, res) => res.json(os.homedir()));
   app.get(`${base}/directory`, async (req, res) => {
     const { directory } = directoryInput.parse(req.query);
     try { res.json({ availability: (await fs.stat(directory)).isDirectory() ? 'available' : 'missing' }); }

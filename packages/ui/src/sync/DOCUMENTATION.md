@@ -28,6 +28,9 @@ use `lib/agent` and the session's owning backend. Directory selection and
 background-job refreshes use its runtime contract. The OpenCode adapter owns the
 SDK requests and native directory, selection and message-ancestry semantics.
 Managed UI forks copy source metadata through the host API before applying fork inheritance. VS Code retains native OpenCode metadata inheritance.
+Global and directory bootstrap read the public environment independently of
+model and agent configuration. OpenCode catalog loading owns that configuration
+read; catalog events still publish configuration changes to subscribed stores.
 History edit staging, cancellation and commit use the owning conversation client.
 Antigravity commits only the conversation history; its workspace files retain
 their current contents.

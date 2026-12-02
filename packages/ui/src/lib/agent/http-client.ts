@@ -20,7 +20,7 @@ import type { FormRequest, PermissionRequest, FormValue } from './requests'
 const root = '/api/conversations'
 const catalogRoot = '/api/conversation-catalog'
 const runtimeRoot = '/api/conversation-runtime'
-type RuntimeClient = Pick<AgentRuntime, 'listPendingForms' | 'listPendingPermissions' | 'getLocation' | 'getConfiguration' | 'listProjects' | 'getVcs' | 'getActiveSessionStatuses'>
+type RuntimeClient = Pick<AgentRuntime, 'listPendingForms' | 'listPendingPermissions' | 'getLocation' | 'getConfiguration' | 'listProjects' | 'getVcs' | 'getActiveSessionStatuses' | 'getFilesystemHome'>
 type ConversationBody = CreateConversation | ModelSelection | ConversationContext | ConversationPrompt | { title: string } | { agent: string } | { names: readonly string[] } | { decision: 'once' | 'always' | 'reject'; message?: string } | { answer: Record<string, FormValue> } | { message?: string } | { messageID: string } | { before?: string }
 
 export function createConversationHttpClient(backendID: string, runtime: AgentRuntime): ConversationClient & RuntimeClient {
@@ -153,11 +153,12 @@ export function createConversationHttpClient(backendID: string, runtime: AgentRu
     },
     listPendingForms: options => pending<FormRequest>('forms', options),
     listPendingPermissions: options => pending<PermissionRequest>('permissions', options),
-    getLocation: directory => request(`${runtimeRoot}/location`, directoryOf(directory), 'GET', undefined, { backendID }),
+    getLocation: directory => request(`${runtimeRoot}/location`, directoryOf(directory)),
     getConfiguration: directory => request(`${runtimeRoot}/configuration`, directoryOf(directory), 'GET', undefined, { backendID }),
-    listProjects: () => request(`${runtimeRoot}/projects`, directoryOf(), 'GET', undefined, { backendID }),
-    getVcs: directory => request(`${runtimeRoot}/vcs`, directoryOf(directory), 'GET', undefined, { backendID }),
+    listProjects: () => request(`${runtimeRoot}/projects`, undefined),
+    getVcs: directory => request(`${runtimeRoot}/vcs`, directoryOf(directory)),
     getActiveSessionStatuses: directory => request<Awaited<ReturnType<AgentRuntime['getActiveSessionStatuses']>>>(`${runtimeRoot}/statuses`, normalizePath(directory) ?? undefined).catch(() => null),
+    getFilesystemHome: () => request(`${runtimeRoot}/home`, undefined),
   }
   return client
 }

@@ -1,8 +1,8 @@
 import type { Agent, Provider } from '@openchamber/sdk/conversations/catalog';
-import type { Session, ModelSelection, Project, Vcs, SessionStatus } from '@openchamber/sdk/conversations/model';
+import type { Session, ModelSelection, SessionStatus } from '@openchamber/sdk/conversations/model';
 import type { CreateConversation, MessageListOptions, MessagePage, MessageRecord, ProviderCatalog, SessionListOptions, SessionPage } from '@openchamber/sdk/conversations/http';
 import type { FormField, FormRequest, FormValue, PermissionRequest } from '@openchamber/sdk/conversations/requests';
-import type { ConversationConfiguration, ConversationLocation } from '@openchamber/sdk/conversations/http';
+import type { ConversationConfiguration } from '@openchamber/sdk/conversations/http';
 import type { ConversationDeliveryApi } from './conversation-delivery.js';
 
 export interface ConversationContextOptions {
@@ -37,10 +37,7 @@ export interface ConversationApi extends ConversationDeliveryApi {
   pendingForms(): Promise<FormRequest[]>;
   pendingPermissions(): Promise<PermissionRequest[]>;
   replyPermission(id: string, requestID: string, decision: 'once' | 'always' | 'reject', message?: string): Promise<void>;
-  location(): Promise<ConversationLocation>;
   configuration(): Promise<ConversationConfiguration>;
-  projects(): Promise<Project[]>;
-  vcs(): Promise<Vcs>;
   statuses(): Promise<Record<string, SessionStatus>>;
   stageRevert(id: string, messageID: string): Promise<NonNullable<Session['revert']>>;
   clearRevert(id: string): Promise<void>;

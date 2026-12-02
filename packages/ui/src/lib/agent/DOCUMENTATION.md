@@ -14,9 +14,11 @@ stream. Pending permission and form lists use `/api/conversation-requests`, and
 replies and cancellation use `/api/conversations/:id`. The host aggregates the
 directory's pending cards and dispatches replies to their owner. Sync owns
 transcript membership and store writes.
-Managed runtime reads use `/api/conversation-runtime` for location, defaults,
-projects, VCS and the combined active-session snapshot. Adapters interpret native
-configuration and project records on the host. Directory bootstrap still
+Managed runtime reads use `/api/conversation-runtime` for host location,
+projects, VCS, home and the combined active-session snapshot. Adapters interpret
+their backend's default model and agent configuration. Directory bootstrap
+loads public environment data; OpenCode catalog loading reads its own defaults.
+Directory bootstrap still
 publishes each successful field independently. An unavailable status snapshot
 preserves the held live state.
 New-conversation drafts select their backend; existing
@@ -42,7 +44,7 @@ conversations retain their stored backend.
   events and persisted records establish runtime-scoped ownership. Operations
   on a known session use its owning backend even when another backend is selected.
   Persisted records without `backendID` belong to OpenCode.
-- OpenCode supplies the host configuration and workspace catalog. Antigravity's
+- OpenChamber supplies the workspace catalog and filesystem location. Antigravity's
   model catalog belongs to its draft or native conversation and does not replace
   OpenCode's provider configuration. VS Code uses OpenCode alone.
 - An `AgentBackend` supplies the conversation client, event source and runtime.

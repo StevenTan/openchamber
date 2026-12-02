@@ -209,6 +209,7 @@ import { createRelayHostLock } from './lib/relay/host-lock.js';
 import { createRelayKeyStore } from './lib/relay/key-store.js';
 import { createManagedAgentTools } from './lib/opencode/managed-agent-tools.js';
 import { createManagedAgentBackendHost } from './lib/agent-backends/host.js';
+import { registerConversationEnvironmentRoutes } from './lib/projects/conversation-environment.js';
 import { createBackendSessionService } from './lib/agent-backends/session-service.js';
 import { createApplicationSessions } from './lib/agent-backends/sessions.js';
 import { createQuestionRuntime, questionStoreDirectory } from './lib/agent-question/src/runtime.js';
@@ -2780,6 +2781,7 @@ async function main(options: WebUiServerOptions = {}) {
   app.use(spaceArchive.guard);
   app.use((req, res, next) => (spacesHost ? spacesHost.middleware(req, res, next) : next()));
   agentToolRuntime.registerQuestionFormRoutes(app, express);
+  registerConversationEnvironmentRoutes(app, { readSettings: readSettingsFromDiskMigrated, projects: sanitizeProjectList, resolveDirectory: resolveProjectDirectory });
   agentBackendHost.registerRoutes(app);
   registerChatDirectoryRoutes(app, chatDirectoryCleanupRuntime);
   server.prependListener('upgrade', (...args) => { spacesHost?.upgradeHandler(...args); });
