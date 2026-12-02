@@ -5,7 +5,7 @@ import { DisplayedWorkspaceContext } from '@/lib/workspace/panelOwner';
 import { useShownSessionSelection } from '../useShownSessionSelection';
 import { usePinnedSessionDirectory } from '../usePinnedSessionDirectory';
 
-export type PinnedSelection = { sessionId: string; directory: string | null };
+export type PinnedSelection = { sessionId: string | null; directory: string | null };
 
 export const useChatColumnSelection = ({
     pinnedSession,

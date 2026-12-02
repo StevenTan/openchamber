@@ -167,6 +167,8 @@ export const createContextPanelTab = (descriptor: ContextPanelTabDescriptor): Co
     preview: descriptor.mode === 'file' && descriptor.preview === true,
     ownerSessionId: normalizeBrowserTabOwner(descriptor.mode, descriptor.ownerSessionId),
     touchedAt: Date.now(),
+    ...descriptor.creatingSideChat && { creatingSideChat: true },
+    ...descriptor.sideChatDraft && { sideChatDraft: descriptor.sideChatDraft },
   };
   if (descriptor.mode === 'chat' && descriptor.discardOnClose) tab.discardOnClose = true;
   return tab;
@@ -224,6 +226,8 @@ export const sanitizeContextPanelTabs = (tabs: unknown): ContextPanelTab[] => {
       ownerSessionId?: unknown;
       touchedAt?: unknown;
       discardOnClose?: unknown;
+      creatingSideChat?: unknown;
+      sideChatDraft?: ContextPanelTab['sideChatDraft'];
     };
 
     if (typeof candidate.mode !== 'string' || !isContextPanelMode(candidate.mode)) {
@@ -257,6 +261,8 @@ export const sanitizeContextPanelTabs = (tabs: unknown): ContextPanelTab[] => {
       dedupeKey,
       label: normalizeContextTabLabel(typeof candidate.label === 'string' ? candidate.label : null),
       sessionTitleFallback: normalizeContextTabLabel(typeof candidate.sessionTitleFallback === 'string' ? candidate.sessionTitleFallback : null),
+      ...candidate.creatingSideChat === true && { creatingSideChat: true },
+      ...candidate.sideChatDraft && { sideChatDraft: candidate.sideChatDraft },
       readOnly: candidate.readOnly === true,
       stagedDiff: candidate.stagedDiff === true,
       diffScope: normalizePendingDiffScope(candidate.diffScope) ?? (candidate.stagedDiff === true ? 'staged' : null),

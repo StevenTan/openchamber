@@ -21,7 +21,7 @@ export function ConversationBackendPicker() {
   const selection = useConversationBackend();
   const isVSCode = useIsVSCodeRuntime();
   const enterprise = useEnterpriseMode();
-  if (selection.sessionId || isVSCode || enterprise) return null;
+  if (selection.sessionId || selection.sideChatDraft || isVSCode || enterprise) return null;
   return <Select value={selection.backendID} onValueChange={backendID => useSessionUIStore.setState(state => ({ newSessionDraft: { ...state.newSessionDraft, backendID } }))}>
     <SelectTrigger aria-label={t('settings.backends.backend')} className="h-7 w-auto gap-1 border-0 bg-transparent px-1.5 shadow-none typography-meta"><SelectValue>{selection.backendID === 'antigravity' ? 'Antigravity' : 'OpenCode'}</SelectValue></SelectTrigger>
     <SelectContent><SelectItem value="opencode">OpenCode</SelectItem><SelectItem value="antigravity">Antigravity</SelectItem></SelectContent>

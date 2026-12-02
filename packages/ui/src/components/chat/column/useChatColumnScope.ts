@@ -46,8 +46,8 @@ export const useChatColumnScope = ({
     }
     const revealGate = revealGateRef.current.gate;
     const chatColumnSession = React.useMemo<ChatColumnSession>(
-        () => ({ sessionId: currentSessionId ?? null, directory: currentSessionId ? effectiveSessionDirectory ?? null : null }),
-        [currentSessionId, effectiveSessionDirectory],
+        () => ({ sessionId: currentSessionId ?? null, directory: currentSessionId || pinned ? effectiveSessionDirectory ?? null : null }),
+        [currentSessionId, effectiveSessionDirectory, pinned],
     );
     const ensureSessionRenderable = React.useCallback(
         (sessionId: string) => sync.ensureSessionRenderable(sessionId, false, effectiveSessionDirectory),

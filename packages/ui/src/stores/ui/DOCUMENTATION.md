@@ -24,6 +24,7 @@ Neighbouring stores still own terminal state and the files view's open paths.
 - Persistence keeps the `ui-store` key, version 32, migration ordering, and
   the same saved fields.
 - Context-tab actions retain their terminal and files-view side effects.
+- Side chat preparation tabs are transient and excluded from saved panel state.
 - Browser tab IDs share one module-level sequence across user and agent tabs.
 - Consumers continue to import the store, public types, constants, and helpers
   from `../useUIStore.ts`.

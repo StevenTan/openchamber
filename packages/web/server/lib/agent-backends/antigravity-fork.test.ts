@@ -77,13 +77,14 @@ test('native forks copy history and file diffs with independent identities and l
   step(0); step(1);
   const inherited: Array<[string, string | undefined]> = [];
   const forks: string[] = [];
+  const metadataAtPublication: Array<import('@openchamber/sdk/agent-backends').AcpConversation['metadata']> = [];
   let streamed = () => {};
   const runtime = createConversationRuntime(storage);
   const backend = createAntigravityBackend({ runtime, storage, dataDir: directory, turnDiffs: { begin: async () => {}, finish: async () => {}, remove: async () => {} },
     environment: () => process.env, mcpServers: () => [], reassignSession: () => {}, initializeSession: async (id, _folder, parent) => { inherited.push([id, parent?.id]); }, readInstructions: async () => [],
     publish: event => {
       if (event.type === 'update' && event.update.sessionUpdate === 'agent_message_chunk') streamed();
-      if (event.type === 'forked') { forks.push(event.session.id); assert.deepEqual(antigravityEvents(event).map(item => item.type), ['session.created', 'session.forked']); }
+      if (event.type === 'forked') { metadataAtPublication.push(event.session.metadata); forks.push(event.session.id); assert.deepEqual(antigravityEvents(event).map(item => item.type), ['session.created', 'session.forked']); }
     }, publishForm: () => {} });
   t.after(async () => { await backend.close(); storage.close(); });
   await backend.ready;
@@ -109,7 +110,9 @@ test('native forks copy history and file diffs with independent identities and l
   assert.ok(firstStep?.step_payload instanceof Uint8Array);
   assert.ok(Buffer.from(firstStep.step_payload).includes(Buffer.from(fork.nativeID)));
   copy.close();
-  const cut = await backend.fork(source.id, 'user_1');
+  const sideChat = { openchamber: { sideChat: { temporary: true, parentSessionID: source.id, boundary: null } } };
+  const cut = await backend.fork(source.id, 'user_1', sideChat);
+  assert.deepEqual(metadataAtPublication.at(-1), { ...source.metadata, ...sideChat });
   assert.equal((await backend.messages(cut.id, {})).items.length, 2);
   assert.equal((await backend.messages(source.id, {})).items.length, 4);
   const executable = path.join(directory, 'agy');

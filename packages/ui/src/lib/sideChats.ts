@@ -28,7 +28,7 @@ export async function createSideChat(parentSessionId: string | null, directory: 
   let session: Session | null = null;
   try {
     if (parentSessionId) {
-      session = await forkAtTranscriptCut(parentSessionId, undefined, directory, runtime);
+      session = await forkAtTranscriptCut(parentSessionId, undefined, directory, runtime, sideChatMetadata(parentSessionId, null));
       if (getRuntimeKey() !== runtime) throw new Error('runtime changed');
       await conversationClient.applySendSelection(session.id, selection, session.directory ?? directory, runtime);
       const tail = await conversationClient.getSessionMessages(session.id, { limit: 1 }, session.directory ?? directory);

@@ -11,6 +11,7 @@ import { resolveOpenCodeMcpContext } from '../opencode/mcp-context.js';
 import plugin from './plugin.js';
 import { createTurnDiffRuntime } from '../turn-diffs/runtime.js';
 import { createConversationStorage } from '../agent-backends/conversation-storage.js';
+import sharp from 'sharp';
 
 const cleanup = [];
 afterEach(async () => { for (const close of cleanup.splice(0).reverse()) await close(); });
@@ -98,14 +99,27 @@ it('preserves exact-match errors, replaceAll and permission refusal before writi
   expect(await fs.readFile(path.join(f.directory, 'code.txt'), 'utf8')).toBe('next\nnext\n');
 });
 
-it('attaches local image bytes through MCP and rejects non-images and missing sessions', async () => {
+it('attaches decoded image bytes through MCP and reports corrupt images without media content', async () => {
   const f = await fixture();
-  const image = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEUlEQVR4nGP4z8AARGDiPwMAHfAD/aAzCYkAAAAASUVORK5CYII=', 'base64');
+  const pixels = { create: { width: 2, height: 2, channels: 3, background: '#ff0000' } };
+  const image = await sharp(pixels).png().toBuffer();
   await fs.writeFile(path.join(f.directory, 'page.png'), image);
   const result = await f.invoke('view_image', { path: 'page.png' });
   expect(result.structuredContent).toEqual({ path: path.join(f.directory, 'page.png'), mime: 'image/png' });
   expect(result.content).toEqual([{ type: 'image', mimeType: 'image/png', data: image.toString('base64') }]);
   expect(f.approve).toHaveBeenLastCalledWith(expect.objectContaining({ action: 'read', resources: ['page.png'] }), expect.any(AbortSignal));
+  for (const format of ['jpeg', 'gif', 'webp']) {
+    const bytes = await sharp(pixels).toFormat(format).toBuffer();
+    await fs.writeFile(path.join(f.directory, `page.${format}`), bytes);
+    const attached = await f.invoke('view_image', { path: `page.${format}` });
+    expect(attached.content).toEqual([{ type: 'image', mimeType: `image/${format}`, data: bytes.toString('base64') }]);
+  }
+  const corrupt = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAAEklEQVR4nGP8z4AD/GckQhgAAP//AwB5AwH/7QAAAABJRU5ErkJggg==', 'base64');
+  await fs.writeFile(path.join(f.directory, 'corrupt.png'), corrupt);
+  const failed = await f.client.callTool({ name: 'view_image', arguments: { path: 'corrupt.png' }, _meta: { 'ai.opencode/sessionID': 'session' } });
+  expect(failed.isError).toBe(true);
+  expect(failed.content).toEqual([{ type: 'text', text: expect.stringContaining('Cannot decode image') }]);
+  expect((await f.invoke('view_image', { path: 'page.png' })).content).toEqual(result.content);
   await fs.writeFile(path.join(f.directory, 'text.txt'), 'text');
   await expect(f.invoke('view_image', { path: 'text.txt' })).rejects.toThrow('Expected a PNG');
   await expect(f.client.callTool({ name: 'write', arguments: { path: 'no.txt', content: '' }, _meta: { 'ai.opencode/sessionID': 'missing' } })).rejects.toThrow('Session directory is unavailable');

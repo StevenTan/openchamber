@@ -42,12 +42,13 @@ import { useColumnTurnNavigation } from './column/useColumnTurnNavigation';
 import { useComposerPresentation } from './column/useComposerPresentation';
 import { useStatusOverlayHeight } from './column/useStatusOverlayHeight';
 import { useWorkStatusPlacement } from './column/useWorkStatusPlacement';
+import { useSideChatDraft } from './sideChatDraft';
 
 type ChatContainerProps = {
     active?: boolean;
     autoOpenDraft?: boolean;
     readOnly?: boolean;
-    pinnedSession?: { sessionId: string; directory: string | null };
+    pinnedSession?: { sessionId: string | null; directory: string | null };
     registerParentSessionBack?: (handler: (() => void) | null) => void;
 };
 
@@ -61,6 +62,7 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
     registerParentSessionBack,
 }) => {
     const { t } = useI18n();
+    const sideChatDraft = useSideChatDraft();
     const {
         pinned,
         autoOpenDraft,
@@ -278,7 +280,7 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
         hideBottomShadow: floatingComposer,
     });
 
-    if (!currentSessionId && !draftOpen) {
+    if (!currentSessionId && !draftOpen && !sideChatDraft) {
         if (autoOpenDraft && !initError) {
             return <div className="flex h-full flex-col bg-background" />;
         }

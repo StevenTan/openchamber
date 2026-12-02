@@ -16,6 +16,7 @@ import { assignImageAttachmentFilenames, prepareImageToSave, renameFileForAttach
 
 import { withInlineInsertionBoundaries } from '../../composer/text';
 import { getFileMentionInputSourceForInsertedText } from './composerMentionTokens';
+import { useSideChatDraft } from '../../sideChatDraft';
 
 type Dependencies = {
     editorState: Pick<ReturnType<typeof useComposerEditorState>, 'composerRef'>;
@@ -36,6 +37,7 @@ export function useComposerFileIntake({
     const { insertTextAtSelection } = editorActions;
 
     const { currentDirectory, addAttachedFile, chatDraftIdentity } = sessionScope;
+    const sideChatDraft = useSideChatDraft();
 
     const insertPastedText = React.useCallback((text: string) => {
         if (!text) return;
@@ -59,7 +61,10 @@ export function useComposerFileIntake({
     ): Promise<void> => {
         const draftKey = useInputStore.getState().attachmentDraftKey;
         const runtimeKey = getRuntimeKey();
-        const ownsDraft = () => getRuntimeKey() === runtimeKey && useInputStore.getState().attachmentDraftKey === draftKey;
+        const ownsDraft = () => {
+            return getRuntimeKey() === runtimeKey && (sideChatDraft?.preparing || useInputStore.getState().attachmentDraftKey === draftKey);
+        };
+        if (sideChatDraft?.preparing) insertPastedText(leadingText);
         const reservedNames: string[] = [];
         try {
             let list = Array.from(files);
@@ -95,7 +100,7 @@ export function useComposerFileIntake({
             }
             if (!ownsDraft()) return;
             if (saveErrors.size > 0) toast.error(t('chat.chatInput.toast.imageSaveFailed', { files: [...saveErrors].map((file) => file.name).join(', ') }));
-            insertPastedText(leadingText);
+            if (!sideChatDraft?.preparing) insertPastedText(leadingText);
             for (const file of list) {
                 try {
                     if (!await addAttachedFile(file, chatDraftIdentity, savedPaths.get(file))) throw new Error(t('chat.chatInput.toast.attachFileFailed'));
@@ -107,7 +112,7 @@ export function useComposerFileIntake({
         } finally {
             reservedNames.forEach((name) => pendingPastedAttachmentFilenamesRef.current.delete(name));
         }
-    }, [addAttachedFile, chatDraftIdentity, currentDirectory, insertPastedText, savePastedImagesAsFiles, t, pendingPastedAttachmentFilenamesRef]);
+    }, [addAttachedFile, chatDraftIdentity, currentDirectory, insertPastedText, savePastedImagesAsFiles, t, pendingPastedAttachmentFilenamesRef, sideChatDraft]);
 
     return { attachFiles };
 }

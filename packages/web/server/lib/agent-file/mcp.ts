@@ -11,6 +11,7 @@ import { makeFileLocks } from './vendor/keyed-mutex.js';
 import { recordMcpCall, type ResolveMcpContext } from '../agent-tool/mcp-context.js';
 import type { ToolPermissions } from '../agent-tool/permissions.js';
 import type { createTurnDiffRuntime } from '../turn-diffs/runtime.js';
+import sharp from 'sharp';
 
 const contains = (directory: string, file: string) => {
   const relative = path.relative(directory, file);
@@ -47,6 +48,11 @@ export function createFileMcpRuntime(permissions: ToolPermissions, resolveContex
             : bytes.subarray(0, 4).toString('ascii') === 'RIFF' && bytes.subarray(8, 12).toString('ascii') === 'WEBP' ? 'image/webp'
             : undefined;
           if (!mime) throw new Error('Expected a PNG, JPEG, GIF or WebP image. Read text with shell commands and use the pdf skill for PDFs.');
+          try {
+            await sharp(bytes, { animated: true, failOn: 'error' }).raw().toBuffer();
+          } catch {
+            return { isError: true, content: [{ type: 'text', text: `Cannot decode image: ${path}. The file is corrupt or cannot be decoded. Create or export a valid image and try again.` }] };
+          }
           return { structuredContent: { path, mime }, content: [{ type: 'image', mimeType: mime, data: bytes.toString('base64') }] };
         }
         const operation = Effect.tryPromise({ try: async () => {

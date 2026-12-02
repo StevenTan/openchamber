@@ -9,6 +9,42 @@ import { createConversationRuntime } from './conversation-runtime.js';
 import { shellMessageRecords } from '../opencode/message-shells.js';
 import { OpenCode } from '@opencode/client';
 import { createOpenCodeConversations } from './opencode-conversations.js';
+import { createOpenCodeAdapter } from './opencode-adapter.js';
+import { createConversationCatalog } from './conversation-catalog.js';
+import { projectSession } from '@openchamber/sdk/conversations/opencode';
+import type { SyncEvent } from '@openchamber/sdk/conversations/events';
+
+test('side chat forks publish their temporary metadata before becoming visible', async t => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'opencode-side-chat-'));
+  t.after(() => fs.rm(directory, { recursive: true }));
+  const storage = createConversationStorage(directory);
+  const history = createConversationRuntime(storage);
+  t.after(() => history.close());
+  const parent = { id: 'parent', projectID: 'project', title: 'Parent', location: { directory }, agent: 'build', model: { providerID: 'test', id: 'test' }, cost: 0, tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } }, time: { created: 1, updated: 1 } };
+  storage.catalog.save(projectSession(parent), 'opencode');
+  const metadata = { openchamber: { sideChat: { temporary: true, parentSessionID: parent.id, boundary: null } } };
+  const event: SyncEvent = { type: 'session.forked', properties: { sessionID: 'child', parentID: parent.id } };
+  const published: SyncEvent[] = [];
+  const client = OpenCode.make({ baseUrl: 'http://127.0.0.1', fetch: async request => {
+    if (new URL(String(request)).pathname.endsWith('/fork')) {
+      assert.equal(catalog.project(event, 'live'), undefined);
+      const previousFork: SyncEvent = { type: 'session.forked', properties: { sessionID: 'previous_child', parentID: parent.id } };
+      assert.equal(catalog.project(previousFork, 'replay'), previousFork);
+      assert.equal(published.length, 0);
+      return Response.json({ data: { ...parent, id: 'child' } });
+    }
+    return Response.json({ location: { directory }, data: [], cursor: {} });
+  } });
+  const adapter = createOpenCodeAdapter(history, () => client);
+  const catalog = createConversationCatalog(storage.catalog, { opencode: adapter, antigravity: { ...adapter, id: 'antigravity' } }, events => {
+    assert.deepEqual(storage.catalog.get('child')?.metadata, metadata);
+    published.push(...events);
+  });
+  const child = await catalog.adapters.opencode.conversations({ directory }).fork(parent.id, undefined, metadata);
+  assert.deepEqual(child.metadata, metadata);
+  assert.deepEqual(published, [event]);
+  assert.equal(catalog.project(event, 'live'), event);
+});
 
 test('Host activity retains live output and reopens from disk', async t => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'opencode-history-'));

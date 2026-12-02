@@ -12,6 +12,7 @@ import type { MobileWorkspaceTab } from '@/lib/mobileWorkspaceTabs';
 import type { ContextZone, ContextZonePlacement, MovedZoneViews } from '@/lib/workspace/zones';
 import type { WorkStatusPanelSectionId } from '@/components/chat/work-status/sections';
 import type { StateCreator } from 'zustand';
+import type { SideChatDraft } from '@/components/chat/sideChatDraft';
 
 export type PendingDiffScope = 'working' | 'staged' | 'turn' | 'branch' | 'commit' | 'pr';
 
@@ -44,6 +45,8 @@ export type ContextPanelTab = {
   ownerSessionId: string | null;
   touchedAt: number;
   discardOnClose?: boolean;
+  creatingSideChat?: boolean;
+  sideChatDraft?: SideChatDraft;
 };
 
 export type ContextPanelTabDescriptor = {
@@ -59,6 +62,8 @@ export type ContextPanelTabDescriptor = {
   preview?: boolean;
   ownerSessionId?: string | null;
   discardOnClose?: boolean;
+  creatingSideChat?: boolean;
+  sideChatDraft?: SideChatDraft;
 };
 
 export type ContextPanelDirectoryState = {

@@ -332,7 +332,7 @@ export function createAntigravityBackend(options: Options) {
   });
   return {
     get, prepare, send, ready,
-    async fork(id: string, before?: string) {
+    async fork(id: string, before?: string, metadata?: AcpConversation['metadata']) {
       const source = await get(id);
       flushActive(source);
       const nativeID = randomUUID();
@@ -341,6 +341,7 @@ export function createAntigravityBackend(options: Options) {
       copyAntigravityDatabase(path.join(nativeDirectory, `${source.nativeID}.db`), nativePath, nativeID);
       const now = Date.now();
       const session: StoredConversation = { id: `ses_ag_${randomUUID().replaceAll('-', '')}`, nativeID, directory: source.directory, title: source.title, created: now, updated: now, draft: false, config: structuredClone(source.config), metadata: structuredClone(source.metadata), forms: [], turns: [] };
+      if (metadata) session.metadata = { ...session.metadata, ...metadata };
       copyAntigravityHistory(options.storage, id, session.id, nativePath, before);
       session.turns = history().summaries(session.id);
       const usage = readAntigravityUsage(nativePath);

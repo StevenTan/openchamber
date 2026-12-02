@@ -14,13 +14,13 @@ const replayFrame = z.object({ payload: z.json(), directory: z.string().optional
 
 export type ConversationEventHub = Pick<GlobalMessageStreamHub, 'subscribeEvent' | 'subscribeStatus' | 'injectEvent' | 'flushPending' | 'cursor' | 'replayAfter'>;
 
-export function createConversationStream(hub: ConversationEventHub, processForwardedEventPayload?: ForwardEventPayload, record?: (event: SyncEvent) => void, project?: (event: SyncEvent) => SyncEvent | undefined) {
+export function createConversationStream(hub: ConversationEventHub, processForwardedEventPayload?: ForwardEventPayload, record?: (event: SyncEvent) => void, project?: (event: SyncEvent, phase: 'live' | 'replay') => SyncEvent | undefined) {
   const listeners = new Set<Listener>();
-  const frameFor = (payload: JsonValue, directory: string | undefined, eventId: string): Frame => {
+  const frameFor = (payload: JsonValue, directory: string | undefined, eventId: string, phase: 'live' | 'replay'): Frame => {
     const injected = injectedConversationPayload(payload);
     const frame = injected ?? classifyStreamPayload(payload, directory, undefined, 'host');
     if (frame.kind === 'events') frame.events = frame.events.flatMap(item => {
-      const event = project && !injected ? project(item.event) : item.event;
+      const event = project && !injected ? project(item.event, phase) : item.event;
       return event ? [{ ...item, event }] : [];
     });
     return { type: 'event', eventId, payload: { ...frame, hostNow: Date.now() } };
@@ -29,7 +29,7 @@ export function createConversationStream(hub: ConversationEventHub, processForwa
     for (const send of listeners) if (!send(frame)) listeners.delete(send);
   };
   const unsubscribe = hub.subscribeEvent(event => {
-    const frame = frameFor(event.payload, event.directory, event.eventId);
+    const frame = frameFor(event.payload, event.directory, event.eventId, 'live');
     if (frame.type === 'event' && frame.payload.kind === 'events' && !injectedConversationPayload(event.payload)) {
       for (const item of frame.payload.events) record?.(item.event);
     }
@@ -45,7 +45,7 @@ export function createConversationStream(hub: ConversationEventHub, processForwa
     if (!send({ type: 'ready', replayReset: replay === null, replayed: Boolean(cursor) && replay !== null, cursor: hub.cursor() })) return () => {};
     if (replay) for (const entry of replay) {
       const raw = replayFrame.parse(JSON.parse(entry.serializedFrame));
-      if (!send(frameFor(raw.payload, raw.directory, entry.eventId))) return () => {};
+      if (!send(frameFor(raw.payload, raw.directory, entry.eventId, 'replay'))) return () => {};
     }
     listeners.add(send);
     return () => { listeners.delete(send); };

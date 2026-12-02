@@ -37,6 +37,8 @@ own plugins.
   reference. The OpenCode after-hook
   supplies their activity metadata. Image results contain the resolved path and
   MIME type, with PNG, JPEG, GIF or WebP bytes carried as MCP image content.
+  Sharp decodes all image frames before attachment. Valid images retain their
+  original bytes; decoding failures return a text-only MCP tool error.
 
 ## Decisions
 

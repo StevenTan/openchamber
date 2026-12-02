@@ -55,7 +55,10 @@ export function createAgentBackendHost(options: Options) {
   const stream = createConversationStream(options.hub, options.processForwardedEventPayload, event => {
     const recorded = storage.catalog.record(event);
     history.record(recorded);
-  }, event => history.project(storage.catalog.project(event)));
+  }, (event, phase) => {
+    const visible = catalog.project(event, phase);
+    return visible && history.project(storage.catalog.project(visible));
+  });
   const unsubscribeHistory = options.hub.subscribeStatus(status => { if (status.type === 'connect') { catalog.reset(); } });
   const identity = createBackendMcpIdentity();
   const owners = new Map<string, BackendID>(storage.catalog.owners());

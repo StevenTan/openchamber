@@ -73,6 +73,8 @@ export const upsertContextPanelTab = (
           readOnly: nextTab.readOnly,
           preview: tab.preview && nextTab.preview,
           touchedAt: Date.now(),
+          creatingSideChat: nextTab.creatingSideChat,
+          sideChatDraft: nextTab.sideChatDraft,
         };
         if (nextTab.discardOnClose) updated.discardOnClose = true;
         return updated;
@@ -206,14 +208,21 @@ export const moveContextPanelFileTabs = (
   return next;
 };
 
-export const withoutForeignComparisons = (
+export const persistableContextPanels = (
   byDirectory: Record<string, ContextPanelDirectoryState>,
+  placement: ContextZonePlacement,
 ): Record<string, ContextPanelDirectoryState> => {
   const isForeign = (tab: ContextPanelTab) => (tab.mode === 'diff' || tab.mode === 'walkthrough') && tab.targetDirectory !== null;
-  if (!Object.values(byDirectory).some((panel) => panel.tabs.some(isForeign))) return byDirectory;
-  return Object.fromEntries(Object.entries(byDirectory).map(([directory, panel]) => [directory, panel.tabs.some(isForeign)
-    ? { ...panel, tabs: panel.tabs.map((tab) => (isForeign(tab) ? { ...tab, targetDirectory: null } : tab)) }
-    : panel]));
+  const transient = (tab: ContextPanelTab) => isForeign(tab) || tab.sideChatDraft || tab.creatingSideChat;
+  if (!Object.values(byDirectory).some((panel) => panel.tabs.some(transient))) return byDirectory;
+  return Object.fromEntries(Object.entries(byDirectory).map(([directory, panel]) => {
+    if (!panel.tabs.some(transient)) return [directory, panel];
+    const settled = closeContextPanelTabs(panel, panel.tabs.filter(tab => tab.creatingSideChat).map(tab => tab.id), placement);
+    return [directory, { ...settled, tabs: settled.tabs.map(tab => {
+      const { sideChatDraft: _draft, ...saved } = tab;
+      return isForeign(tab) ? { ...saved, targetDirectory: null } : saved;
+    }) }];
+  }));
 };
 
 export const sanitizeContextPanelByDirectory = (

@@ -31,6 +31,7 @@ export interface ComposerDraftOptions {
     selectAttachmentsOnIdentityChange?: boolean;
     initialDraft: { text: string; identity: ChatDraftIdentity | null };
     newSessionDraftId?: number | null;
+    materializingDraftKey?: string;
     onIdentityChange?: () => void;
     onDraftRestored?: (source: 'saved' | 'fork') => void;
 }
@@ -51,6 +52,7 @@ export function useComposerDraft(options: ComposerDraftOptions): ComposerDraftCo
         selectAttachmentsOnIdentityChange = true,
         initialDraft,
         newSessionDraftId = null,
+        materializingDraftKey,
         onIdentityChange,
         onDraftRestored,
     } = options;
@@ -130,6 +132,16 @@ export function useComposerDraft(options: ComposerDraftOptions): ComposerDraftCo
         if (previousKey === currentKey) return;
 
         previousIdentityRef.current = identity;
+        if (previous && identity && previous.sessionId === materializingDraftKey) {
+            clearPending();
+            const draft = text.get();
+            const mentions = new Set(confirmedMentionsRef.current);
+            draftMemoryRef.current.delete(getChatDraftIdentityKey(previous));
+            persistNow(previous, '');
+            confirmedMentionsRef.current = mentions;
+            persistNow(identity, draft);
+            return;
+        }
         callbacksRef.current.onIdentityChange?.();
         clearPending();
         skipNextPersistRef.current = true;
@@ -173,7 +185,7 @@ export function useComposerDraft(options: ComposerDraftOptions): ComposerDraftCo
         } else if (restored.text) {
             requestAnimationFrame(() => callbacksRef.current.onDraftRestored?.('saved'));
         }
-    }, [clearPending, confirmedMentionsRef, identity, newSessionDraftId, persistNow, setMessage, text]);
+    }, [clearPending, confirmedMentionsRef, identity, newSessionDraftId, materializingDraftKey, persistNow, setMessage, text]);
 
     React.useEffect(() => {
         if (!pendingComposerRestore) return;

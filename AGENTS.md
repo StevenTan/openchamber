@@ -23,6 +23,14 @@ Do not start editing before every matching skill and required reference is read.
 
 ## Working a Change
 
+Before implementing any new feature or changing an existing feature, complete this design loop in the conversation:
+
+1. Present the design. Cover functional design, architecture design, or both as the change requires, with detail proportional to its scope. Explain the intended behavior and, where applicable, state and data ownership, lifecycle, resource costs, and component boundaries.
+2. Evaluate the design against the requirements and actual usage. Explain why it is reasonable, its tradeoffs, and any unreasonable aspects or unresolved questions.
+3. Revise the design to address the identified problems, then evaluate the revised design again. Repeat until the design is reasonable and known design flaws and questions affecting its correctness are resolved. Show the revisions and reassessments in the conversation; implementation starts only after this loop is complete.
+
+Ease of implementation or defensive safeguards do not justify incorrect behavior. Keep this design loop in the conversation; a separate design document is required only when the user asks for one.
+
 Every fix and feature goes through these steps, in order. What counts as proof, and where to run each kind of change, is in `openchamber-change-discipline` (*Proof*, *Where to run it*).
 
 1. **Reproduce.** Make the failure happen the way a user hits it, in the runtime that runs the code; for a feature, see what that runtime does today where the feature goes. Unreproduced goes to the report with what you tried before any fix.

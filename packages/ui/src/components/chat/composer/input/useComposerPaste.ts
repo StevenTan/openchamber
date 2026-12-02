@@ -28,7 +28,7 @@ import { findShareLink } from '@/lib/received-pages/link';
 import { getFileMentionInputSourceForInsertedText } from './composerMentionTokens';
 
 type Dependencies = {
-    sessionScope: Pick<ReturnType<typeof useComposerSessionScope>, 'inputMode' | 'isBtwActive' | 'currentSessionId' | 'newSessionDraftOpen' | 'addAttachedFile'>;
+    sessionScope: Pick<ReturnType<typeof useComposerSessionScope>, 'inputMode' | 'isBtwActive' | 'addAttachedFile' | 'canEdit'>;
     language: Pick<ReturnType<typeof useComposerLanguage>, 'sessionLinkOrigins' | 'resolveSessionLinks' | 'readPastedReferenceLinks' | 'pastedSessionIds'>;
     editorState: Pick<ReturnType<typeof useComposerEditorState>, 'composerRef'>;
     draftText: Pick<ReturnType<typeof useComposerDraftText>, 'composerText' | 'setMessage'>;
@@ -47,7 +47,7 @@ export function useComposerPaste({
     sessionScope, language, editorState, draftText, largePasteState, attachmentWork, i18n,
     referenceDrafts, editorActions, preferences, largePasteScope, fileIntake, mobileShell: mobile,
 }: Dependencies) {
-    const { inputMode, isBtwActive, currentSessionId, newSessionDraftOpen, addAttachedFile } = sessionScope;
+    const { inputMode, isBtwActive, addAttachedFile, canEdit } = sessionScope;
     const { sessionLinkOrigins, resolveSessionLinks, readPastedReferenceLinks, pastedSessionIds } = language;
     const { composerRef } = editorState;
     const { composerText, setMessage } = draftText;
@@ -74,7 +74,7 @@ export function useComposerPaste({
             if (!isVSCodeRuntime() && inputMode === 'normal' && !isBtwActive) void readPastedReferenceLinks(text);
         };
 
-        if (inputMode === 'normal' && (currentSessionId || newSessionDraftOpen)) {
+        if (inputMode === 'normal' && canEdit) {
             const ta = composerRef.current;
             const selStart = ta?.getSelection().start ?? -1;
             const selEnd = ta?.getSelection().end ?? -1;
@@ -115,7 +115,7 @@ export function useComposerPaste({
         const imageFiles = Array.from(imageMap.values());
         const otherFiles = Array.from(otherFileMap.values());
         const pastedText = e.clipboardData.getData('text');
-        const sessionReady = Boolean(currentSessionId || newSessionDraftOpen);
+        const sessionReady = canEdit;
 
         let conversion: LargeTextPasteCandidate | null = null;
         if (largeTextPasteBehavior === 'inline-double-paste') {
@@ -276,7 +276,7 @@ export function useComposerPaste({
 
         e.preventDefault();
         await attachFiles([...imageFiles, ...otherFiles], pastedText, true);
-    }, [addAttachedFile, attachFiles, currentSessionId, inputMode, largeTextPasteBehavior, largeTextPasteGesture, readLargeTextPasteSnapshot, markFileMentionPasteSuppression, composerText, mobileShell, newSessionDraftOpen, insertTextAtSelection, setMessage, t, updateAutocompleteState, resolveSessionLinks, sessionLinkOrigins, pastedSessionIds, isBtwActive, readPastedReferenceLinks, receivedPageBases, pendingPastedAttachmentFilenamesRef, largeTextPasteOfferIdRef, setLargeTextPasteOffer, composerRef]);
+    }, [addAttachedFile, attachFiles, canEdit, inputMode, largeTextPasteBehavior, largeTextPasteGesture, readLargeTextPasteSnapshot, markFileMentionPasteSuppression, composerText, mobileShell, insertTextAtSelection, setMessage, t, updateAutocompleteState, resolveSessionLinks, sessionLinkOrigins, pastedSessionIds, isBtwActive, readPastedReferenceLinks, receivedPageBases, pendingPastedAttachmentFilenamesRef, largeTextPasteOfferIdRef, setLargeTextPasteOffer, composerRef]);
 
     React.useEffect(() => {
         setNativeImagePasteEnabled(mobileShell.focused);
@@ -290,9 +290,9 @@ export function useComposerPaste({
             toast.error(t('chat.chatInput.toast.clipboardAttachFailed'));
             return;
         }
-        if (!currentSessionId && !newSessionDraftOpen) return;
+        if (!canEdit) return;
         void attachFiles([paste.file], '', true);
-    }), [attachFiles, currentSessionId, mobileShell.focused, newSessionDraftOpen, t]);
+    }), [attachFiles, canEdit, mobileShell.focused, t]);
 
     return {
         handlePaste,

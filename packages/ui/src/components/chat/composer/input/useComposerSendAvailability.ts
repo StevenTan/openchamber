@@ -10,6 +10,7 @@ import { useSessionUIStore } from '@/sync/session-ui-store';
 import { useBtwStore } from '@/stores/useBtwStore';
 import { useIsPageWaiting } from '@/sync/global-blocking-requests';
 import { selectComposerQueue } from '../../composer/submit/buildOutgoingMessage';
+import { useSideChatDraft } from '../../sideChatDraft';
 
 type Dependencies = {
     language: Pick<ReturnType<typeof useComposerLanguage>, 'linkedReferences'>;
@@ -26,6 +27,7 @@ export function useComposerSendAvailability({
     language,
 }: Dependencies) {
     const { linkedReferences } = language;
+    const sideChatDraft = useSideChatDraft();
     const { hasText, composerText } = draftText;
     const { composerRef } = editorState;
     const { attachedFiles, isBtwActive, currentSessionId, btwPanel } = sessionScope;
@@ -48,7 +50,7 @@ export function useComposerSendAvailability({
 
     const pendingFirstSend = useSessionUIStore((s) => (currentSessionId ? s.pendingDraftSends.get(currentSessionId) ?? null : null));
 
-    const canSend = (hasContent || hasQueuedMessages) && !(isBtwActive && (btwPanel.creating || preparingBtwSend)) && !pendingFirstSend;
+    const canSend = (hasContent || hasQueuedMessages) && !(isBtwActive && (btwPanel.creating || preparingBtwSend)) && !pendingFirstSend && !sideChatDraft?.preparing;
 
     const canAbort = sessionPhase !== 'idle' && !pendingFirstSend;
 

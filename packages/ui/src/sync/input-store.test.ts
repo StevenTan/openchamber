@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, mock, spyOn, test } from "bun:test"
 import { useInputStore } from "./input-store"
 import { getChatDraftIdentityKey } from "@/lib/chatDraftPersistence"
+import { getRuntimeKey } from "@/lib/runtime-switch"
 import { opencodeClient } from "@/lib/opencode/client"
 
 // A HEIC conversion that fails the way the vendored decoder does for Apple's
@@ -421,6 +422,21 @@ describe("input-store attachments", () => {
     expect(useInputStore.getState().attachedFiles[0]?.dataUrl).toBe(
       "data:text/plain;base64,Y29uc3QgdmFsdWUgPSAx"
     )
+  })
+
+  testWithMockFileReader("finishes an attachment in the session materialized from its draft", async () => {
+    const draft = { runtimeKey: getRuntimeKey(), directory: "/repo", sessionId: "creating-side-chat:test" }
+    const session = { ...draft, sessionId: "ses_ready" }
+    let destination = draft
+    useInputStore.getState().selectAttachmentDraft(draft)
+    const adding = useInputStore.getState().addAttachedFile(new File(["hello"], "hello.txt", { type: "text/plain" }), draft, undefined, () => destination)
+    expect(pendingReaders).toHaveLength(1)
+    destination = session
+    useInputStore.getState().selectAttachmentDraft(session)
+    resolveReader(pendingReaders[0], "data:text/plain;base64,aGVsbG8=")
+    expect(await adding).toBe(true)
+    expect(useInputStore.getState().attachedFiles.map(file => file.filename)).toEqual(["hello.txt"])
+    expect(useInputStore.getState().attachmentDrafts.get(getChatDraftIdentityKey(draft)) ?? []).toEqual([])
   })
 
   testWithMockFileReader("normalizes structured text MIME types to text/plain", async () => {

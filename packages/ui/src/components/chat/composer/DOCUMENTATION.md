@@ -9,6 +9,12 @@ for layout, model triggers, searchable model menus and thinking selectors. Backe
 adapters supply catalog data and selection actions. Antigravity choices come from
 the native conversation's ACP configuration; agent controls appear when supported.
 Desktop and mobile use the same draft selection.
+Side-chat preparation uses a local composer draft while sending remains disabled.
+Its creation flow owns the draft's attachment destination and transfers saved
+text, attachments, references and selections when the native session is ready.
+The mounted editor carries its current text without replacing its document or
+selection. File intake started in that draft follows its destination across
+materialization and tab switches; ordinary session intake retains its own target.
 Draft composers preload Antigravity's native model catalog for their directory
 before backend selection. The first send uses the prepared native draft.
 

@@ -8,10 +8,10 @@ import { useGlobalSessionsStore } from '@/stores/useGlobalSessionsStore';
 import { getChatsRoot, subscribeChatsRoot } from '@/lib/chatDirectories';
 import { useSpaceArchivesStore } from '@/lib/spaces/space-archives';
 
-type PinnedSelection = { sessionId: string; directory: string | null };
+type PinnedSelection = { sessionId: string | null; directory: string | null };
 
 export const usePinnedSessionDirectory = (selection: PinnedSelection | null): string | null => {
-    const recordDirectory = useSessionDirectory(selection?.sessionId);
+    const recordDirectory = useSessionDirectory(selection?.sessionId ?? undefined);
     const openedDirectory = selection?.directory ?? null;
     const directory = !recordDirectory || normalizePath(recordDirectory) === normalizePath(openedDirectory) ? openedDirectory : recordDirectory;
     const projects = useProjectsStore((state) => state.projects);

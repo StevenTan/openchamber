@@ -35,13 +35,13 @@ export function useComposerSelection({
 
     const pinnedComposerSelection = usePinnedComposerSelection({
         enabled: columnPinned,
-        sessionId: currentSessionId,
+        sessionId: currentSessionId ?? (backend.sideChatDraft ? backend.key : null),
         directory: currentDirectory ?? null,
     });
 
-    const mailboxTarget = columnPinned ? currentSessionId : null;
+    const mailboxTarget = columnPinned ? currentSessionId ?? (backend.sideChatDraft ? backend.key : null) : null;
 
-    const shownSessionId = isBtwActive ? btwComposerSessionId : currentSessionId;
+    const shownSessionId = isBtwActive ? btwComposerSessionId : currentSessionId ?? (backend.sideChatDraft ? backend.key : null);
 
     const configProviderId = useConfigStore((state) => state.currentProviderId);
 

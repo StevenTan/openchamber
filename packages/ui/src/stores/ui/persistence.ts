@@ -7,7 +7,7 @@ import { zonePlacementSchema } from '@/lib/workspace/zones';
 import { sanitizeWorkStatusSectionOrder } from '@/components/chat/work-status/sections';
 import type { PersistOptions } from 'zustand/middleware';
 import { normalizeLargeTextPasteBehavior, normalizeFileEditorKeymap, DEFAULT_EDITOR_FONT_SIZE, DEFAULT_CONTEXT_EDITOR_TREE_WIDTH } from './preferences';
-import { withoutForeignComparisons, sanitizeContextPanelByDirectory } from './contextPanelState';
+import { persistableContextPanels, sanitizeContextPanelByDirectory } from './contextPanelState';
 import type { LegacyZoneSizes, UIStore } from './types';
 
 export const uiStorePersistOptions = {
@@ -284,10 +284,10 @@ export const uiStorePersistOptions = {
     isSidebarOpen: state.isSidebarOpen,
     sidebarFoldedForExpandedZone: state.sidebarFoldedForExpandedZone,
     sidebarWidth: state.sidebarWidth,
-    contextPanelByDirectory: withoutForeignComparisons(state.contextPanelByDirectory),
+    contextPanelByDirectory: persistableContextPanels(state.contextPanelByDirectory, state.contextSurfaceZones),
     panelWorkspaceAliases: state.panelWorkspaceAliases,
     panelWorkspaces: Object.fromEntries(Object.entries(state.panelWorkspaces).map(([owner, workspace]) => [owner, {
-      ...workspace, contextPanelByDirectory: withoutForeignComparisons(workspace.contextPanelByDirectory),
+      ...workspace, contextPanelByDirectory: persistableContextPanels(workspace.contextPanelByDirectory, state.contextSurfaceZones),
       pendingDiffFile: null, pendingDiffStaged: false, pendingDiffScope: null, pendingTurnDiffFile: null, pendingFileNavigation: null, pendingFileFocusPath: null,
     }])),
     contextRailOrder: state.contextRailOrder,

@@ -1,4 +1,4 @@
-import type { Message } from "@/lib/opencode/model"
+import type { Message, Metadata } from "@/lib/opencode/model"
 import { readShellCompletion } from "@/lib/opencode/background-shell"
 import { readSubagentRun } from "@/lib/opencode/subagent-run"
 import { readDispatchedSessionResult } from "@/lib/opencode/dispatched-session"
@@ -12,10 +12,11 @@ export async function forkAtTranscriptCut(
   before: string | undefined,
   directory: string | null | undefined,
   expectedRuntimeKey: string,
+  metadata?: Metadata,
 ) {
   const fork = () => {
     if (getRuntimeKey() !== expectedRuntimeKey) throw new Error("runtime changed")
-    return conversationClient.forkSession(sessionID, { before, directory })
+    return conversationClient.forkSession(sessionID, { before, directory, ...metadata && { metadata } })
   }
   try {
     return await fork()

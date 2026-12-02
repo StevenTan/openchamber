@@ -63,6 +63,7 @@ import { collectInlineSkillMentions } from './composerMentionTokens';
 import { recordLinkedReferences } from './recordLinkedReferences';
 import { handleComposerSendFailure } from './handleComposerSendFailure';
 import { createComposerSubmitErrorMessage } from './createComposerSubmitErrorMessage';
+import { useSideChatDraft } from '../../sideChatDraft';
 
 type Dependencies = {
     i18n: Pick<ReturnType<typeof useI18n>, 't'>;
@@ -137,7 +138,9 @@ export function useComposerSubmission({
     const { updateLinkedReferencesFor } = referenceDrafts;
 
     const getSubmitErrorMessage = createComposerSubmitErrorMessage(t);
+    const sideChatDraft = useSideChatDraft();
     const handleSubmit = async (options?: SubmitOptions) => {
+        if (sideChatDraft?.preparing) return;
         if (isMobileCommentOpen()) return;
         if (isBtwActive && currentSessionId && (btwPanel.creating || useBtwStore.getState().byParent[currentSessionId]?.pendingSend)) return;
         if (pendingFirstSend) return;

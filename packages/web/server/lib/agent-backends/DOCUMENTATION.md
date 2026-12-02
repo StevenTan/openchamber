@@ -170,6 +170,11 @@ mobile clients use the host routes; the VS Code extension uses OpenCode.
   deliveries independently of the message role. Human input wakes waits;
   unmarked native command output retains unknown origin. The shared runtime
   publishes completed, failed and interrupted outcomes for server consumers.
+- Fork requests carry initial host metadata. Antigravity saves it before its
+  creation event; OpenCode fork events from an in-flight host operation publish
+  after the catalog has stored the requested metadata.
+  Stream replay filters already deferred events without adding historical forks
+  to the live operation's pending events.
 - Session creation applies the host's default approval mode. Draft submission
   awaits the selected mode before dispatching the first prompt.
 - History edits use the shared stage, clear and commit routes. Antigravity stores

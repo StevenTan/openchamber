@@ -21,7 +21,7 @@ type Dependencies = {
     i18n: Pick<ReturnType<typeof useI18n>, 't'>;
     dropState: Pick<ReturnType<typeof useComposerDropState>, 'dragEnterCountRef' | 'isInternalDrag' | 'setIsInternalDrag' | 'isDragging' | 'setIsDragging' | 'pendingDroppedAbsolutePathsRef' | 'suppressNextFileDropTextInsertRef'>;
     editorState: Pick<ReturnType<typeof useComposerEditorState>, 'composerRef' | 'cursorPosRef'>;
-    sessionScope: Pick<ReturnType<typeof useComposerSessionScope>, 'setPendingInputText' | 'currentSessionId' | 'newSessionDraftOpen'>;
+    sessionScope: Pick<ReturnType<typeof useComposerSessionScope>, 'setPendingInputText' | 'canEdit'>;
     selection: Pick<ReturnType<typeof useComposerSelection>, 'mailboxTarget'>;
     editorActions: Pick<ReturnType<typeof useComposerEditorActions>, 'clearDropTextSuppression' | 'scheduleDropTextSuppressionExpiry'>;
     fileIntake: Pick<ReturnType<typeof useComposerFileIntake>, 'attachFiles'>;
@@ -38,7 +38,7 @@ export function useComposerFileDrop({
         pendingDroppedAbsolutePathsRef, suppressNextFileDropTextInsertRef,
     } = dropState;
     const { composerRef, cursorPosRef } = editorState;
-    const { setPendingInputText, currentSessionId, newSessionDraftOpen } = sessionScope;
+    const { setPendingInputText, canEdit } = sessionScope;
     const { mailboxTarget } = selection;
     const { clearDropTextSuppression, scheduleDropTextSuppressionExpiry } = editorActions;
     const { attachFiles } = fileIntake;
@@ -46,8 +46,8 @@ export function useComposerFileDrop({
     const canAcceptDropRef = React.useRef(false);
 
     React.useEffect(() => {
-        canAcceptDropRef.current = Boolean(currentSessionId || newSessionDraftOpen);
-    }, [currentSessionId, newSessionDraftOpen, canAcceptDropRef]);
+        canAcceptDropRef.current = canEdit;
+    }, [canEdit, canAcceptDropRef]);
 
     const addVSCodeDroppedUrisAsMentions = React.useCallback((uris: string[]) => {
         if (uris.length === 0) return;
@@ -83,7 +83,7 @@ export function useComposerFileDrop({
         if (isInternal !== isInternalDrag) {
             setIsInternalDrag(isInternal);
         }
-        if ((currentSessionId || newSessionDraftOpen) && !isDragging) {
+        if (canEdit && !isDragging) {
             setIsDragging(true);
         }
     };
@@ -95,7 +95,7 @@ export function useComposerFileDrop({
         e.preventDefault();
         e.stopPropagation();
         e.dataTransfer.dropEffect = 'copy';
-        if ((currentSessionId || newSessionDraftOpen) && !isDragging) {
+        if (canEdit && !isDragging) {
             setIsDragging(true);
         }
     };
@@ -130,7 +130,7 @@ export function useComposerFileDrop({
         e.stopPropagation();
         setIsDragging(false);
 
-        if (!currentSessionId && !newSessionDraftOpen) return;
+        if (!canEdit) return;
 
         const internalPath = e.dataTransfer.getData('application/x-openchamber-file-path');
         if (internalPath && internalPath !== '.') {

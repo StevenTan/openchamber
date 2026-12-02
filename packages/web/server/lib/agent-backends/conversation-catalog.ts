@@ -8,6 +8,14 @@ import { hasTag } from '../openchamber-sessions/contracts.js';
 export function createConversationCatalog(index: ConversationIndex, runtimes: Record<BackendID, BackendRuntime>, publish: (events: SyncEvent[], directory: string) => void) {
   let imported: Promise<void> | undefined;
   let spaces: SessionPage['spaces'];
+  const pendingForks = new Map<string, { count: number; directory: string; events: Map<string, SyncEvent> }>();
+  const project = (event: SyncEvent, phase: 'live' | 'replay') => {
+    if (event.type !== 'session.forked') return event;
+    const pending = pendingForks.get(event.properties.parentID);
+    if (!pending) return event;
+    if (phase === 'live') pending.events.set(event.properties.sessionID, event);
+    return pending.events.has(event.properties.sessionID) ? undefined : event;
+  };
   const prepare = () => imported ??= (async () => {
     const api = runtimes.opencode.conversations({});
     let cursor: string | undefined;
@@ -60,7 +68,27 @@ export function createConversationCatalog(index: ConversationIndex, runtimes: Re
             const info = await api.create(input);
             return index.save(info, runtime.id);
           },
-          async fork(id, before) { return index.save(await api.fork(id, before), runtime.id); },
+          async fork(id, before, metadata) {
+            if (!metadata) return index.save(await api.fork(id, before), runtime.id);
+            const source = await get(id, runtime.id);
+            const pending = pendingForks.get(id) ?? { count: 0, directory: source.directory, events: new Map<string, SyncEvent>() };
+            pending.count++;
+            pendingForks.set(id, pending);
+            try {
+              const child = index.save(await api.fork(id, before, metadata), runtime.id);
+              const result = index.change(child.id, child, { metadata: { ...child.metadata, ...metadata } });
+              const event = pending.events.get(child.id);
+              pending.events.delete(child.id);
+              if (event) publish([event], result.directory);
+              return result;
+            } finally {
+              pending.count--;
+              if (pending.count === 0) {
+                pendingForks.delete(id);
+                if (pending.events.size) publish([...pending.events.values()], pending.directory);
+              }
+            }
+          },
           list: input => list({ ...input, directory: options.directory, backendID: runtime.id }),
           get: (id, options) => get(id, runtime.id, options),
           rename,
@@ -68,6 +96,6 @@ export function createConversationCatalog(index: ConversationIndex, runtimes: Re
       },
     };
   };
-  return { adapters: { opencode: wrap(runtimes.opencode), antigravity: wrap(runtimes.antigravity) }, list, reset: () => { imported = undefined; } };
+  return { adapters: { opencode: wrap(runtimes.opencode), antigravity: wrap(runtimes.antigravity) }, list, project, reset: () => { imported = undefined; } };
 }
 export type ConversationCatalog = ReturnType<typeof createConversationCatalog>;

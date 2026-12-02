@@ -6,6 +6,7 @@ import type { useComposerDraftText } from './useComposerDraftText';
 import type { useComposerColumn } from './useComposerColumn';
 import type { useComposerAutocompleteState } from './useComposerAutocompleteState';
 import React from 'react';
+import { useSideChatDraft } from '../../sideChatDraft';
 import { useInputStore } from '@/sync/input-store';
 import type { AttachedFile } from '@/stores/types/sessionTypes';
 import { getChatDraftIdentityKey } from '@/lib/chatDraftPersistence';
@@ -134,6 +135,7 @@ export function useComposerDraftHistory({
         currentChatDraftIdentityRef.current = chatDraftIdentity;
     }, [chatDraftIdentity, currentChatDraftIdentityRef]);
 
+    const sideChatDraft = useSideChatDraft();
     const {
         persistNow: persistDraftImmediately,
         handoffDraft,
@@ -144,6 +146,7 @@ export function useComposerDraftHistory({
         setMessage,
         confirmedMentionsRef,
         identity: chatDraftIdentity,
+        materializingDraftKey: sideChatDraft?.draft.key,
         selectAttachmentsOnIdentityChange: !columnPinned,
         initialDraft: {
             text: initialDraftRef.current ?? '',

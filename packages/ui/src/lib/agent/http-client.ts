@@ -71,7 +71,7 @@ export function createConversationHttpClient(backendID: string, runtime: AgentRu
     createSession: (params, directory) => request(root, directoryOf(directory), 'POST', { ...params, backendID: params?.backendID ?? backendID, model: params?.model && !isAutoModel(params.model.providerID, params.model.id) ? params.model : undefined }),
     getSession: (id, directory, signal) => request(sessionPath(id), directoryOf(directory), 'GET', undefined, undefined, signal),
     getSessionUnscoped: id => request(sessionPath(id), undefined),
-    forkSession: (id, options) => request(sessionPath(id, '/fork'), directoryOf(options?.directory), 'POST', { before: options?.before }),
+    forkSession: (id, options) => request(sessionPath(id, '/fork'), directoryOf(options?.directory), 'POST', { before: options?.before, metadata: options?.metadata }),
     async captureSessionCleanup(directory, key) {
       const cleanup = await captureRuntimeCleanup(key)
       const folder = directoryOf(directory)

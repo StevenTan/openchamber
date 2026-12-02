@@ -248,7 +248,7 @@ export type InputState = {
   setPendingSyntheticParts: (parts: SyntheticContextPart[] | null, target?: string | null) => void
   consumePendingSyntheticParts: (target?: string | null) => SyntheticContextPart[] | null
   getPendingSyntheticParts: (target?: string | null) => SyntheticContextPart[] | null
-  addAttachedFile: (file: File, target?: ChatDraftIdentity | null, savedPath?: string) => Promise<boolean>
+  addAttachedFile: (file: File, target?: ChatDraftIdentity | null, savedPath?: string, resolveTarget?: () => ChatDraftIdentity | null) => Promise<boolean>
   removeAttachedFile: (id: string) => void
   getAttachedFiles: (target?: ChatDraftIdentity | null) => AttachedFile[]
   setAttachedFiles: (files: AttachedFile[], target?: ChatDraftIdentity | null) => void
@@ -407,14 +407,15 @@ export const useInputStore = create<InputState>()((set, get) => ({
     target === null ? get().pendingSyntheticParts : get().pinnedSyntheticParts.get(target) ?? null
   ),
 
-  addAttachedFile: async (file: File, target?: ChatDraftIdentity | null, savedPath?: string) => {
+  addAttachedFile: async (file: File, target?: ChatDraftIdentity | null, savedPath?: string, resolveTarget?: () => ChatDraftIdentity | null) => {
     const generation = attachmentReadGeneration
     const runtimeKey = target?.runtimeKey ?? getRuntimeKey()
+    const readIsCurrent = () => resolveTarget ? runtimeKey === getRuntimeKey() : generation === attachmentReadGeneration
     let referencePath = INTAKE_REDACTED_FILENAME.test(file.name) ? null : savedPath ?? pathForDroppedFile(file)
     const attachReference = async (path: string): Promise<boolean> => {
       const reference = await prepareFileReference(file, path)
-      if (generation !== attachmentReadGeneration) return false
-      set((state) => appendAttachedFiles(state, [reference], target))
+      if (!readIsCurrent()) return false
+      set((state) => appendAttachedFiles(state, [reference], (resolveTarget ? resolveTarget() : target)))
       return true
     }
 
@@ -431,13 +432,13 @@ export const useInputStore = create<InputState>()((set, get) => ({
 
     if (file.type === 'application/pdf' && !referencePath) {
       referencePath = await saveWhereOpenCodeRuns(file, target?.directory, runtimeKey)
-      if (generation !== attachmentReadGeneration) return false
+      if (!readIsCurrent()) return false
       if (!referencePath) throw new Error(formatMessage(useI18nStore.getState().dictionary, 'chat.fileAttachment.toast.attachFailed'))
     }
 
     if (isDocumentAttachmentFilename(file.name)) {
       const path = referencePath ?? await saveWhereOpenCodeRuns(file, target?.directory, runtimeKey)
-      if (generation !== attachmentReadGeneration) return false
+      if (!readIsCurrent()) return false
       return path ? attachReference(path) : false
     }
 
@@ -445,7 +446,7 @@ export const useInputStore = create<InputState>()((set, get) => ({
     try {
       attachedFiles = await prepareLocalAttachments(file, [], referencePath ?? undefined)
     } catch (error) {
-      if (!(error instanceof HeicConversionError) || generation !== attachmentReadGeneration) return false
+      if (!(error instanceof HeicConversionError) || !readIsCurrent()) return false
       // A HEIC the decoder cannot read goes as a note naming the original
       // where OpenCode runs, and the agent converts it with its own tools.
       // It never goes as an image part: providers refuse HEIC, and the
@@ -457,16 +458,16 @@ export const useInputStore = create<InputState>()((set, get) => ({
         name: file.name,
       }))
     }
-    if (generation !== attachmentReadGeneration) return false
+    if (!readIsCurrent()) return false
     // OpenCode drops a binary type it has no use for without a word, so a
     // file we cannot prepare never goes as bytes.
     if (!attachedFiles) {
       const path = referencePath ?? await saveWhereOpenCodeRuns(file, target?.directory, runtimeKey)
-      if (generation !== attachmentReadGeneration) return false
+      if (!readIsCurrent()) return false
       return path ? attachReference(path) : false
     }
 
-    set((state) => appendAttachedFiles(state, attachedFiles, target))
+    set((state) => appendAttachedFiles(state, attachedFiles, (resolveTarget ? resolveTarget() : target)))
     return true
   },
 

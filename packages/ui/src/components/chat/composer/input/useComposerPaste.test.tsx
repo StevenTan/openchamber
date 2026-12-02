@@ -85,8 +85,7 @@ describe('useComposerPaste large-text choice', () => {
         offer = state.largeTextPasteOffer;
         const paste = useComposerPaste({
             sessionScope: {
-                inputMode: 'normal', isBtwActive: false, currentSessionId: 'test-session',
-                newSessionDraftOpen: false,
+                inputMode: 'normal', isBtwActive: false, canEdit: true,
                 addAttachedFile: async (file) => {
                     attachedFiles.push(file);
                     return attachmentResult;

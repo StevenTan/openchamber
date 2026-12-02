@@ -7,6 +7,12 @@ frames, file tree, project-action controls and extension hosts. The tab store,
 its scopes and seeding belong to `stores/DOCUMENTATION.md`
 (`useSessionTabsStore`); surface implementations own their content and editors.
 
+Side chat creation opens an editable composer while the backend prepares history
+and model selection. Sending waits for preparation; text, attachments and model
+choices belong to its local draft. The same editor stays mounted when that draft
+becomes a session. Creation failure leaves the draft editable and shows the error.
+Closing the panel discards the temporary session when preparation completes.
+
 ## Context panel file tab menu
 
 The menu of a file tab in `ContextPanel.tsx` acts on the right-clicked tab,

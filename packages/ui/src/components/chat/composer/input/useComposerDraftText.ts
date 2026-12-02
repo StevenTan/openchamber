@@ -3,8 +3,10 @@ import React from 'react';
 import { readChatDraftClaimingFolderDraft, type ChatDraftIdentity, type ChatDraftSnapshot } from '@/lib/chatDraftPersistence';
 import { createComposerText, useComposerTextValue } from '../../composer/state/composerText';
 import { resolveChatDraftIdentity } from './composerDraftIdentity';
+import { useSideChatDraft } from '../../sideChatDraft';
 
 export function useComposerDraftText(chatColumnSession: ReturnType<typeof useComposerColumn>['chatColumnSession']) {
+    const sideChatDraft = useSideChatDraft();
     const initialDraftRef = React.useRef<string | null>(null);
 
     const initialDraftIdentityRef = React.useRef<ChatDraftIdentity | null>(null);
@@ -12,7 +14,7 @@ export function useComposerDraftText(chatColumnSession: ReturnType<typeof useCom
     const initialDraftSnapshotRef = React.useRef<ChatDraftSnapshot>({ text: '', confirmedMentions: new Set() });
 
     const [composerText] = React.useState(() => {
-        const identity = resolveChatDraftIdentity(chatColumnSession);
+        const identity = sideChatDraft?.attachmentTarget.current ?? resolveChatDraftIdentity(chatColumnSession);
         const snapshot = readChatDraftClaimingFolderDraft(identity);
         initialDraftIdentityRef.current = identity;
         initialDraftSnapshotRef.current = snapshot;

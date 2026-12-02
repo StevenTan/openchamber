@@ -7,6 +7,7 @@ import { useInputStore, type ComposerAddress } from '@/sync/input-store';
 import { getInlineCommentDraftKey, useInlineCommentDraftStore, type InlineCommentDraftTarget } from '@/stores/useInlineCommentDraftStore';
 
 import { useMobileCommentComposerController } from '../../composer/comment/MobileCommentComposerContext';
+import { useSideChatDraft } from '../../sideChatDraft';
 
 type Dependencies = {
     sessionScope: Pick<ReturnType<typeof useComposerSessionScope>, 'isBtwActive' | 'btwComposerSessionId' | 'currentSessionId' | 'newSessionDraftOpen' | 'currentSessionDirectoryForSync' | 'currentDirectory' | 'activeRuntimeKey' | 'chatDraftIdentity'>;
@@ -21,7 +22,8 @@ export function useComposerInlineContext({
     const { columnPinned } = column;
     const { isMobile } = preferences;
 
-    const inlineDraftSessionKey = isBtwActive ? btwComposerSessionId ?? '' : currentSessionId ?? (newSessionDraftOpen ? 'draft' : '');
+    const sideChatDraft = useSideChatDraft();
+    const inlineDraftSessionKey = isBtwActive ? btwComposerSessionId ?? '' : currentSessionId ?? sideChatDraft?.draft.key ?? (newSessionDraftOpen ? 'draft' : '');
 
     const inlineDraftDirectory = currentSessionDirectoryForSync ?? currentDirectory;
 

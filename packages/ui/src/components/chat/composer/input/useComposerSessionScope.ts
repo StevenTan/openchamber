@@ -23,6 +23,7 @@ import { isSpaceDirectory } from '@/lib/spaces/space-route';
 import { useMessageSelecting } from '@/stores/useMessageSelectionStore';
 import { useScopedForms, useScopedBlockingPermissions, useSessionSelector } from '@/sync/sync-context';
 import { resolveWorkDraftComposerKey, NEW_CHAT_DRAFT_DIRECTORY } from './composerDraftIdentity';
+import { useSideChatDraft } from '../../sideChatDraft';
 
 const probeSessionLocation = (directory: string) => opencodeClient.getLocationAvailability(directory);
 
@@ -35,6 +36,7 @@ export function useComposerSessionScope({
     column, draftText,
 }: Dependencies) {
     const { chatColumnSession, columnPinned } = column;
+    const sideChatDraft = useSideChatDraft();
     const { inputModeParentRef, setInputMode, storedInputMode, composerText } = draftText;
 
     const liveSessionId = useSessionUIStore((s) => (chatColumnSession ? null : s.currentSessionId));
@@ -54,7 +56,7 @@ export function useComposerSessionScope({
 
     const liveEffectiveDirectory = useEffectiveDirectory();
 
-    const currentDirectory = liveEffectiveDirectory ?? fallbackDirectory;
+    const currentDirectory = (sideChatDraft?.preparing ? chatColumnSession?.directory : null) ?? liveEffectiveDirectory ?? fallbackDirectory;
 
     const currentSessionDirectoryForSync = useSessionUIStore(
         React.useCallback((s) => currentSessionId ? s.getDirectoryForSession(currentSessionId) : null, [currentSessionId]),
@@ -112,9 +114,9 @@ export function useComposerSessionScope({
         () => createChatDraftIdentity(
             activeRuntimeKey,
             isNewChatDraft ? NEW_CHAT_DRAFT_DIRECTORY : currentSessionDirectoryForSync ?? currentDirectory,
-            isBtwActive ? btwComposerSessionId : currentSessionId ?? workDraftKey,
+            isBtwActive ? btwComposerSessionId : currentSessionId ?? sideChatDraft?.draft.key ?? workDraftKey,
         ),
-        [activeRuntimeKey, btwComposerSessionId, currentDirectory, currentSessionDirectoryForSync, currentSessionId, isBtwActive, isNewChatDraft, workDraftKey],
+        [activeRuntimeKey, btwComposerSessionId, currentDirectory, currentSessionDirectoryForSync, currentSessionId, isBtwActive, isNewChatDraft, workDraftKey, sideChatDraft?.draft.key],
     );
 
     const claimComposer = React.useCallback(() => {
@@ -129,6 +131,7 @@ export function useComposerSessionScope({
     const newSessionDraft = useSessionUIStore((s) => s.newSessionDraft);
 
     const newSessionDraftOpen = !columnPinned && Boolean(newSessionDraft?.open);
+    const canEdit = Boolean(currentSessionId || newSessionDraftOpen || sideChatDraft);
 
     const sessionFolder = useFolderMissing(
         !newSessionDraftOpen && !isSpaceDirectory(currentSessionDirectoryForSync) ? currentSessionDirectoryForSync ?? undefined : undefined,
@@ -165,7 +168,10 @@ export function useComposerSessionScope({
 
     const attachedFiles = useDraftAttachedFiles(chatDraftIdentity);
 
-    const addAttachedFile = useInputStore((s) => s.addAttachedFile);
+    const appendFile = useInputStore((s) => s.addAttachedFile);
+    const addAttachedFile = React.useCallback<typeof appendFile>((file, target, savedPath) => (
+        appendFile(file, target ?? chatDraftIdentity, savedPath, sideChatDraft?.preparing ? () => sideChatDraft.attachmentTarget.current : undefined)
+    ), [appendFile, sideChatDraft, chatDraftIdentity]);
 
     const clearAttachedFiles = useInputStore((s) => s.clearAttachedFiles);
 
@@ -244,6 +250,6 @@ export function useComposerSessionScope({
         pendingGuestIssue, consumePendingGuestIssue, pendingComposerReferenceCount, setNewSessionDraftTarget,
         hasPendingForm, trustPausedDirectory, currentManagementSessionId, draftPermissionMode,
         isSideChat, setDraftPermissionMode, abortPromptSessionId, acknowledgeSessionAbort, claimComposer,
-        messageSelectionActive, hasPendingPermission, reviewDialogMounted, reviewDialogOpen,
+        messageSelectionActive, hasPendingPermission, reviewDialogMounted, reviewDialogOpen, canEdit,
     };
 }

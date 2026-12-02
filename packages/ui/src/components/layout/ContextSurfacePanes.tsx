@@ -440,8 +440,8 @@ const WorkspaceSurfacePanes: React.FC = () => {
     return own || directoryKey || null;
   }, [chatActiveTab?.targetDirectory, directoryKey]);
   const activeChatPinnedSession = React.useMemo(
-    () => (activeChatSessionID ? { sessionId: activeChatSessionID, directory: activeChatDirectory } : null),
-    [activeChatSessionID, activeChatDirectory],
+    () => (activeChatSessionID || chatActiveTab?.sideChatDraft ? { sessionId: activeChatSessionID, directory: activeChatDirectory } : null),
+    [activeChatSessionID, activeChatDirectory, chatActiveTab?.sideChatDraft],
   );
 
   React.useEffect(() => {
@@ -627,15 +627,16 @@ const WorkspaceSurfacePanes: React.FC = () => {
           {spacePreparing ? null : <EditorTreeColumn visible={contextEditorTreeVisible} active={workspaceActive && fileZone.isOpen && isFileTabActive} fill={!showsEditor} side={fileTreeSide} />}
         </ZonePane>
       ) : null}
-      {chatActiveTab && activeChatSessionID && activeChatPinnedSession ? (
-        <ZonePane key={chatActiveTab.id} zone={chatZone.zone} interactive={interactive[chatZone.zone]} isOpen={chatZone.isOpen} hidden={contentHidden(chatZone.zone)} className="absolute inset-0 bg-background">
+      {chatActiveTab && activeChatPinnedSession ? (
+        <ZonePane key={chatActiveTab.sideChatDraft?.key ?? chatActiveTab.id} zone={chatZone.zone} interactive={interactive[chatZone.zone]} isOpen={chatZone.isOpen} hidden={contentHidden(chatZone.zone)} className="absolute inset-0 bg-background">
           <section
-            aria-label={t('contextPanel.iframe.sessionChatTitle', { sessionID: activeChatSessionID })}
+            aria-label={t('contextPanel.iframe.sessionChatTitle', { sessionID: activeChatSessionID ?? '' })}
             className="h-full"
           >
             <ChatView
               pinnedSession={activeChatPinnedSession}
               readOnly={chatActiveTab.readOnly}
+              sideChatDraft={chatActiveTab.sideChatDraft}
             />
           </section>
         </ZonePane>

@@ -25,11 +25,14 @@ import { PanelWorkspaceDirectoryContext } from '@/lib/workspace/panelOwner';
 import { toast } from '@/components/ui';
 import { opencodeClient } from '@/lib/opencode/client';
 import { z } from 'zod';
+import { useUIStore, getPanelWorkspaceUI } from '@/stores/useUIStore';
+import { persistableContextPanels } from '@/stores/ui/contextPanelState';
+import { mergeMetadataPatch } from '../../../../web/server/lib/openchamber-sessions/session-metadata-store';
 
 const requestBody = z.record(z.string(), z.json());
 
 for (const backendID of ['opencode', 'antigravity']) {
-  for (const [history, pinned] of [['first-prompt', false], ['completed-answer', false], ['empty', false], ['completed-answer', true]] as const) {
+  for (const [history, pinned] of [['first-prompt', false], ['completed-answer', false], ['empty', false], ['completed-answer', true], ['closed-during-create', false], ['fork-failure', false], ['trailing-slash', false]] as const) {
     test(`${backendID} side chat inherits ${history} history and the ${pinned ? 'pinned' : 'main'} composer selection`, async () => {
       const dom = new Window({ url: 'http://127.0.0.1:7878' });
       const globals = { window: dom, document: dom.document, IS_REACT_ACT_ENVIRONMENT: true };
@@ -44,6 +47,7 @@ for (const backendID of ['opencode', 'antigravity']) {
       const originalSelections = useSelectionStore.getState();
       const originalSessions = useSessionUIStore.getState();
       const originalGlobal = useGlobalSessionsStore.getState();
+      const previousToasts = toast.getHistory().length;
       const childStores = new ChildStoreManager();
       const runtimeKey = getRuntimeKey();
       const runtime = {
@@ -66,12 +70,23 @@ for (const backendID of ['opencode', 'antigravity']) {
       const latest: Message = { id: 'msg_latest_prompt', role: 'user', sessionID: forkID, time: { created: 3 } };
       const records = history === 'empty' ? [] : [{ info: latest, parts: [] }];
       const calls: Array<{ path: string; body: z.infer<typeof requestBody> }> = [];
+      const deleted: string[] = [];
+      let notifyForkStarted = () => {};
+      const forkStarted = new Promise<void>(resolve => { notifyForkStarted = resolve; });
+      let releaseFork = () => {};
+      const finishFork = new Promise<void>(resolve => { releaseFork = resolve; });
       globalThis.fetch = async (input, init) => {
         const request = input instanceof Request ? input : new Request(new URL(String(input), 'http://127.0.0.1:7878'), init);
         const path = new URL(request.url).pathname;
-        const body = request.method === 'GET' ? {} : requestBody.parse(await request.json());
+        const body = request.method === 'GET' || request.method === 'DELETE' ? {} : requestBody.parse(await request.json());
         calls.push({ path, body });
-        if (path === `/api/conversations/${id}/fork`) return Response.json(fork);
+        if (path === `/api/conversations/${id}/fork`) {
+          notifyForkStarted();
+          await finishFork;
+          if (history === 'fork-failure') return Response.json({ error: 'Fork failed' }, { status: 500 });
+          fork.metadata = requestBody.parse(body.metadata);
+          return Response.json(fork);
+        }
         if (path === `/api/conversations/${forkID}/message`) return Response.json({ items: records, cursor: {} });
         if (path === `/api/conversations/${id}/message`) {
           const info = history === 'completed-answer'
@@ -83,13 +98,14 @@ for (const backendID of ['opencode', 'antigravity']) {
         if (path.endsWith('/agent') && request.method === 'POST') { fork.agent = String(body.agent); return new Response(null, { status: 204 }); }
         if (path === '/api/conversation-catalog/agents') return Response.json([]);
         if (path === `/api/conversations/${forkID}`) {
+          if (request.method === 'DELETE') { deleted.push(forkID); return Response.json(true); }
           if (request.method === 'PATCH') fork.title = String(body.title);
           return Response.json(fork);
         }
         if (path === `/api/conversations/${id}`) return Response.json(parent);
         if (path.endsWith('/metadata')) {
           const target = path.includes(forkID) ? fork : parent;
-          target.metadata = { ...target.metadata, ...requestBody.parse(body.patch) };
+          target.metadata = requestBody.parse(mergeMetadataPatch(target.metadata, requestBody.parse(body.patch)));
           return Response.json({ metadata: target.metadata });
         }
         return Response.json({ error: `Unexpected request: ${path}` }, { status: 404 });
@@ -100,27 +116,60 @@ for (const backendID of ['opencode', 'antigravity']) {
       useSelectionStore.getState().saveSessionAgentSelection(id, backendID);
       useSelectionStore.getState().saveAgentModelVariantForSession(id, backendID, providerID, 'picked-model', 'high');
       useSessionUIStore.setState({ currentSessionId: id, currentSessionDirectory: '/repo' });
+      const panelWorkspace = getPanelWorkspaceUI(useUIStore.getState().panelWorkspaceOwnerId);
+      const originalPanel = panelWorkspace.getState().contextPanelByDirectory;
+      panelWorkspace.setState({ contextPanelByDirectory: {} });
       let create: ReturnType<typeof useNewSideChat>['create'] | undefined;
       const Probe = () => { create = useNewSideChat().create; return null; };
       const container = document.createElement('div');
       const root = createRoot(container);
+      let creating: Promise<void> | undefined;
       try {
         await act(async () => root.render(<I18nProvider><RuntimeAPIContext.Provider value={createWebAPIs()}>
           <SyncRuntimeContext.Provider value={runtime}>
-            <PanelWorkspaceDirectoryContext.Provider value="/repo"><ChatColumnSessionContext.Provider value={{ sessionId: id, directory: '/repo' }}>
+            <PanelWorkspaceDirectoryContext.Provider value={history === 'trailing-slash' ? '/repo/' : '/repo'}><ChatColumnSessionContext.Provider value={{ sessionId: id, directory: '/repo' }}>
               <ChatColumnActionsContext.Provider value={{ pinned, openSession: () => {}, openTimelineDialog: () => {}, focusInput: () => {} }}><Probe /></ChatColumnActionsContext.Provider>
             </ChatColumnSessionContext.Provider></PanelWorkspaceDirectoryContext.Provider>
           </SyncRuntimeContext.Provider>
         </RuntimeAPIContext.Provider></I18nProvider>));
-        await act(async () => { await create?.(); });
-        expect(toast.getHistory().flatMap(item => 'type' in item && item.type === 'error' ? [item.description] : [])).toEqual([]);
+        await act(async () => { creating = create?.(); await forkStarted; });
+        const pendingPanel = useUIStore.getState().contextPanelByDirectory['/repo'];
+        expect(pendingPanel?.isOpen).toBe(true);
+        expect(pendingPanel?.tabs.some(tab => tab.creatingSideChat)).toBe(true);
+        const persisted = persistableContextPanels({ '/repo': pendingPanel }, useUIStore.getState().contextSurfaceZones)['/repo'];
+        expect(persisted.tabs.some(tab => tab.creatingSideChat)).toBe(false);
+        expect(persisted.isOpen).toBe(false);
+        expect(persisted.activeTabId).toBeNull();
+        const draftTab = pendingPanel.tabs.find(tab => tab.creatingSideChat)!;
+        if (history === 'first-prompt') {
+          useSelectionStore.getState().saveSessionModelSelection(draftTab.sideChatDraft!.key, providerID, 'draft-picked-model');
+        }
+        if (history === 'closed-during-create') await act(async () => useUIStore.getState().closeContextPanelTab('/repo', pendingPanel.tabs.filter(tab => tab.creatingSideChat)[0].id));
+        await act(async () => { releaseFork(); await creating; });
+        const errors = toast.getHistory().slice(previousToasts).flatMap(item => 'type' in item && item.type === 'error' ? [item.description] : []);
+        if (history === 'fork-failure') {
+          expect(errors.length).toBe(1);
+          expect(useUIStore.getState().contextPanelByDirectory['/repo']?.tabs.find(tab => tab.creatingSideChat)?.sideChatDraft?.error).toContain('Fork failed');
+          return;
+        }
+        expect(errors).toEqual([]);
+        if (history === 'closed-during-create') {
+          expect(deleted).toEqual([forkID]);
+          expect(useUIStore.getState().contextPanelByDirectory['/repo']?.tabs.some(tab => tab.dedupeKey === `session:${forkID}`)).toBe(false);
+          return;
+        }
         expect(calls).not.toEqual([]);
-        expect(calls.find(call => call.path === `/api/conversations/${id}/fork`)?.body).toEqual({});
+        expect(calls.find(call => call.path === `/api/conversations/${id}/fork`)?.body).toEqual({ metadata: { openchamber: { sideChat: { temporary: true, parentSessionID: id, boundary: null } } } });
+        expect(useUIStore.getState().contextPanelByDirectory['/repo']?.tabs.some(tab => tab.creatingSideChat)).toBe(false);
+        expect(useUIStore.getState().contextPanelByDirectory['/repo']?.tabs.some(tab => tab.dedupeKey === `session:${forkID}`)).toBe(true);
+        expect(deleted).toEqual([]);
         expect(getSideChat(fork)).toEqual({ temporary: true, parentSessionID: id, boundary: history === 'empty' ? null : { id: latest.id, created: 3, synthetic: false } });
         expect(fork.model).toEqual({ providerID, id: 'picked-model', variant: 'high' });
         expect(parent.model?.id).toBe('old-model');
-        expect(useSelectionStore.getState().getSessionModelSelection(forkID)).toEqual({ providerId: providerID, modelId: 'picked-model' });
+        expect(useSelectionStore.getState().getSessionModelSelection(forkID)).toEqual({ providerId: providerID, modelId: history === 'first-prompt' ? 'draft-picked-model' : 'picked-model' });
+        expect(useUIStore.getState().contextPanelByDirectory['/repo']?.tabs.find(tab => tab.dedupeKey === `session:${forkID}`)?.sideChatDraft).toBe(draftTab.sideChatDraft);
       } finally {
+        await act(async () => { releaseFork(); await creating; });
         act(() => root.unmount());
         runtime.messageLoader.dispose();
         childStores.disposeAll();
@@ -131,6 +180,7 @@ for (const backendID of ['opencode', 'antigravity']) {
         useSelectionStore.setState(originalSelections, true);
         useSessionUIStore.setState(originalSessions, true);
         useGlobalSessionsStore.setState(originalGlobal, true);
+        panelWorkspace.setState({ contextPanelByDirectory: originalPanel });
         for (const [name, descriptor] of originals) {
           if (descriptor) Object.defineProperty(globalThis, name, descriptor);
           else Reflect.deleteProperty(globalThis, name);

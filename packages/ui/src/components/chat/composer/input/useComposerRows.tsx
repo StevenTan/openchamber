@@ -49,6 +49,7 @@ import { useWorktreeBootstrapPending } from '@/hooks/useWorktreeBootstrapPending
 import { useShownAfter } from '@/hooks/useShownAfter';
 import { SessionGoalRow } from '@/components/chat/SessionGoalRow';
 import { MemoMobileModelButton, MemoMobileEffortButton, MemoMobileAgentButton } from './memoComposerControls';
+import { useSideChatDraft } from '../../sideChatDraft';
 
 const CREATING_SESSION_LINE_DELAY_MS = 300;
 
@@ -70,7 +71,7 @@ type Dependencies = {
     sessionScope: Pick<ReturnType<typeof useComposerSessionScope>, 'newSessionDraftOpen' | 'isBtwActive' | 'isBtwPanelVisible' | 'hasPendingForm' | 'currentSessionId' | 'currentSessionDirectoryForSync' | 'currentDirectory' | 'setReviewDialogOpen' | 'sessionFolder' | 'trustPausedDirectory' | 'btwComposerSessionId' | 'inputMode'>;
     queueState: Pick<ReturnType<typeof useComposerQueueState>, 'queuedMessages' | 'parentMessageQueueTarget'>;
     draftTarget: Pick<ReturnType<typeof useComposerDraftTarget>, 'showDraftTargetSelectors' | 'messageWaitsForSpace'>;
-    selection: Pick<ReturnType<typeof useComposerSelection>, 'currentAgentName' | 'effectiveBtwSelection' | 'backendID'>;
+    selection: Pick<ReturnType<typeof useComposerSelection>, 'currentAgentName' | 'effectiveBtwSelection' | 'backendID' | 'pinnedComposerSelection'>;
     queueActions: Pick<ReturnType<typeof useComposerQueueActions>, 'handleQueuedMessageEdit' | 'handleQueuedMessageSend'>;
     sessionLifecycle: Pick<ReturnType<typeof useComposerSessionLifecycle>, 'sessionPhase' | 'handleOpenMobilePanel'>;
     editorActions: Pick<ReturnType<typeof useComposerEditorActions>, 'handleCycleThinking' | 'handleOpenThinkingPanel' | 'handleCycleAgent'>;
@@ -277,9 +278,10 @@ export function useComposerRows({
     // The first message is on screen while the server still creates its
     // session; this says why Send waits. A worktree's setup line already does.
     // A fast server answers within the delay, and then nothing flashes.
-    const creatingSession = Boolean(pendingFirstSend && !pendingFirstSend.sessionCreated && !worktreeSetupPending);
+    const sideChatDraft = useSideChatDraft();
+    const creatingSession = Boolean(sideChatDraft?.preparing || (pendingFirstSend && !pendingFirstSend.sessionCreated && !worktreeSetupPending));
     const creatingSessionRow = useShownAfter(creatingSession, CREATING_SESSION_LINE_DELAY_MS)
-        ? <ComposerStatusStrip icon="loader-4" spin text={t('chat.draft.creatingSession')} />
+        ? <ComposerStatusStrip icon={sideChatDraft?.draft.error ? 'error-warning' : 'loader-4'} spin={!sideChatDraft?.draft.error} text={sideChatDraft?.draft.error ?? t('chat.draft.creatingSession')} />
         : null;
     // A message sent while its space is still being made waits for it; the
     // composer is empty then, so this row is the only sign it was not lost.
@@ -351,7 +353,11 @@ export function useComposerRows({
             ) : (
                 <>
                     <ConversationBackendPicker />
-                    {selection.backendID === 'antigravity' ? <NativeConversationModelControls className="flex-1" /> : <ModelControlsLayout className="flex-1" spread
+                    {selection.backendID === 'antigravity' ? <NativeConversationModelControls className="flex-1" /> : sideChatDraft && selection.pinnedComposerSelection ? <ModelControls
+                        className="flex-1"
+                        sessionId={currentSessionId ?? sideChatDraft.draft.key}
+                        selection={selection.pinnedComposerSelection}
+                    /> : <ModelControlsLayout className="flex-1" spread
                         model={<MemoMobileModelButton onOpenModel={() => handleOpenMobilePanel('model')} className="min-w-0 px-0" />}
                         effort={<MemoMobileEffortButton onCycleThinking={handleCycleThinking} onOpenThinking={handleOpenThinkingPanel} />}
                         agent={<MemoMobileAgentButton onOpenAgentPanel={handleOpenAgentPanel} onCycleAgent={handleCycleAgent} className="flex-shrink-0 px-0" />}

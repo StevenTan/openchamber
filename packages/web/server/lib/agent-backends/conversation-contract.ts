@@ -45,6 +45,6 @@ export interface ConversationApi extends ConversationDeliveryApi {
   stageRevert(id: string, messageID: string): Promise<NonNullable<Session['revert']>>;
   clearRevert(id: string): Promise<void>;
   commitRevert(id: string): Promise<void>;
-  fork(id: string, before?: string): Promise<Session>;
+  fork(id: string, before?: string, metadata?: Session['metadata']): Promise<Session>;
   form: ConversationForms;
 }
