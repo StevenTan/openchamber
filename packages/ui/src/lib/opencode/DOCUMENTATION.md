@@ -8,6 +8,9 @@ composes its conversation client and event source. Sync owns transcript membersh
 Wire session and message shapes stay inside this adapter. `event-source.ts`
 owns the OpenCode stream, reconnect behavior and wire event admission. Stores and rendering
 consume the domain model across web, desktop, VS Code and both mobile clients.
+The SDK uses `../agent/http-transport.ts` for request policy and keeps SDK-specific
+error decoding here. Directory context and host filesystem probes are shared
+with the application runtime.
 The domain model also exports integration connections, authentication methods,
 form fields, answers and conditions, and permission effects for shared UI consumers.
 Tool-name branching belongs in `tools.ts`; unknown plugin and MCP tools retain
@@ -45,7 +48,7 @@ generic rendering.
   loaded catalog lacks, so that session gets the same check.
   An agent missing from it throws `AgentUnavailableError` before any switch,
   the model included. A failed or empty list lets the switch through. The class
-  lives in `agent-unavailable-error.ts`, so code that only reads the error does
+  lives in `../agent/api-error.ts`, so code that only reads the error does
   not load the client.
 - `code-mode-parts.ts` projects recorded inner calls into ordinary tool parts,
   preserving each call's own input, output, metadata, timing and error. Derived

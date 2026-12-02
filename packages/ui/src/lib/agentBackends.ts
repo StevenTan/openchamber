@@ -5,11 +5,12 @@ import { createApplicationBackend } from './agent/application'
 import { isVSCodeRuntime } from './desktop'
 import { createConversationHttpClient } from './agent/http-client'
 import { createConversationEventSource } from './agent/http-events'
+import { conversationDirectory } from './agent/directory-context'
 
 const standard = createOpenCodeBackend()
 const events = createConversationEventSource()
 const antigravity = createAntigravityAdapter(events)
-const client = createConversationHttpClient('opencode', standard.runtime)
+const client = createConversationHttpClient('opencode', { getDirectory: () => conversationDirectory.current })
 const opencode = { ...standard, events, client, runtime: {
   ...standard.runtime,
   listPendingForms: client.listPendingForms,
@@ -23,4 +24,5 @@ const opencode = { ...standard, events, client, runtime: {
 } }
 registerAgentBackend('opencode', () => isVSCodeRuntime() ? standard : opencode)
 registerAgentBackend('antigravity', () => antigravity)
-registerAgentBackend('application', () => isVSCodeRuntime() ? standard : { ...createApplicationBackend(opencode, antigravity), client: opencode.client })
+const application = createApplicationBackend(opencode, antigravity, { client, events })
+registerAgentBackend('application', () => isVSCodeRuntime() ? standard : application)

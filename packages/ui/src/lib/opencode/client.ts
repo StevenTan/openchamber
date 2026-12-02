@@ -1,4 +1,7 @@
-import { STATUS_BY_TAG } from '@openchamber/sdk/conversations/errors'
+import { conversationDirectory, setConversationDirectory } from '../agent/directory-context'
+import { getDirectoryAvailability, directoryStatsSchema, DIRECTORY_AVAILABILITY_BATCH_MAX_PATHS } from '../agent/directory-availability'
+import { createConversationFetch, createTimeoutSignal } from '../agent/http-transport'
+import { normalizeConversationError, RuntimeRoutingResponseError } from '../agent/api-error'
 import { sendConversationMessage } from '../agent/send-message'
 import { normalizeFilePart } from '../agent/files'
 import { OpencodeApiError } from "./api-error"
@@ -16,12 +19,11 @@ import type {
 import { z } from "zod"
 import type { FilesAPI } from "../api/types"
 import { getDesktopHomeDirectory } from "../desktop"
-import { isAmbiguousTransportFailure, markAmbiguousTransportFailure, markDefiniteTransportFailure } from "@/lib/relay/transport-error"
+import { markAmbiguousTransportFailure, markDefiniteTransportFailure } from "@/lib/relay/transport-error"
 import { FilesystemError, parseFilesystemErrorReason } from "@/lib/api/files-errors"
 import { getRuntimeUrlResolver } from "@/lib/runtime-url"
 import { runtimeFetch } from "@/lib/runtime-fetch"
 import { captureRuntimeCleanup } from "@/lib/runtime-cleanup"
-import { clearOpenCodeTrustPause, forgetOpenCodeTrustDeclines, isDeliberateOpenCodeRequest, openCodeTrustRefusalDirectory, requestOpenCodeTrust } from "@/lib/opencodeTrust"
 import { isRelayModeActive } from "@/lib/relay/runtime-tunnel"
 import { isSpaceDirectory, spaceIdOfDirectory } from "@/lib/spaces/space-route"
 import { getSpaceMark } from "@/lib/spaces/spaces-store"
@@ -84,7 +86,6 @@ const DEFAULT_BASE_URL = import.meta.env.VITE_OPENCODE_URL || "/api"
 const CONFIG_CACHE_TTL_MS = 10_000
 const OPENCODE_HEALTH_TIMEOUT_MS = 4_000
 const SHELL_OUTPUT_TAIL_BYTES = 64 * 1024
-const OPENS_LOCATION = /\/api\/(?:agent|provider|config|conversation-runtime\/configuration)$/
 
 
 
@@ -93,25 +94,6 @@ type OpencodeHealthProbe = "healthy" | "unhealthy" | "unreachable"
 export { OpencodeApiError } from "./api-error"
 
 export { AgentUnavailableError }
-
-const taggedErrorSchema = z.object({ _tag: z.string(), message: z.string().optional(), ref: z.string().optional() })
-
-class RuntimeRoutingResponseError extends Error {
-  constructor(readonly status: number, message: string) {
-    super(message)
-    this.name = 'RuntimeRoutingResponseError'
-  }
-}
-
-const validateRuntimeResponse = (response: Response): Response => {
-  const unavailable = response.headers.get('x-openchamber-error') === 'runtime-unavailable'
-  const html = response.ok && (response.headers.get('content-type') ?? '').toLowerCase().includes('text/html')
-  if (!unavailable && !html) return response
-  void response.body?.cancel().catch(() => undefined)
-  throw new RuntimeRoutingResponseError(response.status, unavailable
-    ? 'runtime_unavailable'
-    : 'the runtime returned a web page instead of an API response')
-}
 
 export function normalizeOpencodeError(operation: string, error: unknown): OpencodeApiError {
   if (error instanceof OpencodeApiError) return error
@@ -136,21 +118,7 @@ export function normalizeOpencodeError(operation: string, error: unknown): Openc
     if (error.reason === "Transport") markAmbiguousTransportFailure(wrapped)
     return wrapped
   }
-  const tagged = taggedErrorSchema.safeParse(error)
-  if (tagged.success) {
-    return new OpencodeApiError(operation, tagged.data.message ?? tagged.data._tag, {
-      status: STATUS_BY_TAG.get(tagged.data._tag),
-      tag: tagged.data._tag,
-      ref: tagged.data.ref,
-      cause: error,
-    })
-  }
-  if (error instanceof Error) {
-    const wrapped = new OpencodeApiError(operation, error.message, { cause: error })
-    if (isAmbiguousTransportFailure(error)) markAmbiguousTransportFailure(wrapped)
-    return wrapped
-  }
-  return new OpencodeApiError(operation, String(error), { cause: error })
+  return normalizeConversationError(operation, error)
 }
 
 type SkillAttachmentRef = { id: string; name: string }
@@ -200,40 +168,8 @@ const resolveRuntimeBaseUrl = (): string | null => {
   }
 }
 
-type AbortSignalConstructorWithTimeout = typeof AbortSignal & {
-  timeout?: (milliseconds: number) => AbortSignal
-}
-
-const createTimeoutSignal = (timeoutMs: number): { signal: AbortSignal; cleanup: () => void } => {
-  const abortSignal = typeof AbortSignal !== "undefined" ? (AbortSignal as AbortSignalConstructorWithTimeout) : undefined
-  if (typeof abortSignal?.timeout === "function") {
-    return { signal: abortSignal.timeout(timeoutMs), cleanup: () => undefined }
-  }
-
-  const controller = new AbortController()
-  const timeoutId = setTimeout(() => controller.abort(), timeoutMs)
-  return {
-    signal: controller.signal,
-    cleanup: () => clearTimeout(timeoutId),
-  }
-}
-
-// external: #2470 Half-open reads can hold bootstrap slots indefinitely; non-streaming reads have a deadline.
-const OPENCODE_REQUEST_TIMEOUT_MS = 30_000
-
-// external: #6366 Usage aggregation can take minutes on large histories and uses the proxy deadline.
-const OPENCODE_STATS_REQUEST_TIMEOUT_MS = 4 * 60_000
-
-const isEventStreamUrl = (url: URL): boolean => url.pathname.endsWith("/event") || url.pathname.endsWith("/log")
-const isUsageStatsUrl = (url: URL): boolean => url.pathname.endsWith("/experimental/session/stats")
-
 const OPENCODE_DIRECTORY_HEADER = "x-opencode-directory"
-
-type RuntimeOpencodeClientConfig = {
-  baseUrl: string
-  directory?: string
-  requestTimeoutMs?: number
-}
+type RuntimeOpencodeClientConfig = { baseUrl: string; directory?: string; requestTimeoutMs?: number }
 
 // external: https://github.com/anomalyco/opencode/tree/v2.3.0/packages/client The generated client appends /api routes to the base path, so it receives the mount parent.
 const PART_SHELLS_CAPABILITY = "api.message-part-shells.v1"
@@ -242,94 +178,10 @@ const PART_SHELLS_CHECK_WAIT_MS = 5_000
 
 const toOpencodeClientRoot = (baseUrl: string): string => baseUrl.replace(/\/api\/*$/, "") || "/"
 
-const requestUrlOf = (input: string | URL | Request): URL => (
-  input instanceof URL ? input : new URL(input instanceof Request ? input.url : input)
-)
-
-const requestMethodOf = (input: string | URL | Request, init?: RequestInit): string => (
-  String(init?.method ?? (input instanceof Request ? input.method : "GET")).toUpperCase()
-)
-
-export const createRuntimeConversationFetch = (config: RuntimeOpencodeClientConfig): typeof fetch => {
-  const requestTimeoutMs = config.requestTimeoutMs ?? OPENCODE_REQUEST_TIMEOUT_MS
-  const send = async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
-    const url = requestUrlOf(input)
-    if (isEventStreamUrl(url) || requestMethodOf(input, init) === "POST") {
-      return validateRuntimeResponse(await runtimeFetch(input, init))
-    }
-    const timeoutMs = isUsageStatsUrl(url) ? OPENCODE_STATS_REQUEST_TIMEOUT_MS : requestTimeoutMs
-    const timeout = createTimeoutSignal(timeoutMs)
-    const callerSignal = init?.signal !== undefined
-      ? init.signal
-      : input instanceof Request ? input.signal : undefined
-    const supportsAny = typeof AbortSignal !== "undefined" && typeof (AbortSignal as { any?: unknown }).any === "function"
-    let signal: AbortSignal
-    let detachFallback: (() => void) | null = null
-    if (callerSignal && supportsAny) {
-      signal = (AbortSignal as typeof AbortSignal & { any: (signals: AbortSignal[]) => AbortSignal }).any([
-        callerSignal,
-        timeout.signal,
-      ])
-    } else if (callerSignal) {
-      const controller = new AbortController()
-      const abortFromCaller = () => controller.abort(callerSignal.reason)
-      const abortFromTimeout = () => controller.abort(timeout.signal.reason)
-      if (callerSignal.aborted) {
-        abortFromCaller()
-      } else if (timeout.signal.aborted) {
-        abortFromTimeout()
-      } else {
-        callerSignal.addEventListener("abort", abortFromCaller, { once: true })
-        timeout.signal.addEventListener("abort", abortFromTimeout, { once: true })
-        detachFallback = () => {
-          callerSignal.removeEventListener("abort", abortFromCaller)
-          timeout.signal.removeEventListener("abort", abortFromTimeout)
-        }
-      }
-      signal = controller.signal
-    } else {
-      signal = timeout.signal
-    }
-    const cleanup = () => {
-      detachFallback?.()
-      timeout.cleanup()
-    }
-    let responseHasBody = false
-    try {
-      const response = await runtimeFetch(input, { ...init, signal })
-      validateRuntimeResponse(response)
-      responseHasBody = response.body !== null
-      return response
-    } catch (error) {
-      if (timeout.signal.aborted && !callerSignal?.aborted) {
-        throw new Error(`OpenCode request timed out after ${timeoutMs}ms`)
-      }
-      throw error
-    } finally {
-      if (!responseHasBody || signal.aborted) cleanup()
-      else signal.addEventListener("abort", cleanup, { once: true })
-    }
-  }
-  return async (input: string | URL | Request, init?: RequestInit) => {
-      const retryInput = input instanceof Request ? input.clone() : input
-      const response = await send(input, init)
-      if (response.ok && config.directory && OPENS_LOCATION.test(requestUrlOf(input).pathname)) {
-        clearOpenCodeTrustPause(config.directory)
-      }
-      const directory = await openCodeTrustRefusalDirectory(response)
-      if (!directory) return response
-      const deliberate = isDeliberateOpenCodeRequest(requestMethodOf(input, init), requestUrlOf(input).pathname.replace(/^\/api\/conversations(?=\/|$)/, "/api/session"))
-      const trusted = await requestOpenCodeTrust(directory, { deliberate, alias: config.directory })
-      if (!trusted) return response
-      void response.body?.cancel().catch(() => undefined)
-      return send(retryInput, init)
-  }
-}
-
 export const createRuntimeOpencodeClient = (config: RuntimeOpencodeClientConfig): OpenCodeClient => OpenCode.make({
   baseUrl: toOpencodeClientRoot(config.baseUrl),
   headers: config.directory ? { [OPENCODE_DIRECTORY_HEADER]: encodeURIComponent(toOpenCodeDirectory(config.directory)) } : undefined,
-  fetch: createRuntimeConversationFetch(config),
+  fetch: createConversationFetch(config),
 })
 
 
@@ -371,87 +223,6 @@ type DirectoryAvailability = "available" | "missing" | "unknown"
 type PendingRequestListOptions = {
   directories?: Array<string | null | undefined>
 }
-const directoryStatsSchema = z.object({
-  results: z.array(z.object({
-    path: z.string(),
-    isDirectory: z.boolean().optional(),
-    reason: z.string().optional(),
-    realPath: z.string().optional(),
-  })).optional(),
-})
-
-const DIRECTORY_AVAILABILITY_BATCH_WINDOW_MS = 15
-const DIRECTORY_AVAILABILITY_BATCH_MAX_PATHS = 200
-
-let pendingDirectoryAvailability: {
-  runtimeKey: string
-  waiters: Map<string, Array<(value: DirectoryAvailability) => void>>
-  timer: ReturnType<typeof setTimeout> | null
-} | null = null
-
-const flushDirectoryAvailability = async (): Promise<void> => {
-  const batch = pendingDirectoryAvailability
-  pendingDirectoryAvailability = null
-  if (!batch) return
-
-  if (batch.runtimeKey !== getRuntimeKey()) {
-    for (const waiters of batch.waiters.values()) {
-      for (const resolve of waiters) resolve("unknown")
-    }
-    return
-  }
-
-  const paths = [...batch.waiters.keys()]
-  const chunks: string[][] = []
-  for (let index = 0; index < paths.length; index += DIRECTORY_AVAILABILITY_BATCH_MAX_PATHS) {
-    chunks.push(paths.slice(index, index + DIRECTORY_AVAILABILITY_BATCH_MAX_PATHS))
-  }
-
-  const results = new Map<string, DirectoryAvailability>()
-  await Promise.all(chunks.map(async (chunk) => {
-    try {
-      const response = await runtimeFetch("/api/fs/directory-stats", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ paths: chunk }),
-      })
-      const body = directoryStatsSchema.safeParse(await response.json().catch(() => null)).data
-      for (const entry of body?.results ?? []) {
-        if (entry.isDirectory === true) {
-          results.set(entry.path, "available")
-          continue
-        }
-        const reason = parseFilesystemErrorReason(entry.reason)
-        results.set(entry.path, reason === "not-found" || reason === "not-directory" ? "missing" : "unknown")
-      }
-    } catch {
-      // Transport failure: this chunk's waiters stay `unknown`, matching the single probe.
-    }
-  }))
-
-  for (const [directory, waiters] of batch.waiters) {
-    const value = results.get(directory) ?? "unknown"
-    for (const resolve of waiters) resolve(value)
-  }
-}
-
-const readDirectoryAvailability = (normalized: string): Promise<DirectoryAvailability> => {
-  if (!pendingDirectoryAvailability) {
-    pendingDirectoryAvailability = { runtimeKey: getRuntimeKey(), waiters: new Map(), timer: null }
-  }
-  const batch = pendingDirectoryAvailability
-  return new Promise<DirectoryAvailability>((resolve) => {
-    const waiters = batch.waiters.get(normalized) ?? []
-    waiters.push(resolve)
-    batch.waiters.set(normalized, waiters)
-    if (batch.timer === null) {
-      batch.timer = setTimeout(() => {
-        void flushDirectoryAvailability()
-      }, DIRECTORY_AVAILABILITY_BATCH_WINDOW_MS)
-    }
-  })
-}
-
 const normalizeFsPath = (path: string): string => path.replace(/\\/g, "/")
 const FS_LIST_CACHE_TTL_MS = 400
 
@@ -493,7 +264,6 @@ class OpencodeService implements ConversationClient {
   private scopedClients: Map<string, OpenCodeClient> = new Map()
   private partShellsSupport = new Map<string, boolean>()
   private partShellsChecks = new Map<string, Promise<void>>()
-  private currentDirectory: string | undefined = undefined
   private directoryContextQueue: Promise<void> = Promise.resolve()
   private listDirectoryInFlight: Map<string, Promise<FilesystemEntry[]>> = new Map()
   private providerCatalogInFlight: Map<string, Promise<ProviderCatalog>> = new Map()
@@ -585,7 +355,7 @@ class OpencodeService implements ConversationClient {
   }
 
   private resolveDirectory(directory?: string | null): string | undefined {
-    return this.normalizeCandidatePath(directory) ?? this.currentDirectory
+    return this.normalizeCandidatePath(directory) ?? conversationDirectory.current
   }
 
   private normalizeCandidatePath(path?: string | null): string | null {
@@ -637,19 +407,11 @@ class OpencodeService implements ConversationClient {
   }
 
   setDirectory(directory: string | undefined) {
-    const normalized = this.normalizeCandidatePath(directory) ?? directory
-    if (this.currentDirectory !== normalized) {
-      markStartupTrace("opencodeClient:setDirectory", {
-        previous: this.currentDirectory ?? null,
-        next: normalized ?? null,
-      })
-      forgetOpenCodeTrustDeclines()
-    }
-    this.currentDirectory = normalized
+    setConversationDirectory(directory)
   }
 
   getDirectory(): string | undefined {
-    return this.currentDirectory
+    return conversationDirectory.current
   }
 
   async withDirectory<T>(directory: string | undefined | null, fn: () => Promise<T>): Promise<T> {
@@ -658,14 +420,14 @@ class OpencodeService implements ConversationClient {
         return fn()
       }
 
-      const previousDirectory = this.currentDirectory
+      const previousDirectory = conversationDirectory.current
       const scopedDirectory = this.normalizeCandidatePath(directory) ?? directory
-      this.currentDirectory = scopedDirectory
+      conversationDirectory.current = scopedDirectory
       try {
         return await fn()
       } finally {
-        if (this.currentDirectory === scopedDirectory) {
-          this.currentDirectory = previousDirectory
+        if (conversationDirectory.current === scopedDirectory) {
+          conversationDirectory.current = previousDirectory
         }
       }
     }
@@ -695,7 +457,7 @@ class OpencodeService implements ConversationClient {
   }
 
   async listImageModels(): Promise<Array<{ value: string; name: string; providerID: string }>> {
-    const models = await call("model.list", () => this.clientFor(this.currentDirectory).model.list({ types: ["image"] }).then((r) => r.data))
+    const models = await call("model.list", () => this.clientFor(conversationDirectory.current).model.list({ types: ["image"] }).then((r) => r.data))
     return models.map((model) => ({ value: `${model.providerID}/${model.modelID}`, name: model.name, providerID: model.providerID }))
   }
 
@@ -748,7 +510,7 @@ class OpencodeService implements ConversationClient {
       }
     }
 
-    addCandidate(this.currentDirectory)
+    addCandidate(conversationDirectory.current)
 
     if (typeof window !== "undefined") {
       try {
@@ -776,11 +538,7 @@ class OpencodeService implements ConversationClient {
   }
 
   async getDirectoryAvailability(directory: string): Promise<DirectoryAvailability> {
-    const normalized = this.normalizeCandidatePath(directory)
-    if (!normalized) {
-      return "unknown"
-    }
-    return readDirectoryAvailability(normalized)
+    return getDirectoryAvailability(directory)
   }
 
   async getDirectoryRealPaths(paths: string[]): Promise<Map<string, string>> {
@@ -1478,7 +1236,7 @@ class OpencodeService implements ConversationClient {
   }
 
   async getProviders(): Promise<ProviderCatalog> {
-    return this.getProvidersForConfig(this.currentDirectory)
+    return this.getProvidersForConfig(conversationDirectory.current)
   }
 
   async getProvidersForConfig(directory?: string | null, options?: { fresh?: boolean }): Promise<ProviderCatalog> {

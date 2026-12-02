@@ -31,6 +31,11 @@ conversations retain their stored backend.
 Session pages identify backends whose initial catalog synchronization is pending.
 Available conversations remain visible, while absent records from those backends
 cannot remove cached sessions or the saved active selection.
+Application composition supplies the host conversation client and event source
+explicitly. Public environment reads use that client; native configuration,
+location eviction and native background jobs delegate explicitly to OpenCode.
+The shared directory context is also used by the native client, so project
+selection and temporary scoped operations observe the same directory.
 
 ## Invariants
 
@@ -78,6 +83,16 @@ cannot remove cached sessions or the saved active selection.
   Antigravity commits conversation history without restoring workspace files.
 
 ## Decisions
+
+### Shared HTTP transport
+
+Conversation HTTP requests resolve their endpoint and credentials through
+`runtimeFetch` at call time. Both the host conversation client and the native
+OpenCode SDK use the shared request policy for deadlines, cancellation, routing
+errors and server-requested folder trust. SDK error decoding stays in the
+OpenCode adapter. Its error exports alias the shared classes so callers retain
+the same error identity. Host directory availability uses the shared filesystem
+probe and its existing batching window.
 
 ### Conversation and backend extensions
 

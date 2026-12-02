@@ -3,8 +3,7 @@ import type { SendMessageInput, SyntheticContextInput } from './client'
 import { ascendingId } from '../opencode/ids'
 import { normalizeFilePart } from './files'
 import { toJsonRecord } from '../opencode/json'
-import { OpencodeApiError } from '../opencode/api-error'
-import { AgentUnavailableError } from '../opencode/agent-unavailable-error'
+import { ConversationApiError, AgentUnavailableError } from './api-error'
 import { isDefiniteTransportFailure } from '../relay/transport-error'
 import { assertProviderCircuitClosed, recordProviderError, recordProviderSuccess } from '../opencode/provider-tracker'
 
@@ -65,14 +64,14 @@ export async function sendConversationMessage(params: SendMessageInput, transpor
     try {
       await prompt(skills.attached)
     } catch (error) {
-      if (skills.attached.length === 0 || !(error instanceof OpencodeApiError) || !(error.tag === "InvalidRequestError" && error.detail.startsWith("Skill not found"))) throw error
+      if (skills.attached.length === 0 || !(error instanceof ConversationApiError) || !(error.tag === "InvalidRequestError" && error.detail.startsWith("Skill not found"))) throw error
       const instruction = params.skills?.instructionFor(skills.attached.map((skill) => skill.name)) ?? null
       if (instruction) await admitSynthetic({ text: instruction })
       await prompt([])
     }
   } catch (error) {
     if (!(error instanceof AgentUnavailableError) && !(error instanceof Error && isDefiniteTransportFailure(error))) {
-      recordProviderError(params.providerID, error instanceof OpencodeApiError ? error.status : undefined)
+      recordProviderError(params.providerID, error instanceof ConversationApiError ? error.status : undefined)
     }
     throw error
   }

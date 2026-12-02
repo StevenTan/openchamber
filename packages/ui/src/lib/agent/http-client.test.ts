@@ -13,6 +13,11 @@ import type { FormRequest } from './requests';
 import { getAgentBackend } from './active';
 import { bootstrapDirectory } from '@/sync/bootstrap';
 import { resyncDirectorySessionStatuses } from '@/sync/session-status-recovery';
+import { serveTestHttp } from '../test-http-server';
+import { clearRuntimeAuthCredentialProvider, setRuntimeBearerToken } from '../runtime-auth';
+import { ConversationApiError } from './api-error';
+import { createApplicationBackend } from './application';
+import { createConversationEventSource } from './http-events';
 
 test('managed requests share directory-scoped transport and recover pending cards after replies', async () => {
   const previousFetch = globalThis.fetch;
@@ -74,6 +79,64 @@ test('managed requests share directory-scoped transport and recover pending card
     globalThis.fetch = previousFetch;
     setRuntimeUrlResolver(previousResolver);
     opencodeClient.reconnectToRuntimeBaseUrl();
+  }
+});
+
+test('host conversation requests follow the active endpoint and credentials without rebinding OpenCode', async () => {
+  const previousResolver = getRuntimeUrlResolver();
+  const requests: Array<{ path: string; directory: string | null; authorization: string | undefined; body: unknown }> = [];
+  const host = await serveTestHttp(async (request, response) => {
+    const url = new URL(request.url!, 'http://127.0.0.1');
+    const chunks = [];
+    for await (const chunk of request) chunks.push(chunk);
+    const text = Buffer.concat(chunks).toString();
+    requests.push({ path: url.pathname, directory: url.searchParams.get('directory'), authorization: request.headers.authorization, body: text ? JSON.parse(text) : null });
+    response.setHeader('content-type', 'application/json');
+    if (url.pathname.endsWith('/location')) response.end(JSON.stringify({ directory: url.searchParams.get('directory') }));
+    else if (url.pathname.endsWith('/skills')) response.end(JSON.stringify({ attached: [], unresolved: [] }));
+    else if (url.pathname.endsWith('/missing')) { response.statusCode = 404; response.end(JSON.stringify({ error: 'Session not found', ref: 'request-ref' })); }
+    else if (url.pathname.endsWith('/prompt') || url.pathname.endsWith('/reply')) { response.statusCode = 204; response.end(); }
+    else { response.statusCode = 500; response.end(JSON.stringify({ error: 'Unexpected route' })); }
+  });
+  const standard = createOpenCodeBackend();
+  const native = createAntigravityAdapter();
+  const app = createApplicationBackend(standard, native, { client: createConversationHttpClient('opencode', standard.runtime), events: createConversationEventSource() });
+  const previousDirectory = app.runtime.getDirectory();
+  try {
+    configureRuntimeUrlResolver({ apiBaseUrl: new URL('/first', host.url).href });
+    setRuntimeBearerToken('synthetic-first');
+    opencodeClient.reconnectToRuntimeBaseUrl();
+    app.runtime.setDirectory('/repo/项目');
+    expect(await app.runtime.getLocation()).toEqual({ directory: '/repo/项目' });
+    expect(standard.runtime.getDirectory()).toBe('/repo/项目');
+    standard.runtime.setDirectory('/repo/next');
+    expect(app.runtime.getDirectory()).toBe('/repo/next');
+
+    configureRuntimeUrlResolver({ apiBaseUrl: new URL('/second', host.url).href });
+    setRuntimeBearerToken('synthetic-second');
+    expect(await app.runtime.getLocation()).toEqual({ directory: '/repo/next' });
+    for (const client of [app.client, native.client]) {
+      expect(await client.sendMessage({ id: 'ses_ag_test', messageId: 'msg_test', providerID: 'antigravity', text: 'Hello', directory: '/repo/next' })).toBe('msg_test');
+      expect(await client.replyToPermission('ses_ag_test', 'permission', 'reject', { directory: '/repo/next' })).toBe(true);
+    }
+    expect(requests[0]).toEqual({ path: '/first/api/conversation-runtime/location', directory: '/repo/项目', authorization: 'Bearer synthetic-first', body: null });
+    expect(requests.slice(1).every(request => request.path.startsWith('/second/api/') && request.authorization === 'Bearer synthetic-second' && request.directory === '/repo/next')).toBe(true);
+    const prompt = { id: 'msg_test', text: 'Hello', files: [], agents: [], skills: [], context: [] };
+    expect(requests.filter(request => request.path.endsWith('/prompt')).map(request => request.body)).toEqual([prompt, prompt]);
+    expect(requests.filter(request => request.path.endsWith('/reply')).map(request => request.body)).toEqual([{ decision: 'reject' }, { decision: 'reject' }]);
+    try {
+      await native.client.getSession('missing');
+      throw new Error('Expected a missing-session error');
+    } catch (error) {
+      expect(error).toMatchObject({ status: 404, ref: 'request-ref' });
+      expect(error).toBeInstanceOf(ConversationApiError);
+    }
+  } finally {
+    app.runtime.setDirectory(previousDirectory);
+    clearRuntimeAuthCredentialProvider();
+    setRuntimeUrlResolver(previousResolver);
+    opencodeClient.reconnectToRuntimeBaseUrl();
+    host.close();
   }
 });
 

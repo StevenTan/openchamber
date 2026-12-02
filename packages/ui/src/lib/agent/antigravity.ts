@@ -1,5 +1,5 @@
 import { createConversationEventSource } from './http-events';
-import { OpencodeApiError } from '../opencode/api-error';
+import { ConversationApiError } from './api-error';
 import { runtimeFetch } from '../runtime-fetch';
 import type { AgentBackend } from './backend';
 import { createConversationHttpClient } from './http-client';
@@ -25,7 +25,7 @@ export function createAntigravityAdapter(events = createConversationEventSource(
     setDirectory: value => { directory = value; },
     getDirectoryAvailability: async folder => (await antigravityRequest<{ availability: DirectoryAvailability }>(`/directory?directory=${encodeURIComponent(folder)}`)).availability,
     classifyDirectoryError: async (_error, folder) => await runtime.getDirectoryAvailability(folder) === 'missing' ? 'missing' : 'failed',
-    isNotFoundError: error => (error instanceof BackendApiError || error instanceof OpencodeApiError) && error.status === 404,
+    isNotFoundError: error => (error instanceof BackendApiError || error instanceof ConversationApiError) && error.status === 404,
     reconnectToRuntimeBaseUrl: () => {},
     prepare: () => {}, releaseLocation: async () => {},
     getLocation: folder => client.getLocation(folder),

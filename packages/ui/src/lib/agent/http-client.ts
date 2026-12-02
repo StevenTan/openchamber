@@ -3,7 +3,8 @@ import type { ConversationContext, ConversationPrompt, ConversationSkills, Creat
 import type { ModelSelection } from './model'
 import type { Agent, Provider } from './catalog'
 import type { AgentRuntime } from './runtime'
-import { createRuntimeConversationFetch, opencodeClient, OpencodeApiError, AgentUnavailableError, normalizeOpencodeError } from '../opencode/client'
+import { createConversationFetch } from './http-transport'
+import { ConversationApiError, AgentUnavailableError, normalizeConversationError } from './api-error'
 import { sendConversationMessage } from './send-message'
 import { captureRuntimeCleanup } from '../runtime-cleanup'
 import { captureRuntimeInstance, getRuntimeKey } from '../runtime-switch'
@@ -23,31 +24,31 @@ const runtimeRoot = '/api/conversation-runtime'
 type RuntimeClient = Pick<AgentRuntime, 'listPendingForms' | 'listPendingPermissions' | 'getLocation' | 'getConfiguration' | 'listProjects' | 'getVcs' | 'getActiveSessionStatuses' | 'getFilesystemHome'>
 type ConversationBody = CreateConversation | ModelSelection | ConversationContext | ConversationPrompt | { title: string } | { agent: string } | { names: readonly string[] } | { decision: 'once' | 'always' | 'reject'; message?: string } | { answer: Record<string, FormValue> } | { message?: string } | { messageID: string } | { before?: string }
 
-export function createConversationHttpClient(backendID: string, runtime: AgentRuntime): ConversationClient & RuntimeClient {
+export function createConversationHttpClient(backendID: string, runtime: Pick<AgentRuntime, 'getDirectory'>): ConversationClient & RuntimeClient {
   const catalogs = new Map<string, Promise<ProviderCatalog>>()
   const agents = new Map<string, Promise<Agent[]>>()
   const directoryOf = (directory?: string | null) => normalizePath(directory) ?? runtime.getDirectory()
   const urlOf = (path: string, directory: string | undefined, query: Record<string, string | number | boolean | null | undefined> = {}) => {
-    const url = new URL(`${opencodeClient.getBaseUrl().replace(/\/api\/?$/, '')}${path}`)
-    if (directory) url.searchParams.set('directory', toOpenCodeDirectory(directory))
-    for (const [key, value] of Object.entries(query)) if (value !== undefined && value !== null) url.searchParams.set(key, String(value))
-    return url.href
+    const params = new URLSearchParams()
+    if (directory) params.set('directory', toOpenCodeDirectory(directory))
+    for (const [key, value] of Object.entries(query)) if (value !== undefined && value !== null) params.set(key, String(value))
+    return `${path}?${params}`
   }
   const request = async <T>(path: string, directory: string | undefined, method = 'GET', body?: ConversationBody, query?: Record<string, string | number | boolean | null | undefined>, signal?: AbortSignal): Promise<T> => {
     try {
-      const response = await createRuntimeConversationFetch({ baseUrl: opencodeClient.getBaseUrl(), directory })(urlOf(path, directory, query), {
+      const response = await createConversationFetch({ directory })(urlOf(path, directory, query), {
         method, headers: { 'Content-Type': 'application/json' }, ...body !== undefined && { body: JSON.stringify(body) }, ...signal && { signal },
       }).catch(error => {
-        const failure = normalizeOpencodeError(path, error)
+        const failure = normalizeConversationError(path, error)
         if (!isDefiniteTransportFailure(failure)) markAmbiguousTransportFailure(failure)
         throw failure
       })
       if (!response.ok) {
         const failure: { error: string; tag?: string; ref?: string } = response.headers.get('content-type')?.includes('application/json') ? await response.json() : { error: await response.text() }
-        throw new OpencodeApiError(path, failure.error, { status: response.status, tag: failure.tag, ref: failure.ref })
+        throw new ConversationApiError(path, failure.error, { status: response.status, tag: failure.tag, ref: failure.ref })
       }
       return JSON.parse(response.status === 204 ? 'null' : await response.text())
-    } catch (error) { throw normalizeOpencodeError(path, error) }
+    } catch (error) { throw normalizeConversationError(path, error) }
   }
   const sessionPath = (id: string, suffix = '') => `${root}/${encodeURIComponent(id)}${suffix}`
   const assertCurrent = (key?: string) => { if (key && key !== getRuntimeKey()) throw new Error('Message was not sent because the runtime changed.') }
@@ -79,7 +80,7 @@ export function createConversationHttpClient(backendID: string, runtime: AgentRu
         const url = new URL(`${transport.baseUrl}${sessionPath(id)}`)
         if (folder) url.searchParams.set('directory', toOpenCodeDirectory(folder))
         const response = await transport.fetch(url, { method: 'DELETE' })
-        if (!response.ok && response.status !== 404) throw new OpencodeApiError('session.remove', await response.text(), { status: response.status })
+        if (!response.ok && response.status !== 404) throw new ConversationApiError('session.remove', await response.text(), { status: response.status })
       })
     },
     deleteSession: (id, directory) => request(sessionPath(id), directoryOf(directory), 'DELETE'),
@@ -91,7 +92,7 @@ export function createConversationHttpClient(backendID: string, runtime: AgentRu
       const result = await readMessageThroughAncestors(id, {
         readMessage: owner => client.getSessionMessage(owner, messageID, directory),
         readParentID: async owner => (await client.getSession(owner, directory)).parentID,
-        isNotFound: error => error instanceof OpencodeApiError && error.status === 404,
+        isNotFound: error => error instanceof ConversationApiError && error.status === 404,
         isCurrent: () => key === getRuntimeKey(),
       })
       return { info: { ...result.info, sessionID: id }, parts: result.parts.map(part => ({ ...part, sessionID: id })) }

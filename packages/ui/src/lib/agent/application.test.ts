@@ -6,6 +6,7 @@ import { registerAgentBackend } from './registry'
 import { mergeRequestSnapshot, mergeStatusSnapshot, snapshotCoversSession } from './snapshots'
 import type { SessionStatus } from './model'
 import type { FormRequest, PermissionRequest } from './requests'
+import { createConversationHttpClient } from './http-client'
 
 test('host health and readable backend activity remain available independently', async () => {
   const previousFetch = globalThis.fetch
@@ -30,7 +31,7 @@ test('host health and readable backend activity remain available independently',
   }
   registerAgentBackend('opencode', () => opencode)
   registerAgentBackend('antigravity', () => antigravity)
-  const app = createApplicationBackend(opencode, antigravity)
+  const app = createApplicationBackend(opencode, antigravity, { client: createConversationHttpClient('opencode', opencode.runtime), events: opencode.events })
   try {
     expect(await app.runtime.checkHealth()).toBe(true)
     const snapshot = (await app.runtime.getActiveSessionStatuses('/repo'))!

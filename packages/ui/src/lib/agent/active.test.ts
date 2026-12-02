@@ -1,7 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { conversationClient } from './active'
 import { registerAgentBackend } from './registry'
-import { createApplicationBackend } from './application'
 import { createOpenCodeBackend } from '../opencode/backend'
 import type { Session } from './model'
 import type { AgentBackend } from './backend'
@@ -68,7 +67,7 @@ describe('conversation backend routing', () => {
     }
     registerAgentBackend('history', () => history)
     const standard = { ...backend, client: { ...backend.client, listSessionsPage: async () => ({ sessions: [session], cursor: {} }) } }
-    registerAgentBackend('application', () => createApplicationBackend(standard, { ...history, client: { ...history.client, listSessions: async () => [session] } }))
+    registerAgentBackend('application', () => standard)
     await conversationClient.listSessionsPage()
     await conversationClient.sendMessage({ id: session.id, providerID: 'provider', text: 'Continue' })
     expect(messages).toEqual(['Continue'])
