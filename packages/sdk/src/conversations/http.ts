@@ -4,7 +4,7 @@ import type { Message, Metadata, ModelSelection, Part, Session, InputOrigin } fr
 export type ProviderCatalog = { providers: Provider[]; models: Model[]; default?: ModelSelection | undefined };
 export type MessageRecord = { info: Message; parts: Part[] };
 export type MessagePage = { items: MessageRecord[]; cursor: { previous?: string | undefined; next?: string | undefined } };
-export type SessionPage = { sessions: Session[]; cursor: { previous?: string | undefined; next?: string | undefined }; spaces?: Array<{ id: string; name: string; taskTitle?: { title: string; by: 'user' | 'agent' } | null | undefined; state: 'complete' | 'partial' | 'stale' | 'unknown'; projectDirectory: string | null; directory: string | null }> | undefined };
+export type SessionPage = { sessions: Session[]; cursor: { previous?: string | undefined; next?: string | undefined }; spaces?: Array<{ id: string; name: string; taskTitle?: { title: string; by: 'user' | 'agent' } | null | undefined; state: 'complete' | 'partial' | 'stale' | 'unknown'; projectDirectory: string | null; directory: string | null }> | undefined; unavailableBackends?: string[] };
 export type CreateConversation = { id?: string | undefined; title?: string | undefined; agent?: string | undefined; model?: ModelSelection | undefined; metadata?: Metadata | undefined; backendID?: string | undefined; directory?: string | undefined | null };
 export type ConversationContext = { id?: string | undefined; text: string; description?: string | undefined; metadata?: Metadata | undefined; origin?: InputOrigin | undefined };
 export type ConversationPrompt = {

@@ -7,6 +7,7 @@ import { hasTag } from '../openchamber-sessions/contracts.js';
 
 export function createConversationCatalog(index: ConversationIndex, runtimes: Record<BackendID, BackendRuntime>, publish: (events: SyncEvent[], directory: string) => void) {
   let imported: Promise<void> | undefined;
+  let synchronized = false;
   let spaces: SessionPage['spaces'];
   const pendingForks = new Map<string, { count: number; directory: string; events: Map<string, SyncEvent> }>();
   const project = (event: SyncEvent, phase: 'live' | 'replay') => {
@@ -25,6 +26,7 @@ export function createConversationCatalog(index: ConversationIndex, runtimes: Re
       if (page.spaces) spaces = page.spaces;
       cursor = page.cursor.next;
     } while (cursor);
+    synchronized = true;
   })().catch(error => { imported = undefined; throw error; });
   const get = async (id: string, backendID: BackendID, options?: { signal: AbortSignal }) => index.get(id) ?? index.save(await runtimes[backendID].conversations({}).get(id, options), backendID);
   const change = async (id: string, backendID: BackendID, fields: Parameters<ConversationIndex['change']>[2], patch: SessionPatch) => {
@@ -32,8 +34,7 @@ export function createConversationCatalog(index: ConversationIndex, runtimes: Re
     publish([{ type: 'session.patched', properties: { sessionID: id, patch } }], info.directory);
   };
   const list = async (input: ConversationListing): Promise<SessionPage> => {
-    if (input.backendID !== 'antigravity') await prepare();
-    return { ...index.list(input), ...input.backendID !== 'antigravity' && spaces && { spaces } };
+    return { ...index.list(input), ...input.backendID !== 'antigravity' && spaces && { spaces }, ...!synchronized && input.backendID !== 'antigravity' && { unavailableBackends: ['opencode'] } };
   };
   const wrap = (runtime: BackendRuntime): BackendAdapter => {
     const rename = (id: string, title: string) => change(id, runtime.id, { title }, { title });
@@ -96,6 +97,9 @@ export function createConversationCatalog(index: ConversationIndex, runtimes: Re
       },
     };
   };
-  return { adapters: { opencode: wrap(runtimes.opencode), antigravity: wrap(runtimes.antigravity) }, list, project, reset: () => { imported = undefined; } };
+  return { adapters: { opencode: wrap(runtimes.opencode), antigravity: wrap(runtimes.antigravity) }, list, project,
+    invalidate: () => { synchronized = false; },
+    refresh: async () => { synchronized = false; imported = undefined; await prepare(); },
+  };
 }
 export type ConversationCatalog = ReturnType<typeof createConversationCatalog>;

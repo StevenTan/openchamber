@@ -67,10 +67,15 @@ export function registerConversationRoutes(app: Application, express: Pick<Expre
       next(error);
     }
   };
-  router.get(sessionRoot, handle(async (api, req) => {
-    const input = listing.parse(req.query);
-    return options.registry.list({ ...input, directory: z.string().optional().parse(req.query.directory), backendID: catalogQuery.parse(req.query).backendID });
-  }));
+  if (options.phase === 'native') router.get(sessionRoot, async (req, res, next) => {
+    try {
+      await options.registry.ready;
+      res.json(await options.registry.list({ ...listing.parse(req.query), directory: z.string().optional().parse(req.query.directory), backendID: catalogQuery.parse(req.query).backendID }));
+    } catch (error) {
+      if (error instanceof z.ZodError) return res.status(400).json({ error: error.message });
+      next(error);
+    }
+  });
   router.post(sessionRoot, express.json({ limit: '1mb' }), handle((api, req) => api.create(create.parse(req.body))));
   router.get(`${sessionRoot}/:id`, handle((api, req) => api.get(req.params.id)));
   router.delete(`${sessionRoot}/:id`, handle(async (api, req) => { await api.remove(req.params.id); return true; }));
@@ -110,13 +115,17 @@ export function registerConversationRoutes(app: Application, express: Pick<Expre
   router.get(`${catalogRoot}/agents`, handle(api => api.agents()));
   router.get(`${requestRoot}/forms`, handle(async (api, req) => {
     const directory = z.string().optional().parse(req.query.directory);
-    const additional = await Promise.all(options.registry.additional.map(adapter => adapter.conversations({ directory, fetch: options.fetch }).pendingForms()));
+    const additional = await Promise.all((catalogQuery.parse(req.query).backendID ? [] : options.registry.additional).map(adapter => adapter.conversations({ directory, fetch: options.fetch }).pendingForms()));
     return [...await api.pendingForms(), ...additional.flat()];
   }));
-  router.get(`${requestRoot}/permissions`, handle(async (api, req) => [
-    ...await api.pendingPermissions(),
-    ...options.permissions.list(z.string().optional().parse(req.query.directory)).map(({ request: { metadata, ...request } }) => ({ ...request, ...metadata && { metadata: z.record(z.string(), z.json()).parse(metadata) } })),
-  ]));
+  router.get(`${requestRoot}/permissions`, handle(async (api, req) => {
+    const backendID = catalogQuery.parse(req.query).backendID;
+    const requests = [...await api.pendingPermissions(),
+      ...options.permissions.list(z.string().optional().parse(req.query.directory))
+        .map(({ request: { metadata, ...request } }) => ({ ...request, ...metadata && { metadata: z.record(z.string(), z.json()).parse(metadata) } })),
+    ];
+    return [...new Map(requests.filter(request => !backendID || options.registry.forSession(request.sessionID).id === backendID).map(request => [request.id, request])).values()];
+  }));
   router.post(`${sessionRoot}/:id/permission/:requestID/reply`, express.json({ limit: '1mb' }), handle(async (api, req) => {
     const input = permissionReply.parse(req.body);
     await api.replyPermission(req.params.id, req.params.requestID, input.decision, input.message);
@@ -133,7 +142,7 @@ export function registerConversationRoutes(app: Application, express: Pick<Expre
   router.get(`${runtimeRoot}/configuration`, handle(api => api.configuration()));
   router.get(`${runtimeRoot}/statuses`, handle(async (api, req) => {
     const directory = z.string().optional().parse(req.query.directory);
-    const additional = await Promise.all(options.registry.additional.map(adapter => adapter.conversations({ directory, fetch: options.fetch }).statuses()));
+    const additional = await Promise.all((catalogQuery.parse(req.query).backendID ? [] : options.registry.additional).map(adapter => adapter.conversations({ directory, fetch: options.fetch }).statuses()));
     return Object.assign(await api.statuses(), ...additional);
   }));
   app.use(router);

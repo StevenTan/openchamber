@@ -7,6 +7,7 @@ import { selectHeldSessionStatuses } from "./directory-recovery-snapshots"
 import { hasPromptInFlight, withPromptsInFlight } from "./prompts-in-flight"
 import { getReconnectCandidateSessionIds } from "./reconnect-recovery"
 import { getAgentBackend } from "@/lib/agent/active"
+import { snapshotCoversSession } from "@/lib/agent/snapshots"
 import { applyGlobalSessionStatusSnapshot, getDirectoryOwnedSessionIds } from "./global-session-status"
 import { getViewedSessionMaterializationTarget } from "./viewed-sessions"
 
@@ -37,7 +38,7 @@ export function getLiveSessionCandidateIds(state: DirectoryStore): string[] {
 
 type DirectorySessionStatusSnapshot = NonNullable<
   Awaited<ReturnType<AgentRuntime["getActiveSessionStatuses"]>>
->
+>["data"]
 
 type StatusSnapshotMode = "monotonic" | "authoritative"
 
@@ -101,23 +102,24 @@ export async function resyncDirectorySessionStatuses(
   isStale?: () => boolean,
 ): Promise<DirectorySessionStatusSnapshot | null> {
   const invalidatedAtStart = store.getState().sessionStatusInvalidated
-  const nextStatuses = await getAgentBackend().runtime.getActiveSessionStatuses(directory)
-  if (nextStatuses === null || isStale?.()) return null
+  const snapshot = await getAgentBackend().runtime.getActiveSessionStatuses(directory)
+  if (snapshot === null || isStale?.()) return null
+  const nextStatuses = snapshot.data
   const currentInvalidated = store.getState().sessionStatusInvalidated
   const eligibleIds = candidateSessionIds.filter((id) => (
-    !currentInvalidated?.[id] || currentInvalidated === invalidatedAtStart
+    snapshotCoversSession(snapshot, id) && (!currentInvalidated?.[id] || currentInvalidated === invalidatedAtStart)
   ))
   applySessionStatusSnapshot(store, nextStatuses, eligibleIds, mode)
   if (mode === "authoritative") {
-    store.setState({ sessionStatusReady: true })
+    store.setState({ sessionStatusReady: candidateSessionIds.every(id => snapshotCoversSession(snapshot, id)) })
     const state = store.getState()
     applyGlobalSessionStatusSnapshot(
       directory,
       withPromptsInFlight(selectHeldSessionStatuses(nextStatuses, state.session), state.session_status),
-      getDirectoryOwnedSessionIds(directory, state.session),
+      getDirectoryOwnedSessionIds(directory, state.session).filter(id => snapshotCoversSession(snapshot, id)),
     )
   }
-  return nextStatuses
+  return candidateSessionIds.every(id => snapshotCoversSession(snapshot, id)) ? nextStatuses : null
 }
 
 export function maybePollStatusAfterMessageCompletion(

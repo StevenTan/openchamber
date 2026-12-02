@@ -29,17 +29,19 @@ test('managed requests share directory-scoped transport and recover pending card
     const url = new URL(String(input));
     calls.push({ path: url.pathname, directory: url.searchParams.get('directory'), method: init?.method ?? 'GET', body: typeof init?.body === 'string' ? JSON.parse(init.body) : undefined });
     if (failed) return Response.json({ error: 'Unavailable' }, { status: 503 });
-    if (url.pathname.startsWith('/api/conversation-requests/')) return Response.json(settled ? [] : url.pathname.endsWith('/forms') ? [form] : [permission]);
+    if (url.pathname === '/api/opencode/health') return Response.json({ healthy: true });
+    if (url.pathname === '/api/conversation-requests/forms') return Response.json(!settled && url.searchParams.get('backendID') === 'antigravity' ? [form] : []);
+    if (url.pathname === '/api/conversation-requests/permissions') return Response.json(!settled && url.searchParams.get('backendID') === 'opencode' ? [permission] : []);
     return new Response(null, { status: 204 });
   };
   try {
     const standard = createConversationHttpClient('opencode', createOpenCodeBackend().runtime);
     const native = createAntigravityAdapter();
-    expect(await standard.listPendingForms()).toEqual([]);
+    expect(await standard.listPendingForms()).toEqual({ data: [], unavailableBackends: [] });
     expect(calls).toHaveLength(0);
-    expect(await standard.listPendingForms({ directories: ['/repo/', '/repo'] })).toEqual([form]);
+    expect(await native.runtime.listPendingForms({ directories: ['/repo/', '/repo'] })).toEqual({ data: [form], unavailableBackends: [] });
     expect(calls).toHaveLength(1);
-    expect(await native.runtime.listPendingPermissions({ directories: ['/repo'] })).toEqual([permission]);
+    expect(await standard.listPendingPermissions({ directories: ['/repo'] })).toEqual({ data: [permission], unavailableBackends: [] });
     expect(calls.every(call => call.directory === '/repo')).toBe(true);
     expect(await standard.replyToPermission(permission.sessionID, permission.id, 'reject', { directory: '/repo', message: 'Stop' })).toBe(true);
     expect(calls.at(-1)).toEqual({ path: '/api/conversations/ses_standard/permission/per_oc_1/reply', directory: '/repo', method: 'POST', body: { decision: 'reject', message: 'Stop' } });
@@ -89,6 +91,7 @@ test('managed directory initialization and status recovery use the host runtime 
     const url = new URL(String(input));
     const directory = url.searchParams.get('directory') ?? '/repo-a';
     calls.push(url.pathname);
+    if (url.pathname === '/api/opencode/health') return Response.json({ healthy: true });
     if (url.pathname === '/api/conversation-runtime/statuses') {
       statusDirectories.push(url.searchParams.get('directory'));
       return failed ? Response.json({ error: 'Unavailable' }, { status: 503 }) : Response.json({ 'ses_repo-a': { type: 'busy' }, 'ses_repo-b': { type: 'busy' } });
@@ -126,7 +129,7 @@ test('managed directory initialization and status recovery use the host runtime 
     expect(statusDirectories.at(-1)).toBeNull();
     await backend.runtime.getActiveSessionStatuses('/spaces/123456789abc');
     expect(statusDirectories.at(-1)).toBe('/spaces/123456789abc');
-    expect(calls.filter(route => route === '/api/conversation-runtime/statuses')).toHaveLength(8);
+    expect(calls.filter(route => route === '/api/conversation-runtime/statuses')).toHaveLength(16);
     expect(calls).not.toContain('/api/conversation-runtime/configuration');
     expect(calls.some(route => route.startsWith('/api/agent/antigravity/'))).toBe(false);
   } finally {

@@ -4,15 +4,16 @@ import { ensureGlobalSessionsLoaded, refreshGlobalSessions, resolveGlobalSession
 import { useSessionUIStore } from './session-ui-store';
 import { isSessionAdmitted } from './session-admission';
 import { clearLastActiveSession, readLastActiveSession } from './last-session-cache';
+import { getSessionBackend } from '@/lib/agent/registry';
 
 export type LastSessionRestoreResult =
     | 'restored'
     | 'none'
     | 'failed';
 
-const isSessionListAuthoritative = (): boolean => {
-    const { hasLoaded, status } = useGlobalSessionsStore.getState();
-    return hasLoaded && status !== 'error';
+const isSessionListAuthoritative = (sessionID: string): boolean => {
+    const { hasLoaded, status, unavailableBackends } = useGlobalSessionsStore.getState();
+    return hasLoaded && status !== 'error' && !unavailableBackends.includes(getSessionBackend(sessionID).id);
 };
 
 const loadSessionList = (refresh: boolean) =>
@@ -28,7 +29,7 @@ export const restoreLastActiveSession = async (options: {
 
     const snapshot = await loadSessionList(options.refresh);
     if (getRuntimeKey() !== runtimeKey) return 'none';
-    if (!snapshot || !isSessionListAuthoritative()) return 'failed';
+    if (!snapshot || !isSessionListAuthoritative(persisted.sessionId)) return 'failed';
 
     const session = snapshot.activeSessions.find((entry) => entry.id === persisted.sessionId);
     if (!session) {
@@ -67,7 +68,7 @@ const reopenLastActiveSession = (): ReopenedSession | null => {
 const confirmReopenedSession = async (reopened: ReopenedSession, refresh: boolean): Promise<LastSessionRestoreResult> => {
     const snapshot = await loadSessionList(refresh);
     if (getRuntimeKey() !== reopened.runtimeKey) return 'none';
-    if (!snapshot || !isSessionListAuthoritative()) return 'failed';
+    if (!snapshot || !isSessionListAuthoritative(reopened.sessionId)) return 'failed';
 
     const latest = useSessionUIStore.getState();
     const stillOpen = latest.currentSessionId === reopened.sessionId;

@@ -62,7 +62,7 @@ export function createConversationHttpClient(backendID: string, runtime: AgentRu
   }
   const pending = async <T extends { id: string }>(kind: string, options?: { directories?: string[] }): Promise<T[]> => {
     const directories = [...new Set(options?.directories?.map(normalizePath).filter((directory): directory is string => !!directory))]
-    const lists = await Promise.all(directories.map(directory => request<T[]>(`/api/conversation-requests/${kind}`, directory)))
+    const lists = await Promise.all(directories.map(directory => request<T[]>(`/api/conversation-requests/${kind}`, directory, 'GET', undefined, { backendID })))
     return [...new Map(lists.flat().map(item => [item.id, item])).values()]
   }
   const client: ConversationClient & RuntimeClient = {
@@ -151,13 +151,13 @@ export function createConversationHttpClient(backendID: string, runtime: AgentRu
       await request(sessionPath(id, `/form/${encodeURIComponent(formID)}`), directoryOf(directory), 'DELETE', { message })
       return true
     },
-    listPendingForms: options => pending<FormRequest>('forms', options),
-    listPendingPermissions: options => pending<PermissionRequest>('permissions', options),
+    listPendingForms: async options => ({ data: await pending<FormRequest>('forms', options), unavailableBackends: [] }),
+    listPendingPermissions: async options => ({ data: await pending<PermissionRequest>('permissions', options), unavailableBackends: [] }),
     getLocation: directory => request(`${runtimeRoot}/location`, directoryOf(directory)),
     getConfiguration: directory => request(`${runtimeRoot}/configuration`, directoryOf(directory), 'GET', undefined, { backendID }),
     listProjects: () => request(`${runtimeRoot}/projects`, undefined),
     getVcs: directory => request(`${runtimeRoot}/vcs`, directoryOf(directory)),
-    getActiveSessionStatuses: directory => request<Awaited<ReturnType<AgentRuntime['getActiveSessionStatuses']>>>(`${runtimeRoot}/statuses`, normalizePath(directory) ?? undefined).catch(() => null),
+    getActiveSessionStatuses: async directory => ({ data: await request<Record<string, import('./model').SessionStatus>>(`${runtimeRoot}/statuses`, normalizePath(directory) ?? undefined, 'GET', undefined, { backendID }), unavailableBackends: [] }),
     getFilesystemHome: () => request(`${runtimeRoot}/home`, undefined),
   }
   return client

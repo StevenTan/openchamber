@@ -121,6 +121,19 @@ describe('restoreLastActiveSession', () => {
         }
     });
 
+    test('an unavailable backend cannot clear the saved session', async () => {
+        persistLastActiveSession(getRuntimeKey(), { sessionId: 'ses_open', directory: '/repo' });
+        const originalLoadSessions = useGlobalSessionsStore.getState().loadSessions;
+        useGlobalSessionsStore.setState({ loadSessions: async () => {
+            useGlobalSessionsStore.setState({ hasLoaded: true, status: 'ready', activeSessions: [], unavailableBackends: ['opencode'] });
+            return { activeSessions: [], archivedSessions: [] };
+        } });
+        try {
+            expect(await restoreLastActiveSession({ refresh: true })).toBe('failed');
+            expect(readLastActiveSession(getRuntimeKey())?.sessionId).toBe('ses_open');
+        } finally { useGlobalSessionsStore.setState({ loadSessions: originalLoadSessions, unavailableBackends: [] }); }
+    });
+
     test('a failed refresh after an earlier load is not authoritative either', async () => {
         persistLastActiveSession(getRuntimeKey(), { sessionId: 'ses_open', directory: '/repo' });
         const originalLoadSessions = useGlobalSessionsStore.getState().loadSessions;

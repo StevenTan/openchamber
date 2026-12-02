@@ -1886,6 +1886,16 @@ describe("updateSessionTitle live state", () => {
 })
 
 describe("optimisticSend target directory", () => {
+  test('Antigravity sends do not wait for OpenCode readiness', async () => {
+    const { waitForConnectionOrThrow } = await import('./session-actions')
+    const { useOpenCodeStartupStore, isOpenCodeStarting } = await import('./opencode-startup-gate')
+    useOpenCodeStartupStore.setState({ isConnected: false, hasEverConnected: false })
+    try {
+      await waitForConnectionOrThrow('ses_ag_ready')
+      expect(isOpenCodeStarting()).toBe(true)
+      expect(useOpenCodeStartupStore.getState().waitingSends).toBe(0)
+    } finally { useOpenCodeStartupStore.setState({ isConnected: true, hasEverConnected: true }) }
+  })
   beforeEach(() => {
     replyCalls.length = 0
     commitRevertError = null
@@ -2586,6 +2596,11 @@ beforeAll(async () => {
   const backend = createOpenCodeBackend()
   registerAgentBackend('opencode', () => backend)
   registerAgentBackend('application', () => backend)
+})
+
+beforeEach(async () => {
+  const { useOpenCodeStartupStore } = await import('./opencode-startup-gate')
+  useOpenCodeStartupStore.setState({ isConnected: true, hasEverConnected: true })
 })
 
 describe("forkFromMessage composer restore", () => {

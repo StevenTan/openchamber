@@ -9,6 +9,8 @@ shared history-truncation event with the conversation's existing identity.
 The `@openchamber/sdk/conversations/*` entries own shared conversation, message,
 catalog and interaction types. The Antigravity projection supplies identical
 message identities and parts for stored history and live UI updates.
+Session pages can identify unavailable backends. Consumers may use the returned
+records, but absence is authoritative only for backends outside that list.
 `Session.fork` records the direct source conversation and its copy boundary.
 An empty source has no message boundary. This provenance is separate from
 `parentID`, which describes subagent ownership.

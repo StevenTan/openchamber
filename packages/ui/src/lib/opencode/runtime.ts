@@ -31,9 +31,9 @@ export const openCodeRuntime: AgentRuntime = {
   },
   listProjects: () => opencodeClient.listProjects(),
   getVcs: (directory) => opencodeClient.getVcs(directory),
-  getActiveSessionStatuses: (directory) => opencodeClient.getActiveSessionStatuses(directory),
-  listPendingForms: (options) => opencodeClient.listPendingForms(options),
-  listPendingPermissions: (options) => opencodeClient.listPendingPermissions(options),
+  getActiveSessionStatuses: async (directory) => { const data = await opencodeClient.getActiveSessionStatuses(directory); return data === null ? null : { data, unavailableBackends: [] } },
+  listPendingForms: async (options) => ({ data: await opencodeClient.listPendingForms(options), unavailableBackends: [] }),
+  listPendingPermissions: async (options) => ({ data: await opencodeClient.listPendingPermissions(options), unavailableBackends: [] }),
   listRunningShells: (directory) => opencodeClient.listRunningShells(directory),
   listRunningImageJobs: () => opencodeClient.listRunningImageJobs(),
   async getInitializationError(message) {

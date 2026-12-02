@@ -61,7 +61,10 @@ export function createAgentBackendHost(options: Options) {
     const visible = catalog.project(event, phase);
     return visible && history.project(storage.catalog.project(visible));
   });
-  const unsubscribeHistory = options.hub.subscribeStatus(status => { if (status.type === 'connect') { catalog.reset(); } });
+  const unsubscribeHistory = options.hub.subscribeStatus(status => {
+    if (status.type === 'connect') void catalog.refresh().catch(error => console.warn('[conversations] OpenCode catalog synchronization failed:', error)).finally(() => stream.refresh());
+    else catalog.invalidate();
+  });
   const identity = createBackendMcpIdentity();
   const owners = new Map<string, BackendID>(storage.catalog.owners());
   const turnDiffs = createTurnDiffRuntime(options.dataDir, storage);

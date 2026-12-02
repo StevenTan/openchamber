@@ -9,6 +9,9 @@ public import path. Session-specific picks belong to `sync/selection-store.ts`;
 the conversation client supplies model and agent catalogs; the backend adapter
 owns transport and native-record conversion.
 Connection probes and directory initialization use the selected backend runtime.
+The application's connection and initialized flags describe host availability;
+backend catalog failures remain catalog errors. Antigravity selection does not
+load the OpenCode catalog during application initialization.
 Loading the OpenCode agent catalog also reads its directory's native model and
 agent defaults. Public directory bootstrap does not read backend configuration.
 Native settings remain with each backend's configuration editor.

@@ -7,12 +7,12 @@ const environment = directoryEnvironment({ home: '/home/test', lastDirectory: '/
 const calls: Array<{ runtime: string; directory?: string | null }> = [];
 let listPage: (directory?: string | null) => Promise<SessionPage> = async () => ({ sessions: [], cursor: {} });
 environment.respond(async (url) => {
-  if (url.pathname === '/api/session') {
+  if (url.pathname === '/api/conversations') {
     const directory = url.searchParams.get('directory');
-    if (!directory) return Response.json({ data: [], cursor: {} });
+    if (!directory) return Response.json({ sessions: [], cursor: {} });
     calls.push({ runtime: getRuntimeKey(), directory });
     const page = await listPage(directory);
-    return Response.json({ data: page.sessions, cursor: page.cursor });
+    return Response.json(page);
   }
   if (url.pathname === '/api/fs/home') return Response.json({ home: '/home/test', chatsRoot: '/chats' });
   if (url.pathname === '/api/fs/directory-stats') return Response.json({ results: [{ path: '/a/1', isDirectory: true }] });

@@ -4,6 +4,7 @@ import { isVSCodeRuntime } from "@/lib/desktop"
 import { ChildStoreManager, type DirectoryStore } from "./child-store"
 import { noteQuestionFormSnapshot, readLiveForms } from "./recoverable-questions"
 import { getAgentBackend } from "@/lib/agent/active"
+import { mergeRequestSnapshot, snapshotCoversSession } from "@/lib/agent/snapshots"
 import { processVSCodeReconciledPermissionAutoAccept } from "./vscode-permission-auto-accept"
 import { toast } from "@/components/ui"
 import { showPermissionNeededToast } from "./permission-toast"
@@ -44,7 +45,11 @@ export async function resyncBlockingRequestsForDirectory(
     const beforeSignatures = new Map(
       candidates.map((sessionId) => [sessionId, requestSignature(before.form[sessionId])]),
     )
-    const applied = await readLiveForms(() => getAgentBackend().runtime.listPendingForms({ directories: [directory] }), (liveForms) => {
+    const applied = await readLiveForms(async () => {
+      const snapshot = await getAgentBackend().runtime.listPendingForms({ directories: [directory] })
+      if (!candidates.every(id => snapshotCoversSession(snapshot, id))) succeeded = false
+      return mergeRequestSnapshot(snapshot, store.getState().form)
+    }, (liveForms) => {
       if (!isCurrentRuntime()) return false
       noteQuestionFormSnapshot(directory, liveForms)
       const grouped: Record<string, FormRequest[]> = {}
@@ -103,7 +108,9 @@ export async function resyncBlockingRequestsForDirectory(
     const beforeSignatures = new Map(
       candidates.map((sessionId) => [sessionId, requestSignature(before.permission[sessionId])]),
     )
-    const pendingPermissions = await getAgentBackend().runtime.listPendingPermissions({ directories: [directory] })
+    const snapshot = await getAgentBackend().runtime.listPendingPermissions({ directories: [directory] })
+    if (!candidates.every(id => snapshotCoversSession(snapshot, id))) succeeded = false
+    const pendingPermissions = mergeRequestSnapshot(snapshot, store.getState().permission)
     if (!isCurrentRuntime()) return false
     const grouped: Record<string, PermissionRequest[]> = {}
     for (const permission of pendingPermissions) {

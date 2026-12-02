@@ -1,4 +1,4 @@
-import { getAgentBackend } from '@/lib/agent/active';
+import { getAgentBackend, getSessionBackend } from '@/lib/agent/active';
 import type { BackendHealth } from '@/lib/agent/runtime';
 import { type ConfigSlice } from './types';
 import { captureConfigRuntimeContext, isConfigRuntimeContextCurrent, configRuntime } from './runtime';
@@ -147,6 +147,7 @@ export const createConfigConnection: ConfigSlice<'probeConnection' | 'checkConne
                 }
 
                 if (debug) console.log("Initializing app...");
+                set({ isInitialized: true, lastInitFailure: null });
                 markStartupTrace('initApp:skipped', { reason: 'checkConnection already verified health' });
 
 
@@ -165,6 +166,8 @@ export const createConfigConnection: ConfigSlice<'probeConnection' | 'checkConne
                 if (!isConfigRuntimeContextCurrent(runtimeContext)) return;
                 const chatDraftDirectory = isChatDraftOpen() ? resolveConfigDirectory(chatsRoot) : null;
                 const sessionState = useSessionUIStore.getState();
+                const backendID = sessionState.currentSessionId ? getSessionBackend(sessionState.currentSessionId).id : sessionState.newSessionDraft.backendID ?? 'opencode';
+                if (backendID !== 'opencode') return;
                 const openSessionDirectory = sessionState.currentSessionId
                     ? resolveConfigDirectory(sessionState.currentSessionDirectory)
                     : null;
@@ -227,10 +230,6 @@ export const createConfigConnection: ConfigSlice<'probeConnection' | 'checkConne
                 if (!isConfigRuntimeContextCurrent(runtimeContext)) return;
                 console.error("Failed to initialize app:", error);
                 set({
-                    isInitialized: false,
-                    isConnected: false,
-                    connectionPhase: get().hasEverConnected ? "reconnecting" : "connecting",
-                    lastDisconnectReason: 'init_error',
                     lastInitFailure: { step: 'unexpected', message: (error instanceof Error ? error.message : String(error)) || null },
                 });
                 markStartupTrace('initializeApp:error', { error: error instanceof Error ? error.message : String(error) });

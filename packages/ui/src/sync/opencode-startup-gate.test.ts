@@ -1,8 +1,9 @@
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, spyOn } from 'bun:test';
 import { getRuntimeApiBaseUrl, getRuntimeKey, switchRuntimeEndpoint } from '@/lib/runtime-switch';
 import { configureRuntimeUrlResolver, getRuntimeUrlResolver, setRuntimeUrlResolver } from '@/lib/runtime-url';
 import { syncSessionKnowledge } from '@/lib/sessionKnowledgeApi';
 import { useConfigStore } from '@/stores/useConfigStore';
+import { getAgentBackend } from '@/lib/agent/active';
 import {
   OpenCodeStartupError,
   isOpenCodeStarting,
@@ -24,6 +25,7 @@ const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
 const originalFetch = Object.getOwnPropertyDescriptor(globalThis, 'fetch');
 beforeAll(() => {
   Object.defineProperty(globalThis, 'window', { value: new EventTarget(), configurable: true, writable: true });
+  spyOn(getAgentBackend('opencode').runtime, 'probeHealth').mockResolvedValue('unhealthy');
   const refuse = async () => { throw new Error('network disabled in tests'); };
   Object.defineProperty(globalThis, 'fetch', { value: refuse, configurable: true, writable: true });
 });
@@ -34,7 +36,7 @@ afterAll(() => {
 });
 
 beforeEach(() => {
-  useConfigStore.setState({ isConnected: false, hasEverConnected: false });
+  useOpenCodeStartupStore.setState({ isConnected: false, hasEverConnected: false });
   useOpenCodeStartupStore.setState({ waitingSends: 0 });
 });
 
@@ -44,13 +46,13 @@ afterEach(() => {
 
 describe('waitForOpenCodeStartup', () => {
   test('a send after OpenCode connected goes out at once', async () => {
-    useConfigStore.setState({ isConnected: true, hasEverConnected: true });
+    useOpenCodeStartupStore.setState({ isConnected: true, hasEverConnected: true });
     await waitForOpenCodeStartup();
     expect(useOpenCodeStartupStore.getState().waitingSends).toBe(0);
   });
 
   test('a send after a later disconnect does not wait for startup', async () => {
-    useConfigStore.setState({ isConnected: false, hasEverConnected: true });
+    useOpenCodeStartupStore.setState({ isConnected: false, hasEverConnected: true });
     expect(isOpenCodeStarting()).toBe(false);
     await waitForOpenCodeStartup();
   });
@@ -62,11 +64,11 @@ describe('waitForOpenCodeStartup', () => {
     expect(sent).toBe(false);
     expect(useOpenCodeStartupStore.getState().waitingSends).toBe(1);
 
-    useConfigStore.setState({ connectionPhase: 'connecting' });
+    useConfigStore.setState({ isConnected: true, hasEverConnected: true, connectionPhase: 'connected' });
     await settle();
     expect(sent).toBe(false);
 
-    useConfigStore.setState({ isConnected: true, hasEverConnected: true });
+    useOpenCodeStartupStore.setState({ isConnected: true, hasEverConnected: true });
     await waiting;
     expect(sent).toBe(true);
     expect(useOpenCodeStartupStore.getState().waitingSends).toBe(0);
@@ -77,7 +79,7 @@ describe('waitForOpenCodeStartup', () => {
     const second = waitForOpenCodeStartup();
     await settle();
     expect(useOpenCodeStartupStore.getState().waitingSends).toBe(2);
-    useConfigStore.setState({ isConnected: true, hasEverConnected: true });
+    useOpenCodeStartupStore.setState({ isConnected: true, hasEverConnected: true });
     await Promise.all([first, second]);
     expect(useOpenCodeStartupStore.getState().waitingSends).toBe(0);
   });
@@ -92,12 +94,16 @@ describe('waitForOpenCodeStartup', () => {
     switchRuntimeEndpoint({ apiBaseUrl: 'https://other.example' });
     await expect(waiting).rejects.toBeInstanceOf(OpenCodeStartupError);
     // A connection to the new runtime must not send the old message.
-    useConfigStore.setState({ isConnected: true, hasEverConnected: true });
+    useOpenCodeStartupStore.setState({ isConnected: true, hasEverConnected: true });
     expect(useOpenCodeStartupStore.getState().waitingSends).toBe(0);
   });
 });
 
 describe('openCodeStartupSignal', () => {
+  test('Antigravity history does not wait for OpenCode startup', () => {
+    expect(openCodeStartupSignal.isStarting('ses_ag_native')).toBe(false);
+    expect(openCodeStartupSignal.isStarting('ses_standard')).toBe(true);
+  });
   test('a read waiting for OpenCode resolves on the first connection and is not counted as a held send', async () => {
     let resolved = false;
     const waiting = openCodeStartupSignal.waitForConnection().then(() => { resolved = true; });
@@ -105,7 +111,7 @@ describe('openCodeStartupSignal', () => {
     expect(resolved).toBe(false);
     expect(useOpenCodeStartupStore.getState().waitingSends).toBe(0);
 
-    useConfigStore.setState({ isConnected: true, hasEverConnected: true });
+    useOpenCodeStartupStore.setState({ isConnected: true, hasEverConnected: true });
     await waiting;
     expect(resolved).toBe(true);
     expect(openCodeStartupSignal.isStarting()).toBe(false);
@@ -154,7 +160,7 @@ describe('runAfterOpenCodeStartup', () => {
       const second = send('second', 0);
       await settle();
       expect(useOpenCodeStartupStore.getState().waitingSends).toBe(2);
-      useConfigStore.setState({ isConnected: true, hasEverConnected: true });
+      useOpenCodeStartupStore.setState({ isConnected: true, hasEverConnected: true });
       // A send made while the held ones are still going out queues behind them.
       const third = send('third', 0);
       await Promise.all([first, second, third]);
@@ -173,13 +179,13 @@ describe('runAfterOpenCodeStartup', () => {
   test('a failed held send does not block the next one', async () => {
     const first = runAfterOpenCodeStartup(async () => { throw new Error('rejected'); });
     const second = runAfterOpenCodeStartup(async () => 'sent');
-    useConfigStore.setState({ isConnected: true, hasEverConnected: true });
+    useOpenCodeStartupStore.setState({ isConnected: true, hasEverConnected: true });
     await expect(first).rejects.toThrow('rejected');
     expect(await second).toBe('sent');
   });
 
   test('a send after startup with nothing held runs at once', async () => {
-    useConfigStore.setState({ isConnected: true, hasEverConnected: true });
+    useOpenCodeStartupStore.setState({ isConnected: true, hasEverConnected: true });
     let ran = false;
     const sending = runAfterOpenCodeStartup(async () => { ran = true; });
     expect(ran).toBe(true);

@@ -9,6 +9,7 @@ import { switchRuntimeEndpoint } from '@/lib/runtime-switch'
 import {
   filterManagedChatsForRuntime,
   listGlobalSessionPages,
+  preserveUnavailableSessions,
   splitGlobalSessionsByArchived,
   type SessionPageLister,
 } from './globalSessions'
@@ -48,6 +49,14 @@ describe('managed Chats runtime visibility', () => {
 })
 
 describe('listGlobalSessionPages', () => {
+  test('partial backend pages retain unavailable records and replace available records', async () => {
+    const native = makeSession({ id: 'ses_ag_native', backendID: 'antigravity' })
+    const openCode = makeSession({ id: 'ses_standard', backendID: 'opencode' })
+    let unavailable: string[] = []
+    const sessions = await listGlobalSessionPages(pager([{ sessions: [native], cursor: { next: 'more' }, unavailableBackends: ['opencode'] }, { sessions: [], cursor: {} }]), { pageSize: 50, onUnavailableBackends: value => { unavailable = value } })
+    expect(preserveUnavailableSessions(sessions, [openCode, makeSession({ id: 'ses_ag_old', backendID: 'antigravity' })], unavailable)).toEqual([openCode, native])
+    expect(preserveUnavailableSessions([native], [openCode], [])).toEqual([native])
+  })
   test('a retired page fails without publishing an empty or partial snapshot', async () => {
     switchRuntimeEndpoint({ apiBaseUrl: 'http://page-a.test', runtimeKey: 'page-a' })
     const pages: Session[][] = []

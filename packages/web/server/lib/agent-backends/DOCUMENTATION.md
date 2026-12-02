@@ -18,7 +18,8 @@ mobile clients use the host routes; the VS Code extension uses OpenCode.
   owner before dispatch. OpenCode requests pass through its readiness, workspace
   and trust middleware; native requests use the Antigravity adapter.
 - `/api/conversation-requests/forms` and `/permissions` aggregate pending requests
-  for the selected directory. Conversation reply and cancellation routes dispatch
+  for the selected directory. An explicit backend ID scopes a read to that
+  backend, including its host-owned permissions. Conversation reply and cancellation routes dispatch
   native requests through the owning adapter. Host-owned tool permissions and
   asynchronous questions use their existing approval and answer-delivery runtimes
   before adapter dispatch.
@@ -64,7 +65,9 @@ mobile clients use the host routes; the VS Code extension uses OpenCode.
   and timestamps. SQL queries own directory and title filtering, updated-time
   ordering and keyset pagination across both backends. Drafts and hidden sessions
   stay outside visible lists. Existing OpenCode headers are imported in ascending
-  pages on the first list read after startup or reconnect. Native events update
+  pages when the upstream connects. List reads use the host index before backend
+  readiness middleware and report unavailable backends until import completes.
+  Import completion refreshes the shared stream's history snapshot. Native events update
   the index before publication. Host changes to titles, archive state and metadata
   remain authoritative across those events and restarts. Backends retain their
   conversation loop, context and compaction. Backend-specific ACP configuration

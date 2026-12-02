@@ -8,6 +8,7 @@ import { stripSessionDiffSnapshots } from "./sanitize"
 import { upsertSessionRecord } from "./session-records"
 import { syncDebug } from "./debug"
 import { getAgentBackend } from "@/lib/agent/active"
+import { snapshotCoversSession } from "@/lib/agent/snapshots"
 import { resolveGlobalSessionDirectory, useGlobalSessionsStore } from "@/stores/useGlobalSessionsStore"
 import { isSpaceDirectory } from "@/lib/spaces/space-route"
 import { applyGlobalSessionStatusEvents, buildActiveListReconcileEvents, watchGlobalSessionStatusWrites } from "./global-session-status"
@@ -83,9 +84,9 @@ export async function reconcileActivityAfterGap(childStores: ChildStoreManager):
   try {
     const active = await getAgentBackend().runtime.getActiveSessionStatuses()
     if (!active || !isCatalogRuntimeCurrent(runtime)) return
-    const activeSessionIds = new Set(Object.keys(active))
+    const activeSessionIds = new Set(Object.keys(active.data))
     const events = buildActiveListReconcileEvents(activeSessionIds, {
-      skip: (sessionId) => writes.touched.has(sessionId) || hasPromptInFlight(sessionId),
+      skip: (sessionId) => !snapshotCoversSession(active, sessionId) || writes.touched.has(sessionId) || hasPromptInFlight(sessionId),
       covers: (directory) => !isSpaceDirectory(directory),
       resolveDirectory: (sessionId) => {
         const session = useGlobalSessionsStore.getState().entityById.get(sessionId)

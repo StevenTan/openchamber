@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import type { Session } from '@/lib/opencode/model';
 import { opencodeClient } from '@/lib/opencode/client';
+import { getAgentBackend } from '@/lib/agent/active';
 import { getRuntimeKey, switchRuntimeEndpoint } from '@/lib/runtime-switch';
 import { flushPendingSessionWrites, persistGlobalSessionSnapshot, readGlobalSessionSnapshot } from '@/sync/persist-cache';
 import { clearLastActiveSession, persistLastActiveSession, readLastActiveSession } from '@/sync/last-session-cache';
@@ -102,7 +103,7 @@ describe('persisted global session seed', () => {
     persistLastActiveSession(getRuntimeKey(), { sessionId: 'ses_gone', directory: '/repo' });
     const originalSetCurrentSession = useSessionUIStore.getState().setCurrentSession;
     useSessionUIStore.setState({ currentSessionId: null, setCurrentSession: () => undefined });
-    const list = spyOn(opencodeClient, 'listSessionsPage').mockRejectedValue(new Error('OpenCode is starting'));
+    const list = spyOn(getAgentBackend().client, 'listSessionsPage').mockRejectedValue(new Error('OpenCode is starting'));
     try {
       expect(await restoreLastActiveSession({ refresh: false })).toBe('failed');
       const state = useGlobalSessionsStore.getState();
@@ -120,7 +121,7 @@ describe('persisted global session seed', () => {
 
   test('the first complete list replaces the seed: deleted sessions go, unchanged lists keep their reference', async () => {
     startFromSnapshot([worktree, otherProject, deletedElsewhere]);
-    const list = spyOn(opencodeClient, 'listSessionsPage').mockResolvedValue({ sessions: [worktree, otherProject], cursor: {} });
+    const list = spyOn(getAgentBackend().client, 'listSessionsPage').mockResolvedValue({ sessions: [worktree, otherProject], cursor: {} });
     try {
       await useGlobalSessionsStore.getState().loadSessions();
       const loaded = useGlobalSessionsStore.getState();
@@ -145,7 +146,7 @@ describe('persisted global session seed', () => {
   test('a session deleted while the first list loads is not brought back by it or by the snapshot', async () => {
     startFromSnapshot([worktree, otherProject]);
     const page = deferred<{ sessions: Session[]; cursor: Record<string, never> }>();
-    const list = spyOn(opencodeClient, 'listSessionsPage').mockImplementation(() => page.promise);
+    const list = spyOn(getAgentBackend().client, 'listSessionsPage').mockImplementation(() => page.promise);
     try {
       const load = useGlobalSessionsStore.getState().loadSessions();
       await new Promise((resolve) => setTimeout(resolve, 0));

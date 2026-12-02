@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import type { Session } from '@/lib/opencode/model';
 import { conversationClient, getAgentBackend } from "@/lib/agent/active"
-import { addUnlistedLiveSessions, filterManagedChatsForRuntime, listGlobalSessionPages, splitGlobalSessionsByArchived, type SessionPageLister } from '@/stores/globalSessions';
+import { addUnlistedLiveSessions, filterManagedChatsForRuntime, listGlobalSessionPages, preserveUnavailableSessions, splitGlobalSessionsByArchived, type SessionPageLister } from '@/stores/globalSessions';
 import { getReviewTransferDirection, type ReviewTransferDirection } from '@/lib/reviewFlow';
 import { getOriginalSessionID, getReviewSessionID } from '@/lib/sessionReviewMetadata';
 import { normalizePath } from '@/lib/pathNormalization';
@@ -53,6 +53,7 @@ type GlobalSessionsState = {
   hasLoaded: boolean;
   authoritativeSessions: Session[] | null;
   managedChatsHydrated: boolean;
+  unavailableBackends: string[];
   status: GlobalSessionsStatus;
   rehydrateManagedChatSessions: () => void;
   loadSessions: (fallbackActive?: Session[]) => Promise<LoadResult>;
@@ -301,9 +302,11 @@ const fetchDirectoryPages = async (
         status: 'fulfilled' as const,
         value: {
           directory,
-          sessions: await withDirectorySessionRefreshSlot(() => {
+          sessions: await withDirectorySessionRefreshSlot(async () => {
             if (!isCurrent()) throw new Error('Runtime instance changed');
-            return listGlobalSessionPages(listSessionPage, { directory, pageSize: PAGE_SIZE });
+            let unavailable: string[] = [];
+            const sessions = await listGlobalSessionPages(listSessionPage, { directory, pageSize: PAGE_SIZE, onUnavailableBackends: backends => { unavailable = backends; } });
+            return preserveUnavailableSessions(sessions, useGlobalSessionsStore.getState().sessionsByDirectory.get(directory) ?? [], unavailable);
           }),
         },
       };
@@ -687,6 +690,7 @@ export const useGlobalSessionsStore = create<GlobalSessionsState>((set, get) => 
   hasLoaded: false,
   authoritativeSessions: null,
   managedChatsHydrated: false,
+  unavailableBackends: [],
   status: 'idle',
 
   applySnapshot: (activeSessions, archivedSessions, status = 'ready') => {
@@ -727,6 +731,7 @@ export const useGlobalSessionsStore = create<GlobalSessionsState>((set, get) => 
       hasLoaded: false,
       authoritativeSessions: null,
       managedChatsHydrated: false,
+      unavailableBackends: [],
       status: 'idle',
     });
   },
@@ -753,8 +758,10 @@ export const useGlobalSessionsStore = create<GlobalSessionsState>((set, get) => 
         get().rehydrateManagedChatSessions();
         let firstPageMerged = false;
         let spaceMarks: SpaceMark[] = [];
+        let unavailableBackends: string[] = [];
         const allSessions = await listGlobalSessionPages(listSessionPage, {
           pageSize: PAGE_SIZE,
+          onUnavailableBackends: backends => { unavailableBackends = backends; },
           onSpaces: (spaces) => { spaceMarks = spaces ?? []; },
           onPage: (page) => {
             if (firstPageMerged || generation !== loadGeneration) return;
@@ -772,11 +779,11 @@ export const useGlobalSessionsStore = create<GlobalSessionsState>((set, get) => 
         if (generation !== loadGeneration) {
           return { activeSessions: [], archivedSessions: [] };
         }
-        const { active, archived } = splitGlobalSessionsByArchived(allSessions);
-        useSpacesStore.getState().applyMarks(spaceMarks);
+        if (!unavailableBackends.includes('opencode')) useSpacesStore.getState().applyMarks(spaceMarks);
         set((state) => {
+          const { active, archived } = splitGlobalSessionsByArchived(preserveUnavailableSessions(allSessions, [...state.activeSessions, ...state.archivedSessions], unavailableBackends));
           const reconciled = overlayMutationsSince(state, active, archived, baselineRevision);
-          return applySnapshot(state, reconciled.activeSessions, reconciled.archivedSessions, 'ready');
+          return { ...applySnapshot(state, reconciled.activeSessions, reconciled.archivedSessions, 'ready'), unavailableBackends, ...unavailableBackends.length > 0 && { authoritativeSessions: null } };
         });
         const committed = get();
         raiseSessionOrderingBaselines(committed.activeSessions);
@@ -832,8 +839,10 @@ export const useGlobalSessionsStore = create<GlobalSessionsState>((set, get) => 
     const headPromise = (async () => {
       try {
         let spaceMarks: SpaceMark[] = [];
+        let unavailableBackends: string[] = [];
         const sessions = await listGlobalSessionPages(listSessionPage, {
           pageSize: HEAD_PAGE_SIZE,
+          onUnavailableBackends: backends => { unavailableBackends = backends; },
           onSpaces: (spaces) => { spaceMarks = spaces ?? []; },
           stopAfterPage: (page) => page.some((session) => {
             const existing = known.get(session.id);
@@ -842,11 +851,11 @@ export const useGlobalSessionsStore = create<GlobalSessionsState>((set, get) => 
         });
         if (generation !== loadGeneration) return false;
         const spacesState = useSpacesStore.getState();
-        if (spacesState.spaces.size !== spaceMarks.length || spaceMarks.some((mark) => {
+        if (!unavailableBackends.includes('opencode') && (spacesState.spaces.size !== spaceMarks.length || spaceMarks.some((mark) => {
           const existing = spacesState.spaces.get(mark.id);
           return !existing || existing.name !== mark.name || existing.state !== mark.state
             || existing.projectDirectory !== mark.projectDirectory || existing.directory !== mark.directory;
-        })) spacesState.applyMarks(spaceMarks);
+        }))) spacesState.applyMarks(spaceMarks);
         set((state) => {
           const mutations: GlobalSessionMutation[] = [];
           for (const session of sessions) {
@@ -855,7 +864,11 @@ export const useGlobalSessionsStore = create<GlobalSessionsState>((set, get) => 
             const merged = mergeSessionDirectoryMetadata(session, existing);
             if (!existing || !isSameSessionRecord(existing, merged)) mutations.push({ type: 'upsert', session: merged });
           }
-          return mutations.length > 0 ? applySessionMutations(state, mutations) : state;
+          const sameCoverage = unavailableBackends.length === state.unavailableBackends.length
+            && unavailableBackends.every((backend, index) => backend === state.unavailableBackends[index]);
+          if (mutations.length === 0 && sameCoverage) return state;
+          const updated = mutations.length > 0 ? applySessionMutations(state, mutations) : state;
+          return { ...updated, unavailableBackends, ...unavailableBackends.length > 0 && { authoritativeSessions: null } };
         });
         raiseSessionOrderingBaselines(sessions.flatMap((session) => {
           const committed = get().entityById.get(session.id);
@@ -883,18 +896,20 @@ export const useGlobalSessionsStore = create<GlobalSessionsState>((set, get) => 
         if (generation !== loadGeneration) return false;
         get().rehydrateManagedChatSessions();
         let spaceMarks: SpaceMark[] = [];
+        let unavailableBackends: string[] = [];
         const sessions = await listGlobalSessionPages(listSessionPage, {
           pageSize: RECENT_PAGE_SIZE,
+          onUnavailableBackends: backends => { unavailableBackends = backends; },
           onSpaces: (spaces) => { spaceMarks = spaces ?? []; },
           stopAfterPage: () => true,
         });
         if (generation !== loadGeneration) return false;
         if (get().hasLoaded || inflightLoad) return true;
-        useSpacesStore.getState().applyMarks(spaceMarks);
+        if (!unavailableBackends.includes('opencode')) useSpacesStore.getState().applyMarks(spaceMarks);
         const page = splitGlobalSessionsByArchived(sessions);
         mergingSessionPage = true;
         try {
-          set((state) => mergeSessionPage(state, page.active, page.archived, baselineRevision));
+          set((state) => ({ ...mergeSessionPage(state, page.active, page.archived, baselineRevision), unavailableBackends, ...unavailableBackends.length > 0 && { authoritativeSessions: null } }));
         } finally {
           mergingSessionPage = false;
         }

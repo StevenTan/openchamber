@@ -36,9 +36,6 @@ export function createConversationStream(hub: ConversationEventHub, processForwa
     broadcast(frame);
     processForwardedEventPayload?.(event.payload, payload => hub.injectEvent({ payload, directory: event.directory, spaceId: event.spaceId }), { spaceId: event.spaceId });
   }, { spaces: true });
-  const unsubscribeStatus = hub.subscribeStatus(status => {
-    if (status.type === 'connect' && status.wasReady) broadcast({ type: 'ready', replayReset: true, replayed: false, cursor: hub.cursor() });
-  });
   const connect = (send: Listener, cursor = '') => {
     hub.flushPending();
     const replay = hub.replayAfter(cursor);
@@ -54,6 +51,7 @@ export function createConversationStream(hub: ConversationEventHub, processForwa
   heartbeat.unref();
   return {
     connect,
+    refresh: () => broadcast({ type: 'ready', replayReset: true, replayed: false, cursor: hub.cursor() }),
     registerRoutes(app: Application) {
       app.get(CONVERSATION_EVENTS_PATH, (req, res) => {
         res.setHeader('Content-Type', 'text/event-stream');
@@ -73,6 +71,6 @@ export function createConversationStream(hub: ConversationEventHub, processForwa
       const payload: JsonValue = JSON.parse(JSON.stringify({ type: 'openchamber:conversation', properties: { kind: 'events', events: events.map(event => ({ directory, event })) } }));
       hub.injectEvent({ payload, directory, spaceId: null });
     },
-    close() { clearInterval(heartbeat); unsubscribe(); unsubscribeStatus(); listeners.clear(); },
+    close() { clearInterval(heartbeat); unsubscribe(); listeners.clear(); },
   };
 }

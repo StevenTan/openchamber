@@ -2211,4 +2211,21 @@ const useInputStore = create(() => ({ pendingInput: "" }))
 
 ## Sends before OpenCode is ready
 
-The app shell and composer are usable before OpenCode answers its first health check. `opencode-startup-gate.ts` holds a send made in that window: `sendMessage` and `waitForConnectionOrThrow` await `waitForOpenCodeStartup`, which resolves when the page first connects, and rejects after three minutes or on a runtime switch so the composer restores the text. Only the page's first connection waits this way; after OpenCode has connected once, a disconnect keeps the short reconnect grace and fails a send quickly. `useOpenCodeStartupStore().waitingSends` counts the held sends; while it is above zero the composer footer shows a quiet "Waiting for OpenCode…" note beside the send button. `sendMessage` runs through `runAfterOpenCodeStartup`, which releases held sends one at a time in the order they were made: each starts only after the one before it was handed to OpenCode or failed, and a send made while held sends are still going out queues behind them. Released together, a later message could reach OpenCode first.
+Application connection state describes the OpenChamber service. The OpenCode
+startup gate owns its backend connection state and probes `/api/opencode/health`
+while a native operation waits. A host stream connection cannot release that
+wait. The first connection can wait up to three minutes; the gate retains the
+existing ordered release of held sends. Its `waitingSends` count drives the
+composer's waiting indicator. Runtime changes cancel the held requests.
+
+Messages and replies use the owning session's backend. Antigravity sends and
+history reads do not wait for OpenCode. Host-owned tool permission replies need
+only the host connection.
+
+Activity and pending-request snapshots report unavailable backends. Recovery
+updates covered sessions and preserves observations for unavailable owners.
+Session pages carry the same source-completeness information during native
+catalog import. A page load accumulates unavailable owners across every page;
+partial lists preserve those owners' cached records and cannot clear their saved
+active session. The whole-list authority marker remains unset until a complete
+snapshot arrives.

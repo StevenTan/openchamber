@@ -99,7 +99,7 @@ type LoaderConfiguration = {
 }
 
 type OpenCodeStartupSignal = {
-  isStarting(): boolean
+  isStarting(sessionID: string): boolean
   waitForConnection(): Promise<void>
 }
 
@@ -428,7 +428,7 @@ export class SessionMessageLoader {
     }
     if (options?.force) this.bumpGeneration(entry)
     const kind: SessionMessageLoadKind = options?.reason === "prefetch" ? "prefetch" : "initial"
-    const startedBeforeOpenCode = this.openCodeStartup.isStarting()
+    const startedBeforeOpenCode = this.openCodeStartup.isStarting(normalized.sessionID)
     return this.startLoad(normalized, entry, store, kind, async (isCurrent, performance) => {
       try {
         await this.loadInitial(normalized, entry, store, isCurrent, performance, kind !== "prefetch")

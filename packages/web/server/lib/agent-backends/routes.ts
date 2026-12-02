@@ -9,6 +9,7 @@ const directoryInput = z.object({ directory: z.string().min(1) });
 export function registerAgentBackendRoutes(app: Application, express: Pick<ExpressFactory, 'json'>, backend: ReturnType<typeof createAntigravityBackend>) {
   const base = '/api/agent/antigravity';
   app.get(`${base}/settings`, async (_req, res) => res.json(await backend.settings()));
+  app.get(`${base}/health`, async (_req, res) => res.json({ healthy: (await backend.settings()).installed && backend.authentication().phase === 'succeeded' }));
   app.put(`${base}/settings`, express.json({ limit: '1mb' }), async (req, res) => { await backend.configure(z.object({ binary: z.string().min(1) }).parse(req.body)); res.status(204).end(); });
   app.post(`${base}/install`, async (_req, res) => { await backend.install(); res.status(204).end(); });
   app.get(`${base}/authentication`, (_req, res) => res.json(backend.authentication()));

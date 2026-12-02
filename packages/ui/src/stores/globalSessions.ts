@@ -49,6 +49,9 @@ export const splitGlobalSessionsByArchived = <T extends GlobalSessionRecord>(
 
 export type SessionPageLister = (options: SessionListOptions) => Promise<SessionPage>;
 
+export const preserveUnavailableSessions = (incoming: Session[], previous: readonly Session[], unavailableBackends: readonly string[]): Session[] =>
+    [...new Map([...previous.filter(session => unavailableBackends.includes(session.backendID ?? 'opencode')), ...incoming].map(session => [session.id, session])).values()];
+
 export async function listGlobalSessionPages(
     listPage: SessionPageLister,
     options: {
@@ -58,12 +61,14 @@ export async function listGlobalSessionPages(
         onPage?: (sessions: GlobalSessionRecord[]) => void;
         stopAfterPage?: (sessions: GlobalSessionRecord[]) => boolean;
         onSpaces?: (spaces: SpaceMark[] | null) => void;
+        onUnavailableBackends?: (backends: string[]) => void;
     },
 ): Promise<GlobalSessionRecord[]> {
     const all: GlobalSessionRecord[] = [];
     const isCurrent = captureRuntimeInstance();
     const seenIds = new Set<string>();
     const seenCursors = new Set<string>();
+    const unavailableBackends = new Set<string>();
     let cursor: string | undefined;
     const operation = options.directory ? "bootstrap.sessions.all" : "global-sessions.all";
 
@@ -95,6 +100,8 @@ export async function listGlobalSessionPages(
             throw new Error('Runtime instance changed');
         }
         if (cursor === undefined) options.onSpaces?.(page.spaces ?? null);
+        for (const backend of page.unavailableBackends ?? []) unavailableBackends.add(backend);
+        options.onUnavailableBackends?.([...unavailableBackends]);
         const payload = page.sessions.map((session) => stripSessionListDetails(session) as GlobalSessionRecord);
         finishPerformanceEvent("complete", {
             retryCount: Math.max(0, attempts - 1),

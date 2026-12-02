@@ -1966,6 +1966,17 @@ describe('useConfigStore provider persistence', () => {
     expect(agentDirectories).toEqual([DIRECTORY]);
   });
 
+  test('Antigravity startup makes the service ready without loading OpenCode catalogs', async () => {
+    const previous = useSessionUIStore.getState();
+    useSessionUIStore.setState({ currentSessionId: null, newSessionDraft: { ...previous.newSessionDraft, backendID: 'antigravity' } });
+    try {
+      await useConfigStore.getState().initializeApp();
+      expect(useConfigStore.getState().isInitialized).toBe(true);
+      expect(getProvidersCalls).toBe(0);
+      expect(listAgentsCalls).toBe(0);
+    } finally { useSessionUIStore.setState({ currentSessionId: previous.currentSessionId, newSessionDraft: previous.newSessionDraft }); }
+  });
+
   test('an unreachable server is recorded as the startup failure', async () => {
     probeHealthImpl = async () => 'unreachable';
     await useConfigStore.getState().initializeApp();
@@ -2028,14 +2039,14 @@ describe('useConfigStore provider persistence', () => {
     expect(useConfigStore.getState().lastInitFailure).toBeNull();
   }, 10_000);
 
-  test('a 403 from a trusted project still fails startup', async () => {
+  test('a trusted project rejection records the catalog failure while the service stays ready', async () => {
     listAgentsImpl = async () => {
       throw Object.assign(new Error('agent.list failed (403): unexpected status'), { status: 403 });
     };
     await useConfigStore.getState().initializeApp();
     expect(trustPrompts).toEqual([]);
 
-    expect(useConfigStore.getState().isInitialized).toBe(false);
+    expect(useConfigStore.getState().isInitialized).toBe(true);
     expect(useConfigStore.getState().lastInitFailure?.step).toBe('loadAgents');
   }, 10_000);
 
@@ -2045,7 +2056,7 @@ describe('useConfigStore provider persistence', () => {
     };
     await useConfigStore.getState().initializeApp();
 
-    expect(useConfigStore.getState().isInitialized).toBe(false);
+    expect(useConfigStore.getState().isInitialized).toBe(true);
     expect(useConfigStore.getState().lastInitFailure).toEqual({
       step: 'loadAgents',
       message: 'agent.list failed (500): provider plugin crashed',
@@ -2120,7 +2131,7 @@ describe('useConfigStore provider persistence', () => {
       expect(useConfigStore.getState()).toMatchObject({
         currentProviderId: 'sidecar', currentModelId: 'chosen', currentAgentName: 'review', currentVariant: 'high',
       });
-      expect(useConfigStore.getState().isInitialized).toBe(false);
+      expect(useConfigStore.getState().isInitialized).toBe(true);
     } finally {
       providers.resolve(providerResponse('sidecar', 'chosen', ['high']));
       agents.resolve([testAgent('review')]);
@@ -2318,7 +2329,7 @@ describe('useConfigStore provider persistence', () => {
     expect(calls).toBe(2);
     pendingA.resolve(providerResponse('a'));
     await initA;
-    expect(useConfigStore.getState().isInitialized).toBe(false);
+    expect(useConfigStore.getState().isInitialized).toBe(true);
     pendingB.resolve(providerResponse('b'));
     await initB;
     expect(useConfigStore.getState().isInitialized).toBe(true);

@@ -19,8 +19,8 @@ export async function antigravityRequest<T>(route: string, method = 'GET', body?
 export function createAntigravityAdapter(events = createConversationEventSource()): AgentBackend {
   let directory: string | undefined;
   const runtime: AgentRuntime = {
-    checkHealth: async () => (await runtimeFetch('/health')).ok,
-    probeHealth: async () => (await runtimeFetch('/health')).ok ? 'healthy' : 'unhealthy',
+    checkHealth: async () => (await antigravityRequest<{ healthy: boolean }>('/health')).healthy,
+    probeHealth: async () => { try { return await runtime.checkHealth() ? 'healthy' : 'unhealthy' } catch { return 'unreachable' } },
     getDirectory: () => directory,
     setDirectory: value => { directory = value; },
     getDirectoryAvailability: async folder => (await antigravityRequest<{ availability: DirectoryAvailability }>(`/directory?directory=${encodeURIComponent(folder)}`)).availability,

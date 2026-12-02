@@ -93,6 +93,11 @@ test('conversation HTTP normalizes both backends and adopts the prepared native 
   const app = express();
   const client = folder => createOpenCodeClient({ baseUrl: `http://127.0.0.1:${upstreamServer.address().port}`, directory: folder });
   const catalog = createConversationCatalog(storage.catalog, { opencode: createOpenCodeAdapter(openCodeHistory, client), antigravity: createAntigravityAdapter(native) }, () => {});
+  const indexed = await catalog.list({});
+  assert.deepEqual(indexed.unavailableBackends, ['opencode']);
+  assert.equal(calls.length, 0);
+  await catalog.refresh();
+  assert.equal((await catalog.list({})).unavailableBackends, undefined);
   const registry = createBackendRegistry(catalog.adapters, owners, native.ready, catalog.list);
   const application = createApplicationSessions({ openCode: async () => client(), registry });
   const inputApi = (id, directory) => registry.forSession(id).conversations({ directory });
@@ -360,6 +365,7 @@ test('conversation HTTP normalizes both backends and adopts the prepared native 
   assert.deepEqual(await request(`${runtime}/statuses${folder}`), { [wire.id]: { type: 'busy' }, [created.id]: { type: 'busy' } });
   statusFailure = true;
   assert.equal((await fetch(`${base}${runtime}/statuses${folder}`)).ok, false);
+  assert.deepEqual(await request(`${runtime}/statuses${folder}&backendID=antigravity`), { [created.id]: { type: 'busy' } });
   statusFailure = false;
   await native.abort(created.id);
   await native.wait(created.id, new AbortController().signal);
@@ -395,6 +401,10 @@ test('conversation HTTP normalizes both backends and adopts the prepared native 
   const approvalSession = await permissions.session(created.id);
   const granted = approvalSession.assert({ action: 'edit', resources: ['a.txt'], save: ['a.txt'] }, new AbortController().signal);
   const ownPermission = permissions.list()[0].request;
+  pendingFailure = true;
+  assert.deepEqual((await request(`/api/conversation-requests/permissions${folder}&backendID=antigravity`)).map(item => item.id), [ownPermission.id]);
+  assert.ok(Array.isArray(await request(`/api/conversation-requests/forms${folder}&backendID=antigravity`)));
+  pendingFailure = false;
   assert.deepEqual((await request(`/api/conversation-requests/permissions${folder}`)).map(item => item.id), [upstreamPermission.id, ownPermission.id]);
   const permitted = await fetch(`${base}${root}/${created.id}/permission/${ownPermission.id}/reply`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ decision: 'once' }) });
   assert.equal(permitted.status, 204);

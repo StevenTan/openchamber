@@ -43,6 +43,8 @@ import { readGlobalSessionLineage } from "@/stores/sessionLineage"
 import { isRestorableOnItsOwn } from "./session-restore-rule"
 import { useConfigStore } from "@/stores/useConfigStore"
 import { waitForOpenCodeStartup } from "./opencode-startup-gate"
+import { snapshotCoversSession } from "@/lib/agent/snapshots"
+import { getSessionBackend } from "@/lib/agent/registry"
 import { getAllSyncSessionMap, getDirectoryState, registerSessionDirectory } from "./sync-refs"
 import { useGlobalSessionStatusStore } from "./global-session-status"
 import { recordSendFailure } from "./send-failure-log"
@@ -424,8 +426,8 @@ const CONNECTION_GRACE_MS = 2000
 const CONNECTION_PROBE_MS = 500
 const RELAY_CONNECTION_GRACE_MS = 3000
 const RELAY_CONNECTION_PROBE_MS = 3000
-export async function waitForConnectionOrThrow(): Promise<void> {
-  await waitForOpenCodeStartup()
+export async function waitForConnectionOrThrow(sessionID?: string): Promise<void> {
+  if (sessionID && getSessionBackend(sessionID).id === 'opencode') await waitForOpenCodeStartup()
   const relayed = isRelayModeActive()
   const deadline = Date.now() + (relayed ? RELAY_CONNECTION_GRACE_MS : CONNECTION_GRACE_MS)
   const probeMs = relayed ? RELAY_CONNECTION_PROBE_MS : CONNECTION_PROBE_MS
@@ -525,7 +527,8 @@ export async function readSessionsLiveActivity(sessionIds: string[], directory: 
 
   const activeStatuses = await getAgentBackend().runtime.getActiveSessionStatuses(directory)
   if (activeStatuses === null) return "unknown"
-  return sessionIds.some((id) => activeStatuses[id] || isSessionBusyNow(id)) ? "active" : "idle"
+  if (sessionIds.some(id => activeStatuses.data[id] || isSessionBusyNow(id))) return "active"
+  return sessionIds.every(id => snapshotCoversSession(activeStatuses, id)) ? "idle" : "unknown"
 }
 
 async function abortDescendantIfBusy(sessionId: string, directory: string): Promise<void> {
@@ -1676,14 +1679,14 @@ async function restoreArchivedSession(
     if (store) {
       const before = store.getState()
       const statuses = await getAgentBackend().runtime.getActiveSessionStatuses(sessionDirectory).catch(() => null)
-      if (!isStaleRuntime(expectedRuntimeKey) && statuses !== null) {
+      if (!isStaleRuntime(expectedRuntimeKey) && statuses !== null && snapshotCoversSession(statuses, sessionId)) {
         store.setState((current) => {
           if (current.sessionStatusInvalidated !== before.sessionStatusInvalidated
             || current.session_status[sessionId] !== before.session_status[sessionId]) return current
           const invalidated = { ...current.sessionStatusInvalidated }
           delete invalidated[sessionId]
           return {
-            session_status: { ...current.session_status, [sessionId]: statuses[sessionId] ?? { type: "idle" } },
+            session_status: { ...current.session_status, [sessionId]: statuses.data[sessionId] ?? { type: "idle" } },
             sessionStatusInvalidated: invalidated,
           }
         })
@@ -1802,7 +1805,7 @@ export async function optimisticSend(input: {
   }
 
   assertRuntimeUnchanged()
-  await waitForConnectionOrThrow()
+  await waitForConnectionOrThrow(input.sessionId)
   assertRuntimeUnchanged()
   await waitForPendingRevert(input.sessionId, input.directory)
   assertRuntimeUnchanged()
@@ -2062,7 +2065,7 @@ export async function respondToPermission(
   response: "once" | "always" | "reject",
   directoryOverride?: string,
 ): Promise<void> {
-  await waitForConnectionOrThrow()
+  await waitForConnectionOrThrow(requestId.startsWith('per_oc_') ? undefined : sessionId)
   const directory = directoryOverride || (await resolveBlockingRequestTarget(
     sessionId,
     resolveDirectoryForBlockingRequest("permission", sessionId, requestId) || getSessionDirectory(sessionId),
@@ -2083,7 +2086,7 @@ export async function dismissPermission(
   sessionId: string,
   requestId: string,
 ): Promise<void> {
-  await waitForConnectionOrThrow()
+  await waitForConnectionOrThrow(requestId.startsWith('per_oc_') ? undefined : sessionId)
   const { directory } = await resolveBlockingRequestTarget(
     sessionId,
     resolveDirectoryForBlockingRequest("permission", sessionId, requestId) || getSessionDirectory(sessionId),
@@ -2229,7 +2232,7 @@ export async function replyToForm(
   const assertRuntimeCurrent = () => {
     if (!isCurrentRuntime()) throw new Error("Form reply was cancelled because the runtime changed.")
   }
-  await waitForConnectionOrThrow()
+  await waitForConnectionOrThrow(sessionId)
   assertRuntimeCurrent()
   try {
     const { record, directory: replyDirectory } = await resolveBlockingRequestTarget(
@@ -2255,7 +2258,7 @@ export async function replyToForm(
 }
 
 export async function cancelForm(sessionId: string, formId: string, message?: string): Promise<void> {
-  await waitForConnectionOrThrow()
+  await waitForConnectionOrThrow(sessionId)
   const { directory } = await resolveBlockingRequestTarget(sessionId, getRequestReplyDirectory("form", sessionId, formId))
   try {
     if (await conversationClient.cancelForm(sessionId, formId, directory, message) !== true) {
@@ -2279,7 +2282,7 @@ export async function resolveAsyncQuestions(forms: FormRequest[], answers?: Reco
   const assertRuntimeCurrent = () => {
     if (!isCurrentRuntime()) throw new Error("Question reply was cancelled because the runtime changed.")
   }
-  await waitForConnectionOrThrow()
+  await waitForConnectionOrThrow(sessionId)
   assertRuntimeCurrent()
   const { record, directory } = await resolveBlockingRequestTarget(sessionId, getRequestReplyDirectory("form", sessionId, forms[0].id))
   if (!directory) throw new Error("The reply was not sent because its session directory could not be resolved.")
@@ -2293,9 +2296,9 @@ export async function resolveAsyncQuestions(forms: FormRequest[], answers?: Reco
   })
   if (response.status !== 204) {
     if ((response.status === 404 || response.status === 409) && isCurrentRuntime()) {
-      const pending = await getAgentBackend().runtime.listPendingForms({ directories: [directory] })
+      const pending = await getSessionBackend(sessionId).runtime.listPendingForms({ directories: [directory] })
       assertRuntimeCurrent()
-      const remaining = new Set(pending.filter(form => form.sessionID === sessionId).map(form => form.id))
+      const remaining = new Set(pending.data.filter(form => form.sessionID === sessionId).map(form => form.id))
       for (const form of forms) if (!remaining.has(form.id)) removeFormRequestFromChildStores(sessionId, form.id)
     }
     throw new Error(`Question group reply failed (${response.status}).`)

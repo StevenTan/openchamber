@@ -1,5 +1,6 @@
 import type { Project } from "@/lib/agent/model"
 import { getAgentBackend } from "@/lib/agent/active"
+import { mergeStatusSnapshot, mergeRequestSnapshot, snapshotCoversSession } from "@/lib/agent/snapshots"
 import type { AgentRuntime } from "@/lib/agent/runtime"
 import { retry } from "./retry"
 import type { GlobalState, State } from "./types"
@@ -110,23 +111,26 @@ async function initializeDirectory(input: DirectoryBootstrapInput, sessions: Pro
     sessions.then(async (listed) => {
       if (listed !== "complete") return
       await read(async () => {
+        let complete = false
         const session_status = await readDirectoryStatusSnapshot(store, async () => {
           const statuses = await runtime.getActiveSessionStatuses(directory)
           if (statuses === null) throw new Error("session.active failed")
-          return selectHeldSessionStatuses(statuses, store.getState().session)
+          const state = store.getState()
+          complete = state.session.every(session => snapshotCoversSession(statuses, session.id))
+          return selectHeldSessionStatuses(mergeStatusSnapshot(statuses, state.session_status), state.session)
         })
-        commit({ session_status, sessionStatusReady: true })
+        commit({ session_status, sessionStatusReady: complete })
       }, "active-session")
     }),
     read(async () => {
       const form = await readDirectoryFormSnapshot(store, () => (
-        runtime.listPendingForms({ directories: [directory] })
+        runtime.listPendingForms({ directories: [directory] }).then(snapshot => mergeRequestSnapshot(snapshot, store.getState().form))
       ))
       if (commit({ form })) noteQuestionFormSnapshot(directory, Object.values(form).flat())
     }),
     read(async () => {
       const permission = await readDirectoryPermissionSnapshot(store, () => (
-        runtime.listPendingPermissions({ directories: [directory] })
+        runtime.listPendingPermissions({ directories: [directory] }).then(snapshot => mergeRequestSnapshot(snapshot, store.getState().permission))
       ))
       commit({ permission })
     }),

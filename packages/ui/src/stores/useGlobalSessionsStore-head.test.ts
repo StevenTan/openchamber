@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import type { Session } from '@/lib/opencode/model';
-import { opencodeClient, type SessionPage } from '@/lib/opencode/client';
+import type { SessionPage } from '@/lib/opencode/client';
+import { getAgentBackend } from '@/lib/agent/active';
 import { useSpacesStore } from '@/lib/spaces/spaces-store';
 import { refreshGlobalSessionsWhenShown, useGlobalSessionsStore } from './useGlobalSessionsStore';
 
@@ -13,13 +14,14 @@ const session = (id: string, updated = 1, archived?: number): Session => {
   };
 };
 const page = (sessions: Session[], next?: string): SessionPage => ({ sessions, cursor: { next } });
+const client = getAgentBackend().client;
 
 describe('global session head checks', () => {
-  let list: ReturnType<typeof spyOn<typeof opencodeClient, 'listSessionsPage'>>;
+  let list: ReturnType<typeof spyOn<typeof client, 'listSessionsPage'>>;
   beforeEach(() => {
     useGlobalSessionsStore.getState().resetForRuntimeSwitch();
     useSpacesStore.getState().resetForRuntimeSwitch();
-    list = spyOn(opencodeClient, 'listSessionsPage');
+    list = spyOn(client, 'listSessionsPage');
   });
   afterEach(() => list.mockRestore());
 

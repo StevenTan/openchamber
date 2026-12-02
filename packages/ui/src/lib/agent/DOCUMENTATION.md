@@ -21,8 +21,16 @@ loads public environment data; OpenCode catalog loading reads its own defaults.
 Directory bootstrap still
 publishes each successful field independently. An unavailable status snapshot
 preserves the held live state.
+Application health describes the OpenChamber service. OpenCode startup waits
+probe that backend independently; Antigravity readiness checks installation and
+sign-in without starting a conversation. Activity and pending-request snapshots
+carry unavailable backend IDs. Recovery updates covered sessions and retains
+the last observations for unavailable backends.
 New-conversation drafts select their backend; existing
 conversations retain their stored backend.
+Session pages identify backends whose initial catalog synchronization is pending.
+Available conversations remain visible, while absent records from those backends
+cannot remove cached sessions or the saved active selection.
 
 ## Invariants
 
