@@ -1,5 +1,7 @@
+import type { TurnDiffView } from '@/components/views/useTurnDiffTarget';
 import { isCompleteIdentity } from '@/lib/api/git-identity';
 import React from 'react';
+import { diffEntryKey } from '@/components/views/diffEntryKey';
 import { Icon } from '@/components/icon/Icon';
 import { useIsContributorWorktree } from '@/hooks/useIsContributorWorktree';
 import { statusToGitCode } from '@/components/views/turnSnapshotDiff';
@@ -104,7 +106,6 @@ import { useCommitCelebration } from '@/components/views/git/useCommitCelebratio
 import { useGitCleanLine } from '@/components/views/git/useGitCleanLine';
 import { normalizePath } from '@/lib/pathNormalization';
 import { commitRequestRepository, commitRequestShown, type MobileChangesCommitRequest } from './mobileChangesCommitRequest';
-import { isSameRepoFile, toAbsoluteFilePath } from '@/lib/path-utils';
 import { ScrollableOverlay } from '@/components/ui/ScrollableOverlay';
 import { MOBILE_HEADER_BUTTON_CLASS, MOBILE_HEADER_CLASS, MOBILE_HEADER_TITLE_CLASS } from '@/components/ui/mobileHeader';
 
@@ -115,7 +116,7 @@ type ChangesMode = 'working' | 'turn' | 'branch' | 'commit' | 'pr';
 type ChangesRoute =
   | { type: 'list' }
   | { type: 'diff'; path: string; staged: boolean }
-  | { type: 'turn'; path: string }
+  | { type: 'turn'; path: string; entryKey: string }
   | { type: 'comparison'; path: string; sourceKey: string }
   | { type: 'walkthrough' };
 interface ChangesNavigation {
@@ -124,6 +125,7 @@ interface ChangesNavigation {
   route: ChangesRoute;
 }
 interface MobileDiffData {
+  patchOmitted?: 'size' | 'expired';
   original: string;
   modified: string;
   isBinary?: boolean;
@@ -153,36 +155,19 @@ const isUnstagedStatusFile = (file: GitStatus['files'][number]): boolean => {
 
 const diffCacheKey = (path: string, staged: boolean): string => staged ? `${path}\u0000staged` : path;
 
-/** A chip's selected turn and file while its messages load. */
-type TurnFileRequest = {
-  file: string;
-  sessionId: string | null;
-  turnId?: string;
-};
-
-// The host retains the request across tablet pane remounts.
-const turnRequestNavigation = new WeakMap<object, {
-  navigation: ChangesNavigation;
-  turn: { sessionId: string | null; turnId?: string };
-  pending: TurnFileRequest | null;
-}>();
 // The same for a commit request: its repository is switched to once, and its
 // commit scope applied once, so a remount never replays it over a later choice.
 const switchedCommitRequests = new WeakSet<object>();
 const takenCommitRequests = new WeakSet<object>();
 
-const closestRepoFile = (file: string, directory: string, listed: readonly (string | undefined)[]): string | undefined => listed
-  .filter((path): path is string => isSameRepoFile(file, directory, path))
-  .sort((a, b) => a.length - b.length)[0];
-
 type MobileChangesSurfaceProps = {
+  turnView: TurnDiffView;
   onClose?: () => void;
   /**
    * A new request object opens its working-tree diff, including repeated requests
    * for the same path. Reopening the drawer keeps the same object and navigation.
-   * Scope `turn` opens the recorded diff belonging to the chip's turn.
    */
-  initialDiff?: { path: string; staged: boolean; scope?: 'turn'; turnId?: string } | null;
+  initialDiff?: { path: string; staged: boolean } | null;
   /**
    * A new request object switches to the repository the commit an extension
    * named (`host.openCommit`) is selected in, then to the commit scope.
@@ -194,7 +179,8 @@ type MobileChangesSurfaceProps = {
 
 export const MobileChangesSurface: React.FC<MobileChangesSurfaceProps> = (props) => {
   const draftSpace = useDraftSpaceTarget();
-  const rootDirectory = normalizePath(panelContentDirectory(draftSpace, useEffectiveDirectory())) ?? '';
+  const panelDirectory = useEffectiveDirectory();
+  const rootDirectory = normalizePath(props.turnView.target?.directory ?? panelContentDirectory(draftSpace, panelDirectory)) ?? '';
   const discovered = useNestedGitDirectory(rootDirectory || null, { enabled: props.visible ?? true, recheckOnOpen: true });
   const requestedRepository = usePullRequestSelectionStore((state) => (rootDirectory ? state.changesRepositories.get(rootDirectory) : undefined));
   const repository = requestedRepository && discovered.repositoryOptions?.includes(requestedRepository)
@@ -209,7 +195,7 @@ export const MobileChangesSurface: React.FC<MobileChangesSurfaceProps> = (props)
     usePullRequestSelectionStore.getState().clearChangesRepository(rootDirectory);
     useGitStore.getState().selectNestedRepo(rootDirectory, target);
   }, [commitRequest, rootDirectory]);
-  if (draftSpace?.kind === 'preparing') return <SpacePreparing />;
+  if (draftSpace?.kind === 'preparing' && !props.turnView.target) return <SpacePreparing />;
   return <MobileChangesPane {...props} rootDirectory={rootDirectory} repository={repository} />;
 };
 
@@ -218,7 +204,7 @@ interface MobileChangesPaneProps extends MobileChangesSurfaceProps {
   repository: ReturnType<typeof useNestedGitDirectory>;
 }
 
-export const MobileChangesPane: React.FC<MobileChangesPaneProps> = ({ rootDirectory, repository, onClose, initialDiff, initialCommit, visible = true, onNavigatedToChat }) => {
+export const MobileChangesPane: React.FC<MobileChangesPaneProps> = ({ rootDirectory, repository, onClose, initialDiff, initialCommit, turnView, visible = true, onNavigatedToChat }) => {
   const { t } = useI18n();
   const { git, sourceControl } = useRuntimeAPIs();
   const { rootIsGitRepo, gitDirectory, nestedRepos, repositoryOptions } = repository;
@@ -279,66 +265,46 @@ export const MobileChangesPane: React.FC<MobileChangesPaneProps> = ({ rootDirect
   const ownerKey = JSON.stringify([runtimeKey, currentDirectory]);
   const ownerKeyRef = React.useRef(ownerKey);
   ownerKeyRef.current = ownerKey;
-  const [navigation, setNavigation] = React.useState<ChangesNavigation>(() => {
-    if (initialDiff?.scope === 'turn') {
-      return turnRequestNavigation.get(initialDiff)?.navigation ?? { ownerKey, mode: 'turn', route: LIST_ROUTE };
-    }
-    return {
-      ownerKey,
-      mode: 'working',
-      route: initialDiff?.path ? { type: 'diff', path: initialDiff.path, staged: initialDiff.staged } : LIST_ROUTE,
-    };
-  });
-  const [turnFileRequest, setTurnFileRequest] = React.useState<TurnFileRequest | null>(() => initialDiff ? turnRequestNavigation.get(initialDiff)?.pending ?? null : null);
-  // Repository discovery does not change a pending turn selection.
-  const modeOnNewOwner: ChangesMode = turnFileRequest ? 'turn' : 'working';
-  const mode = navigation.ownerKey === ownerKey ? navigation.mode : modeOnNewOwner;
-  const route = navigation.ownerKey === ownerKey ? navigation.route : LIST_ROUTE;
+  const [navigation, setNavigation] = React.useState<ChangesNavigation>(() => ({ ownerKey, mode: 'working',
+    route: initialDiff?.path ? { type: 'diff', path: initialDiff.path, staged: initialDiff.staged } : LIST_ROUTE }));
+  const { target: historyTarget, open: openTurn, close: closeTurn } = turnView;
+  const mode = historyTarget ? 'turn' : navigation.ownerKey === ownerKey && navigation.mode !== 'turn' ? navigation.mode : turnView.workspaceMode;
+
+  const route = React.useMemo<ChangesRoute>(() => historyTarget
+    ? historyTarget.file && historyTarget.entryID && historyTarget.turnId
+      ? { type: 'turn', path: historyTarget.file, entryKey: JSON.stringify([historyTarget.sessionId, historyTarget.turnId, historyTarget.entryID]) }
+      : LIST_ROUTE
+    : navigation.ownerKey === ownerKey && navigation.route.type !== 'turn' ? navigation.route : LIST_ROUTE, [historyTarget, navigation, ownerKey]);
   const [modeMenuOpen, setModeMenuOpen] = React.useState(false);
   const changeMode = React.useCallback((nextMode: ChangesMode) => {
+    if (nextMode === 'turn') openTurn({ sessionId: useSessionUIStore.getState().currentSessionId, directory: rootDirectory });
+    else closeTurn(nextMode);
     setNavigation({ ownerKey, mode: nextMode, route: LIST_ROUTE });
     setModeMenuOpen(false);
-  }, [ownerKey]);
+  }, [ownerKey, rootDirectory, openTurn, closeTurn]);
   const setRoute = React.useCallback((nextRoute: ChangesRoute) => {
+    if (historyTarget && nextRoute.type === 'list') {
+      openTurn({ sessionId: historyTarget.sessionId, turnId: historyTarget.turnId, directory: historyTarget.directory });
+      return;
+    }
     setNavigation((current) => ({ ownerKey, mode: current.ownerKey === ownerKey ? current.mode : 'working', route: nextRoute }));
-  }, [ownerKey]);
+  }, [historyTarget, ownerKey, openTurn]);
 
   React.useEffect(() => {
-    setNavigation((current) => current.ownerKey === ownerKey ? current : { ownerKey, mode: modeOnNewOwner, route: LIST_ROUTE });
+    setNavigation((current) => current.ownerKey === ownerKey ? current : { ownerKey, mode: turnView.workspaceMode, route: LIST_ROUTE });
     setModeMenuOpen(false);
-  }, [modeOnNewOwner, ownerKey]);
+  }, [ownerKey, turnView.workspaceMode]);
   React.useEffect(() => { if (!visible) setModeMenuOpen(false); }, [visible]);
-
-  const [selectedTurn, setSelectedTurn] = React.useState<{ sessionId: string | null; turnId?: string } | null>(
-    () => initialDiff ? turnRequestNavigation.get(initialDiff)?.turn ?? null : null,
-  );
 
   React.useEffect(() => {
     if (!initialDiff?.path) return;
-    if (initialDiff.scope === 'turn') {
-      if (turnRequestNavigation.has(initialDiff)) return;
-      const turn = { sessionId: useSessionUIStore.getState().currentSessionId, turnId: initialDiff.turnId };
-      const navigation: ChangesNavigation = { ownerKey: ownerKeyRef.current, mode: 'turn', route: LIST_ROUTE };
-      const pending = { file: initialDiff.path, ...turn };
-      turnRequestNavigation.set(initialDiff, { turn, navigation, pending });
-      setSelectedTurn(turn);
-      setTurnFileRequest(pending);
-      setNavigation(navigation);
-      return;
-    }
-    setTurnFileRequest(null);
     setNavigation({ ownerKey: ownerKeyRef.current, mode: 'working', route: { type: 'diff', path: initialDiff.path, staged: initialDiff.staged } });
   }, [initialDiff]);
-  React.useEffect(() => {
-    if (!initialDiff || !selectedTurn || turnRequestNavigation.get(initialDiff)?.turn !== selectedTurn) return;
-    turnRequestNavigation.set(initialDiff, { turn: selectedTurn, navigation, pending: turnFileRequest });
-  }, [initialDiff, navigation, selectedTurn, turnFileRequest]);
   // Commit scope once the requested repository is on screen: before that the
   // scope would read another repository's selection.
   React.useEffect(() => {
     if (!initialCommit || takenCommitRequests.has(initialCommit) || !commitRequestShown(currentDirectory, initialCommit)) return;
     takenCommitRequests.add(initialCommit);
-    setTurnFileRequest(null);
     setNavigation({ ownerKey: ownerKeyRef.current, mode: 'commit', route: LIST_ROUTE });
   }, [currentDirectory, initialCommit]);
   const [syncAction, setSyncAction] = React.useState<SyncAction>(null);
@@ -409,8 +375,9 @@ export const MobileChangesPane: React.FC<MobileChangesPaneProps> = ({ rootDirect
   const requestedPr = usePullRequestSelectionStore((state) => (rootDirectory ? state.diffRequests.get(rootDirectory) : undefined));
   React.useEffect(() => {
     if (!requestedPr) return;
+    closeTurn('pr');
     setNavigation({ ownerKey, mode: 'pr', route: LIST_ROUTE });
-  }, [ownerKey, requestedPr]);
+  }, [ownerKey, requestedPr, closeTurn]);
   const prComparison = usePullRequestComparison(currentDirectory || null, currentBranch, binding.contexts[0] ?? null, visible && mode === 'pr' && isGitRepo === true, requestedPr);
   const prChangeRequestTerm = useChangeRequestTerm(prComparison.provider);
   const selectedPr = prComparison.selectedSource;
@@ -418,16 +385,17 @@ export const MobileChangesPane: React.FC<MobileChangesPaneProps> = ({ rootDirect
     if (!rootDirectory || !requestedPr || !status || selectedPr !== requestedPr) return;
     usePullRequestSelectionStore.getState().settleDiffRequest(rootDirectory, requestedPr);
   }, [requestedPr, rootDirectory, selectedPr, status]);
-  const currentSessionId = useSessionUIStore((state) => state.currentSessionId);
+  const panelSessionId = useSessionUIStore((state) => state.currentSessionId);
+  const currentSessionId = historyTarget ? historyTarget.sessionId : panelSessionId;
   const {
     diffs: lastTurnDiffs,
     loaded: hasTurnData,
-    settled: turnDiffSettled,
     error: turnDiffError,
     retry: retryTurnDiff,
   } = useTurnFileDiffs(currentSessionId, rootDirectory || undefined, {
     enabled: visible && mode === 'turn',
-    turnId: selectedTurn?.sessionId === currentSessionId ? selectedTurn.turnId : undefined,
+    entryKeys: React.useMemo(() => new Set(route.type === 'turn' ? [route.entryKey] : []), [route]),
+    turnId: historyTarget?.turnId,
   });
   const [reviewDialogOpen, setReviewDialogOpen] = React.useState(false);
   const closeReviewDialog = React.useCallback(() => {
@@ -525,12 +493,12 @@ export const MobileChangesPane: React.FC<MobileChangesPaneProps> = ({ rootDirect
     () => lastTurnDiffs
       .map((diff) => ({
         path: diff.file ?? '',
+        entryKey: diff.entryKey,
         status: statusToGitCode(diff.status),
         insertions: diff.additions ?? 0,
         deletions: diff.deletions ?? 0,
       }))
-      .filter((file) => file.path)
-      .sort((a, b) => a.path.localeCompare(b.path)),
+      .filter((file) => file.path),
     [lastTurnDiffs],
   );
 
@@ -540,7 +508,7 @@ export const MobileChangesPane: React.FC<MobileChangesPaneProps> = ({ rootDirect
       if (!diff.file) continue;
       if (typeof diff.patch === 'string') {
         const isBinary = isBinaryPatch(diff.patch);
-        map.set(diff.file, {
+        map.set(diff.entryKey ?? diff.file, {
           original: '',
           modified: '',
           isBinary,
@@ -548,6 +516,7 @@ export const MobileChangesPane: React.FC<MobileChangesPaneProps> = ({ rootDirect
         });
         continue;
       }
+      if (diff.patchOmitted) map.set(diff.entryKey ?? diff.file, { original: '', modified: '', patchOmitted: diff.patchOmitted });
     }
     return map;
   }, [lastTurnDiffs]);
@@ -560,19 +529,6 @@ export const MobileChangesPane: React.FC<MobileChangesPaneProps> = ({ rootDirect
     }
     return Array.from(unique.values()).sort((a, b) => a.path.localeCompare(b.path));
   }, [status?.files]);
-
-  React.useEffect(() => {
-    if (!turnFileRequest || !visible) return;
-    if (turnFileRequest.sessionId !== currentSessionId || route.type !== 'list' || mode !== 'turn') {
-      setTurnFileRequest(null);
-      return;
-    }
-    if (!turnDiffSettled) return;
-    const file = toAbsoluteFilePath(rootDirectory, turnFileRequest.file);
-    const inTurn = closestRepoFile(file, rootDirectory, lastTurnDiffs.map((diff) => diff.file));
-    setTurnFileRequest(null);
-    setNavigation({ ownerKey, mode: 'turn', route: { type: 'turn', path: inTurn ?? file } });
-  }, [currentSessionId, lastTurnDiffs, mode, ownerKey, rootDirectory, route.type, turnDiffSettled, turnFileRequest, visible]);
 
   const walkthroughTarget = React.useMemo<WalkthroughTarget | null>(() => {
     if (mode === 'working') return changeEntries.length > 0 ? { source: { kind: 'working-tree', scope: 'all' } } : null;
@@ -1183,9 +1139,9 @@ export const MobileChangesPane: React.FC<MobileChangesPaneProps> = ({ rootDirect
       <MobileDiffDetail
         path={route.path}
         subtitle={t('diffView.scope.lastTurn')}
-        diff={turnDiffData.get(route.path) ?? null}
+        diff={turnDiffData.get(route.entryKey) ?? null}
         fileExists={true}
-        error={turnDiffError ?? (hasTurnData && !turnDiffData.has(route.path) ? t('diffView.state.turnDiffUnavailable') : null)}
+        error={turnDiffError ?? lastTurnDiffs.find(entry => entry.entryKey === route.entryKey)?.error ?? (hasTurnData && !lastTurnDiffs.some(entry => entry.entryKey === route.entryKey) ? t('diffView.state.turnDiffUnavailable') : null)}
         onRetry={retryTurnDiff}
         onBack={() => setRoute(LIST_ROUTE)}
       />
@@ -1277,9 +1233,12 @@ export const MobileChangesPane: React.FC<MobileChangesPaneProps> = ({ rootDirect
       <p className="typography-meta text-muted-foreground">{turnDiffError}</p>
       <Button variant="outline" size="lg" onClick={retryTurnDiff}>{t('diffView.actions.retry')}</Button>
     </div>;
-    if ((!hasTurnData || turnFileRequest) && currentSessionId) return <MobileChangesState loading message={t('diffView.state.loadingChanges')} />;
+    if (!hasTurnData && currentSessionId) return <MobileChangesState loading message={t('diffView.state.loadingChanges')} />;
     if (turnFiles.length === 0) return <MobileChangesState message={t('diffView.state.noLastTurnChanges')} />;
-    return <MobileComparisonFileList files={turnFiles} onSelect={(path) => setRoute({ type: 'turn', path })} />;
+    return <MobileComparisonFileList files={turnFiles} onSelect={(key) => {
+      const entry = lastTurnDiffs.find(file => file.entryKey === key)!;
+      openTurn({ sessionId: currentSessionId, turnId: entry.turnId, directory: rootDirectory, file: entry.file, entryID: entry.entryID });
+    }} />;
   };
 
   return (
@@ -1632,6 +1591,8 @@ const MobileDiffDetail: React.FC<{
           <MobileChangesState loading message={t('diffView.state.loadingDiff')} />
         ) : diff.submodule ? (
           <div className="p-3"><SubmoduleDiffSummary state={diff.submodule} staged={staged} /></div>
+        ) : diff.patchOmitted ? (
+          <MobileChangesState message={t(`diffView.state.patchOmitted.${diff.patchOmitted}`)} />
         ) : diff.isBinary ? (
           <MobileChangesState icon message={t('diffView.binary.unavailable')} />
         ) : isOfficePreviewFile(path) && isDocumentVersions(diff.original, diff.modified) ? (
@@ -1688,7 +1649,7 @@ const MobileDiffDetail: React.FC<{
   );
 };
 
-type ComparisonFileListItem = { path: string; status: string; insertions: number; deletions: number; previousPath?: string };
+type ComparisonFileListItem = { entryKey?: string; path: string; status: string; insertions: number; deletions: number; previousPath?: string };
 
 const MobileComparisonFileList: React.FC<{ files: ComparisonFileListItem[]; onSelect: (path: string) => void }> = ({ files, onSelect }) => {
   const { t } = useI18n();
@@ -1702,11 +1663,11 @@ const MobileComparisonFileList: React.FC<{ files: ComparisonFileListItem[]; onSe
             : file.status === 'C' ? t('diffView.change.copied') : t('diffView.change.modified');
           const statusColor = file.status === 'A' ? 'var(--status-success)' : file.status === 'D' ? 'var(--status-error)'
             : file.status === 'R' || file.status === 'C' ? 'var(--status-info)' : 'var(--status-warning)';
-          return <li key={file.path}>
+          return <li key={diffEntryKey(file)}>
             <button
               type="button"
               className="flex min-h-11 w-full items-center gap-2 rounded-md px-2 text-start touch-manipulation focus:outline-none active:bg-interactive-hover"
-              onClick={() => onSelect(file.path)}
+              onClick={() => onSelect(diffEntryKey(file))}
             >
               <span className="w-4 shrink-0 text-center typography-micro font-semibold uppercase" style={{ color: statusColor }} aria-label={statusLabel}>{file.status}</span>
               <FileTypeIcon filePath={file.path} className="size-3.5 shrink-0" />

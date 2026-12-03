@@ -115,6 +115,8 @@ export const InlineDiffViewer: React.FC<InlineDiffViewerProps> = React.memo<Inli
     [filePath]
   );
 
+  const { t } = useI18n();
+  if (diff.patchOmitted) return <div className="px-4 py-3 typography-meta text-muted-foreground">{t(`diffView.state.patchOmitted.${diff.patchOmitted}`)}</div>;
   if (diff.submodule) {
     return <SubmoduleDiffSummary state={diff.submodule} staged={staged} />;
   }

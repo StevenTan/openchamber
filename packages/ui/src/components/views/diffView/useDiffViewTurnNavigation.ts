@@ -1,3 +1,4 @@
+import type { TurnDiffTarget } from '../useTurnDiffTarget';
 import React from 'react';
 import { findRepoFile, toAbsoluteFilePath } from '@/lib/path-utils';
 import type { useUIStore } from '@/stores/useUIStore';
@@ -15,17 +16,15 @@ interface DiffViewTurnNavigationOptions {
     setScrollRequestNonce: React.Dispatch<React.SetStateAction<number>>;
     pendingTurnDiffFile: ReturnType<typeof useUIStore.getState>['pendingTurnDiffFile'];
     setPendingTurnDiffFile: ReturnType<typeof useUIStore.getState>['setPendingTurnDiffFile'];
-    diffScope: DiffScope | null;
-    currentSessionId: string | null;
     turnDiffSettled: boolean;
     rootDirectory: string | undefined;
     lastTurnDiffs: TurnSnapshotDiff[];
-    setOpenedTurn: React.Dispatch<React.SetStateAction<{ sessionId: string | null; turnId?: string } | null>>;
+    setOpenedTurn: (target: TurnDiffTarget) => void;
 }
 
 export function useDiffViewTurnNavigation({
     visible, activeDiffScope, setDisplayFile, setDisplayFileStaged, shouldPinAfterAlignRef,
-    pendingScrollTargetRef, expandStackedFile, setScrollRequestNonce, pendingTurnDiffFile, diffScope, currentSessionId,
+    pendingScrollTargetRef, expandStackedFile, setScrollRequestNonce, pendingTurnDiffFile,
     setPendingTurnDiffFile, turnDiffSettled, rootDirectory, lastTurnDiffs, setOpenedTurn,
 }: DiffViewTurnNavigationOptions) {
     const revealListedFile = React.useCallback((path: string) => {
@@ -40,19 +39,16 @@ export function useDiffViewTurnNavigation({
     // Wait for the selected capture before revealing its requested file.
     React.useEffect(() => {
         if (!pendingTurnDiffFile || !visible) return;
-        if (diffScope !== 'turn' || pendingTurnDiffFile.sessionId !== currentSessionId) {
-            setPendingTurnDiffFile(null);
-            return;
-        }
         if (!turnDiffSettled || activeDiffScope !== 'turn') return;
-        setOpenedTurn({ sessionId: pendingTurnDiffFile.sessionId, turnId: pendingTurnDiffFile.turnId });
+        setOpenedTurn({ sessionId: pendingTurnDiffFile.sessionId, turnId: pendingTurnDiffFile.turnId, directory: pendingTurnDiffFile.directory });
         setPendingTurnDiffFile(null);
         const file = toAbsoluteFilePath(rootDirectory, pendingTurnDiffFile.file);
-        const listed = findRepoFile(file, rootDirectory, lastTurnDiffs.flatMap((diff) => diff.file ?? []));
-        if (listed) {
-            revealListedFile(listed);
+        const path = findRepoFile(file, rootDirectory, lastTurnDiffs.flatMap((diff) => diff.file ?? []));
+        const listed = lastTurnDiffs.find(diff => diff.file === path && (!pendingTurnDiffFile.entryID || diff.entryID === pendingTurnDiffFile.entryID));
+        if (listed?.file) {
+            revealListedFile(listed.entryKey ?? listed.file);
             return;
         }
-    }, [activeDiffScope, currentSessionId, diffScope, lastTurnDiffs, pendingTurnDiffFile, revealListedFile, rootDirectory, setPendingTurnDiffFile, turnDiffSettled, visible]);
+    }, [activeDiffScope, lastTurnDiffs, pendingTurnDiffFile, revealListedFile, rootDirectory, setPendingTurnDiffFile, turnDiffSettled, visible, setOpenedTurn]);
 
 }

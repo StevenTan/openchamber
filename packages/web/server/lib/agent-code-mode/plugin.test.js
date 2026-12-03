@@ -45,7 +45,7 @@ async function fixture({ pluginOptions, events = Stream.never, ...dependencies }
   const activity = createToolActivity({ changed: async (_sessionID, call) => { recorded.set(call.id, structuredClone(call)); } });
   const runtime = createAgentToolRuntime({ resolveMcpContext: extra => {
     const context = resolveOpenCodeMcpContext(extra);
-    return { ...context, record: activity.record(context.sessionID, context.callID, { messageID: 'message' }) };
+    return { ...context, messageID: 'message', record: activity.record(context.sessionID, context.callID, { messageID: 'message' }) };
   }, crypto,
     resolveSessionDirectory: async () => directory, getActivePort: () => listener.address().port, permissions: policy,
     turnDiffs,
@@ -140,7 +140,7 @@ it('runs shared MCP files and commands concurrently with structured output, prog
   expect([...f.recorded.values()].filter(call => call.name === 'write' || call.name === 'exec_command').map(call => call.completed)).toEqual([expect.any(Number), expect.any(Number)]);
   expect((await f.run('return await tools.openchamber_commands.exec_command({cmd:"printf invalid",unknownArgument:true});')).output.ok).toBe(false);
   expect(f.progress.some(update => update.completedTools === 2)).toBe(true);
-  expect((await f.turnDiffs.read('session', 'message')).files).toMatchObject([{ file: 'probe.txt', status: 'added' }]);
+  expect((await f.turnDiffs.read('session', 'message')).entries).toMatchObject([{ file: 'probe.txt', status: 'added' }]);
   const image = 'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEUlEQVR4nGP4z8AARGDiPwMAHfAD/aAzCYkAAAAASUVORK5CYII=';
   await fs.writeFile(path.join(f.directory, 'image.png'), Buffer.from(image, 'base64'));
   const viewed = await f.run('return await tools.file.view_image({path:"image.png"});');

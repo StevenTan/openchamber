@@ -130,6 +130,7 @@ export const AssistantTurnFooter = ({
                             <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
                                 <TurnChangedFilePills
                                     files={turnGroupingContext?.changedFiles}
+                                    fileDiffs={turnGroupingContext?.fileDiffs}
                                     turnId={turnGroupingContext?.turnId}
                                 />
                             </div>

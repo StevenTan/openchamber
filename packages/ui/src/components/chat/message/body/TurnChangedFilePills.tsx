@@ -1,13 +1,11 @@
+import type { TurnDiffReference } from '@openchamber/sdk/agent-backends';
+import { useFileHistory } from '@/hooks/useFileHistory';
 import React from 'react';
 import { useMobileAppActions } from '@/apps/mobileAppContext';
 import type { TurnChangedFile } from '../../lib/turns/types';
 import { cn } from '@/lib/utils';
-import { useSessionUIStore } from '@/sync/session-ui-store';
 import { useUIStore } from '@/stores/useUIStore';
 import { useRuntimeAPIs } from '@/hooks/useRuntimeAPIs';
-import { turnDiffClient } from '@/lib/agent/turn-diffs';
-import { openTurnFileDiffInEditor } from '../openTurnFileDiffInEditor';
-import { toast } from '@/components/ui';
 import { Icon } from '@/components/icon/Icon';
 import { HoverTooltip } from '@/components/ui/row-tooltip';
 import { useI18n } from '@/lib/i18n';
@@ -15,6 +13,7 @@ import { FileTypeIcon } from '@/components/icons/FileTypeIcon';
 import { useEffectiveDirectory } from '@/hooks/useEffectiveDirectory';
 import { hasTextSelectionInside } from '@/lib/textSelection';
 import { DiffCount } from '@/components/ui/diff-count';
+import { useChatSessionSelection } from '../../chatColumnSession';
 
 const getDisplayFileName = (file: string): string => {
     const normalized = file.replace(/\\/g, '/');
@@ -67,49 +66,35 @@ const TurnChangedFilePillButton = React.memo(({
 });
 
 const InteractiveTurnChangedFilePills = React.memo(({ files, turnId }: { files: TurnChangedFile[]; turnId?: string }) => {
-    const { t } = useI18n();
     const effectiveDirectory = useEffectiveDirectory();
     const isMobile = useUIStore((state) => state.isMobile);
     const navigateToDiff = useUIStore((state) => state.navigateToDiff);
     const openContextDiff = useUIStore((state) => state.openContextDiff);
     const setPendingTurnDiffFile = useUIStore((state) => state.setPendingTurnDiffFile);
     const mobileActions = useMobileAppActions();
-    const runtime = useRuntimeAPIs();
+    const { sessionId } = useChatSessionSelection();
 
-    const openTurnDiff = React.useCallback((file: string, recordedTurnId?: string) => {
+    const openTurnDiff = React.useCallback((file: string, recordedTurnId?: string, entryID?: string) => {
         const selectedTurnId = recordedTurnId ?? turnId;
-        const editor = runtime.editor;
-        if (runtime.runtime.isVSCode && editor && effectiveDirectory) {
-            const sessionId = useSessionUIStore.getState().currentSessionId;
-            if (!sessionId || !selectedTurnId) return;
-            void turnDiffClient.read(sessionId, selectedTurnId, effectiveDirectory)
-                .then((record) => {
-                    if (record.unavailable || record.error || !record.files) throw new Error(t('diffView.state.turnDiffUnavailable'));
-                    return openTurnFileDiffInEditor({ directory: effectiveDirectory, editor, file, turnDiff: record.files });
-                })
-                .catch(() => toast.error(t('diffView.state.failedToLoadDiff')));
-            return;
-        }
-
         if (mobileActions) {
-            mobileActions.openChanges({ diffPath: file, scope: 'turn', turnId: selectedTurnId });
+            mobileActions.openChanges({ diffPath: file, scope: 'turn', turnId: selectedTurnId, entryID, sessionId, directory: effectiveDirectory });
             return;
         }
 
         if (!isMobile && effectiveDirectory) {
             openContextDiff(effectiveDirectory, file, false, 'turn');
-            setPendingTurnDiffFile({ file, sessionId: useSessionUIStore.getState().currentSessionId, turnId: selectedTurnId });
+            setPendingTurnDiffFile({ file, sessionId, turnId: selectedTurnId, entryID, directory: effectiveDirectory });
             return;
         }
 
-        setPendingTurnDiffFile({ file, sessionId: useSessionUIStore.getState().currentSessionId, turnId: selectedTurnId });
+        setPendingTurnDiffFile({ file, sessionId, turnId: selectedTurnId, entryID, directory: effectiveDirectory });
         navigateToDiff(file, false, 'turn');
-    }, [effectiveDirectory, isMobile, mobileActions, navigateToDiff, openContextDiff, runtime, setPendingTurnDiffFile, t, turnId]);
+    }, [effectiveDirectory, isMobile, mobileActions, navigateToDiff, openContextDiff, sessionId, setPendingTurnDiffFile, turnId]);
 
     return (
         <>
             {files.map((file) => (
-                <TurnChangedFilePillButton key={`${file.turnId ?? turnId}:${file.file}`} file={file} onOpen={(path) => openTurnDiff(path, file.turnId)} />
+                <TurnChangedFilePillButton key={`${file.turnId ?? turnId}:${file.entryID ?? file.file}`} file={file} onOpen={(path) => openTurnDiff(path, file.turnId, file.entryID)} />
             ))}
         </>
     );
@@ -121,8 +106,14 @@ const CHANGED_FILE_CHIP_LIMIT = 4;
  * Past the limit one more chip reveals the rest in the row; while they show,
  * the same chip at the row's end hides them again.
  */
-export const TurnChangedFilePills = React.memo(({ files, turnId }: { files?: TurnChangedFile[]; turnId?: string }) => {
+const EMPTY_REFS: TurnDiffReference[] = [];
+const NO_BODIES = new Set<string>();
+export const TurnChangedFilePills = React.memo(({ files: suppliedFiles, turnId, fileDiffs = EMPTY_REFS }: { files?: TurnChangedFile[]; turnId?: string; fileDiffs?: TurnDiffReference[] }) => {
     const { t } = useI18n();
+    const { sessionId, directory } = useChatSessionSelection();
+    const runtime = useRuntimeAPIs();
+    const history = useFileHistory(sessionId, directory ?? undefined, fileDiffs, fileDiffs.length > 0 && !runtime.runtime.isVSCode, NO_BODIES);
+    const files = fileDiffs.length ? history.diffs.map(entry => ({ file: entry.file!, additions: entry.additions, deletions: entry.deletions, entryID: entry.entryID, turnId: entry.turnId })) : suppliedFiles;
     const [expanded, setExpanded] = React.useState(false);
     const toggleRef = React.useRef<HTMLButtonElement>(null);
     React.useLayoutEffect(() => {
@@ -131,10 +122,12 @@ export const TurnChangedFilePills = React.memo(({ files, turnId }: { files?: Tur
             toggle.scrollIntoView({ block: 'nearest', inline: 'nearest' });
         }
     }, [expanded]);
-    if (!files || files.length === 0) return null;
+    if (runtime.runtime.isVSCode) return null;
+    if (!files || files.length === 0) return history.error ? <span className="typography-meta text-muted-foreground">{history.error}</span> : null;
 
+    const notice = history.error ? <HoverTooltip label={history.error}><span role="img" aria-label={history.error}><Icon name="error-warning" className="h-3.5 w-3.5 text-muted-foreground" /></span></HoverTooltip> : null;
     const hiddenCount = files.length - CHANGED_FILE_CHIP_LIMIT;
-    if (hiddenCount <= 0) return <InteractiveTurnChangedFilePills files={files} turnId={turnId} />;
+    if (hiddenCount <= 0) return <><InteractiveTurnChangedFilePills files={files} turnId={turnId} />{notice}</>;
 
     const label = expanded
         ? t('chat.changedFiles.actions.showFewer')
@@ -142,6 +135,7 @@ export const TurnChangedFilePills = React.memo(({ files, turnId }: { files?: Tur
     return (
         <>
             <InteractiveTurnChangedFilePills files={expanded ? files : files.slice(0, CHANGED_FILE_CHIP_LIMIT)} turnId={turnId} />
+            {notice}
             <HoverTooltip label={label}>
                 <button
                     ref={toggleRef}

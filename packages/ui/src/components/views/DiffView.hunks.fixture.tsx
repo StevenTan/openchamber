@@ -1,3 +1,4 @@
+import { useTurnDiffTarget } from './useTurnDiffTarget';
 import { createOpenCodeBackend } from "@/lib/opencode/backend"
 import React, { act } from 'react';
 import { expect } from 'bun:test';
@@ -373,6 +374,7 @@ export async function exerciseMobileComparisonContextExpansion() {
   const { createWebAPIs } = await import('../../../../web/src/api/index');
   const { useGitStore } = await import('@/stores/useGitStore');
   const { MobileChangesPane } = await import('@/apps/MobileChangesSurface');
+  const MobileHistoryFixture = (props: Omit<React.ComponentProps<typeof MobileChangesPane>, 'turnView'>) => <MobileChangesPane {...props} turnView={useTurnDiffTarget(null)} />;
   const { SyncProvider } = await import('@/sync/sync-context');
   const { opencodeClient } = await import('@/lib/opencode/client');
   const lineCount = 150;
@@ -444,7 +446,7 @@ export async function exerciseMobileComparisonContextExpansion() {
   };
   try {
     await act(async () => root.render(<I18nProvider><SyncProvider backend={createOpenCodeBackend(opencodeClient.getSdkClient())} directory=""><RuntimeAPIContext.Provider value={createWebAPIs()}>
-      <MobileChangesPane rootDirectory="/repo" visible initialDiff={null}
+      <MobileHistoryFixture rootDirectory="/repo" visible initialDiff={null}
         repository={{ rootIsGitRepo: true, gitDirectory: '/repo', nestedRepos: null, nestedRepoSelection: null, repositoryOptions: null, repositoriesKnown: true, unreadable: null }} />
     </RuntimeAPIContext.Provider></SyncProvider></I18nProvider>));
     await click('[aria-label="Select change mode"]');

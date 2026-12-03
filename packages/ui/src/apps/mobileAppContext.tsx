@@ -7,7 +7,7 @@ export type MobileAppActions = {
    * Open the Changes surface as a modal and (optionally) navigate it to a specific diff.
    * Scope `turn` opens the recorded changes of the selected user message.
    */
-  openChanges: (options?: { diffPath?: string | null; staged?: boolean; scope?: 'turn'; turnId?: string }) => void;
+  openChanges: (options?: { diffPath?: string | null; staged?: boolean; scope?: 'turn'; turnId?: string; entryID?: string; directory?: string; sessionId?: string | null }) => void;
   /** Open the Files surface as a modal. */
   openFiles: () => void;
   openSourceBoard: () => void;

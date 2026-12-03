@@ -118,10 +118,11 @@ export const useTurnMessageRenderer = ({
             hasTools: turn.hasTools,
             hasReasoning: turn.hasReasoning,
             changedFiles: turn.changedFiles,
+            fileDiffs: turn.fileDiffs,
             userMessageCreatedAt: typeof userCreatedAt === 'number' ? userCreatedAt : undefined,
             assistantVariant,
         };
-    }, [turn.activityParts, turn.changedFiles, turn.hasReasoning, turn.hasTools, turn.headerMessageId, turn.summaryText, turn.turnId, turn.assistantMessages, turn.userMessage.info]);
+    }, [turn.activityParts, turn.changedFiles, turn.fileDiffs, turn.hasReasoning, turn.hasTools, turn.headerMessageId, turn.summaryText, turn.turnId, turn.assistantMessages, turn.userMessage.info]);
 
     return React.useCallback(
         (message: ChatMessageEntry) => {
@@ -151,6 +152,7 @@ export const useTurnMessageRenderer = ({
                         activityParts: turnGroupingContextBase.activityParts,
                         headerMessageId: turnGroupingContextBase.headerMessageId,
                         changedFiles: turnGroupingContextBase.changedFiles,
+                        fileDiffs: turnGroupingContextBase.fileDiffs,
                         userMessageCreatedAt: turnGroupingContextBase.userMessageCreatedAt,
                         assistantVariant: turnGroupingContextBase.assistantVariant,
                     } : {}),

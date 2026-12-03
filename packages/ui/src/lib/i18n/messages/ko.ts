@@ -1975,6 +1975,8 @@ export const dict: Record<I18nKey, string> = {
   'diffView.state.cleanWorkingTree': '워킹 트리가 깨끗합니다. 표시할 변경 사항이 없습니다.',
   "diffView.state.noLastTurnChanges": "이 턴의 파일 변경 사항이 없습니다",
   "diffView.state.turnDiffUnavailable": "이 턴에 기록된 이 파일의 차이가 없습니다.",
+  "diffView.state.patchOmitted.size": "차이가 2 MiB를 초과하여 요약만 보관됩니다.",
+  "diffView.state.patchOmitted.expired": "차이 본문의 보관 기간이 지나 요약만 보관됩니다.",
   'diffView.state.failedToLoadDiff': '변경사항을 불러오지 못했습니다',
   'diffView.unavailable.missingTitle': '파일이 더 이상 존재하지 않습니다',
   'diffView.unavailable.missingDescription': '변경 목록을 불러온 뒤 삭제되었습니다. 목록을 새로 고치는 중입니다.',

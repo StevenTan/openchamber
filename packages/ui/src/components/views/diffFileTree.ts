@@ -1,4 +1,5 @@
 import { buildChangesTree, changedPathName as baseName, compactDirectory, type ChangesTreeDirectoryNode } from './git/changesTree';
+import { diffEntryKey } from './diffEntryKey';
 
 type DiffTreeRow<F extends { path: string }> =
   | { kind: 'directory'; key: string; depth: number; path: string; label: string; fileCount: number; expanded: boolean }
@@ -23,7 +24,7 @@ export const buildDiffTreeRows = <F extends { path: string }>(
 
     const directFiles = [...node.directFiles].sort((a, b) => baseName(a.path).localeCompare(baseName(b.path)));
     for (const file of directFiles) {
-      rows.push({ kind: 'file', key: `file:${file.path}`, depth, name: baseName(file.path), file });
+      rows.push({ kind: 'file', key: `file:${diffEntryKey(file)}`, depth, name: baseName(file.path), file });
     }
   };
 

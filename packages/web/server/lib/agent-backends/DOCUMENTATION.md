@@ -74,7 +74,10 @@ mobile clients use the host routes; the VS Code extension uses OpenCode.
   and pending forms remain in its native metadata records;
   message bodies, tool results and patches stay in the session databases.
   The host shares a pool of at most five open session databases, ordered by
-  last access. SQL callbacks are synchronous; async operations acquire a
+  last access. `file-history.ts` owns registered input sequence numbers and
+  message-attributed file entry versions. Fork copies remap the copied message
+  prefix and share compressed content only within each independent session file.
+  SQL callbacks are synchronous; async operations acquire a
   connection only when they read or write. The index stays open separately.
   OpenCode reads native transcript pages with the caller's limit, order and cursor.
   Each page merges host-owned tool results by message and call identity; opening

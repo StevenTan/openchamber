@@ -1931,6 +1931,8 @@ export const dict: Record<I18nKey, string> = {
   "diffView.state.cleanWorkingTree": "Worktree чистий, без змін для відображення",
   "diffView.state.noLastTurnChanges": "У цьому ході файли не змінювалися",
   "diffView.state.turnDiffUnavailable": "Для цього файлу немає збережених відмінностей у цьому ході.",
+  "diffView.state.patchOmitted.size": "Різниця перевищує 2 MiB; збережено підсумок.",
+  "diffView.state.patchOmitted.expired": "Термін зберігання різниці минув; збережено підсумок.",
   "diffView.state.failedToLoadDiff": "Не вдалося завантажити diff",
   "diffView.unavailable.missingTitle": "Файлу більше немає",
   "diffView.unavailable.missingDescription": "Його видалили після того, як завантажився список змін. Список оновлюється.",

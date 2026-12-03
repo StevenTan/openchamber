@@ -1,5 +1,7 @@
 import { createOpenCodeBackend } from "@/lib/opencode/backend"
 import React, { act } from 'react';
+import { useTurnDiffTarget } from '@/components/views/useTurnDiffTarget';
+import type { MobileChangesPane as Pane } from './MobileChangesSurface';
 import { expect, spyOn, test } from 'bun:test';
 import { Window } from 'happy-dom';
 import { OpenCode, type FileDiffInfo } from '@opencode/client';
@@ -46,10 +48,20 @@ const TurnTranscript = () => {
   }, [store]);
   return null;
 };
-const recordedDiff = (files: FileDiffInfo[]) => ({
-  version: 1 as const, sessionID: 'ses_turn', turnID: 'user-turn', revision: 1,
-  files: files.map((file) => ({ ...file, status: file.status === 'added' ? 'added' as const : file.status === 'deleted' ? 'deleted' as const : 'modified' as const })),
+type HistoryRecord = Awaited<ReturnType<typeof turnDiffClient.read>>;
+const recordedDiff = (files: Array<Omit<HistoryRecord['entries'][number], 'entryID'>>, turnID = 'user-turn') => ({
+  version: 2 as const, sessionID: 'ses_turn', turnID, revision: 1, sequence: 1,
+  entries: files.map(file => ({ ...file, entryID: file.file })),
 });
+type InitialHistory = { path: string; staged: boolean; scope?: 'turn'; entryID?: string; sessionId?: string; turnId?: string };
+const testPane = (Component: typeof Pane) => function TestPane({ initialDiff, paneKey, ...props }: Omit<React.ComponentProps<typeof Pane>, 'turnView' | 'initialDiff'> & { initialDiff?: InitialHistory | null; paneKey?: string }) {
+  const view = useTurnDiffTarget(useSessionUIStore(state => state.currentSessionId));
+  React.useLayoutEffect(() => {
+    if (initialDiff?.scope === 'turn') view.open({ sessionId: initialDiff.sessionId ?? useSessionUIStore.getState().currentSessionId, turnId: initialDiff.turnId ?? 'user-turn', directory: props.rootDirectory, file: initialDiff.path, entryID: initialDiff.entryID ?? initialDiff.path.replace(/^\/repo\//, '') });
+    else if (initialDiff) view.close();
+  }, [initialDiff]);
+  return <Component {...props} key={paneKey} turnView={view} initialDiff={initialDiff?.scope === 'turn' ? null : initialDiff} />;
+};
 
 // Git's patch for a rename with unchanged content: headers, no hunks.
 const pureRenamePatch = (from: string, to: string) =>
@@ -145,7 +157,7 @@ test('mobile comparisons drill into files, retry, resume, change source, and yie
   const { githubLikeDescriptor } = await import('@/lib/source-control/providers/descriptor.fixture');
   const servedGitHub = githubLikeDescriptor();
   useSourceControlProviderRegistry.setState({ ordered: [servedGitHub], byId: new Map([[servedGitHub.id, servedGitHub]]), status: 'ready', holdsList: true });
-  const { MobileChangesPane } = await import('./MobileChangesSurface');
+  const MobileChangesPane = testPane((await import('./MobileChangesSurface')).MobileChangesPane);
   const apis = createWebAPIs();
   const status: GitStatus = { current: 'feature', tracking: null, ahead: 0, behind: 0, files: [], isClean: true, diffStats: { staged: {}, working: {} } };
   const seed = (directory: string, nextStatus = status) => {
@@ -402,7 +414,7 @@ test('bounds Revert All fan-out to two in-flight revert requests', async () => {
   const { githubLikeDescriptor } = await import('@/lib/source-control/providers/descriptor.fixture');
   const servedGitHub = githubLikeDescriptor();
   useSourceControlProviderRegistry.setState({ ordered: [servedGitHub], byId: new Map([[servedGitHub.id, servedGitHub]]), status: 'ready', holdsList: true });
-  const { MobileChangesPane } = await import('./MobileChangesSurface');
+  const MobileChangesPane = testPane((await import('./MobileChangesSurface')).MobileChangesPane);
   const apis = createWebAPIs();
   const dirtyStatus: GitStatus = {
     current: 'feature', tracking: null, ahead: 0, behind: 0, isClean: false,
@@ -515,7 +527,7 @@ test('mobile changes last turn scope lists the turn diffs, opens one, and shows 
   const { githubLikeDescriptor } = await import('@/lib/source-control/providers/descriptor.fixture');
   const servedGitHub = githubLikeDescriptor();
   useSourceControlProviderRegistry.setState({ ordered: [servedGitHub], byId: new Map([[servedGitHub.id, servedGitHub]]), status: 'ready', holdsList: true });
-  const { MobileChangesPane } = await import('./MobileChangesSurface');
+  const MobileChangesPane = testPane((await import('./MobileChangesSurface')).MobileChangesPane);
   const webApis = createWebAPIs();
   // The chip's way to Changes reads status and the file through these, not through this test's fetch.
   const apis = { ...webApis, git: { ...webApis.git,
@@ -559,7 +571,7 @@ test('mobile changes last turn scope lists the turn diffs, opens one, and shows 
     if (!button) throw new Error(`Missing file ${path}`);
     await act(async () => { button.click(); });
   };
-  const renderPane = (initialDiff: { path: string; staged: boolean; scope?: 'turn' } | null) => act(async () => {
+  const renderPane = (initialDiff: { path: string; staged: boolean; scope?: 'turn'; entryID?: string; sessionId?: string; turnId?: string } | null) => act(async () => {
     root.render(<SyncProvider backend={createOpenCodeBackend(SYNC_SDK)} directory="/repo"><TurnTranscript /><I18nProvider><RuntimeAPIContext.Provider value={apis}>
       <MobileChangesPane rootDirectory="/repo"
         repository={{ rootIsGitRepo: true, gitDirectory: '/repo', nestedRepos: null, nestedRepoSelection: null, repositoryOptions: null, repositoriesKnown: true, unreadable: null }}
@@ -615,6 +627,38 @@ test('mobile changes last turn scope lists the turn diffs, opens one, and shows 
     expect(container.textContent).toContain('No recorded diff is available for this file in this turn.');
     await click('[aria-label="Back"]');
     expect(container.querySelector('[aria-label="Select change mode"]')?.textContent).toBe('Turn');
+    turnDiffs.mockResolvedValue({ ...recordedDiff([]), turnID: 'lifecycle-turn', entries: [
+      { file: 'src/lifecycle.ts', status: 'added', additions: 4, deletions: 0, entryID: 'create',
+        patch: 'diff --git a/src/lifecycle.ts b/src/lifecycle.ts\nBinary files /dev/null and b/src/lifecycle.ts differ\n' },
+      { file: 'src/lifecycle.ts', status: 'deleted', additions: 0, deletions: 4, entryID: 'delete',
+        patch: 'diff --git a/src/lifecycle.ts b/src/lifecycle.ts\nBinary files a/src/lifecycle.ts and /dev/null differ\n' },
+    ] });
+    await renderPane({ path: 'src/lifecycle.ts', staged: false, scope: 'turn', turnId: 'lifecycle-turn', entryID: 'create' });
+    expect(container.querySelector('h2')?.textContent).toBe('lifecycle.ts');
+    await click('[aria-label="Back"]');
+    expect(container.textContent).toContain('+4');
+    await renderPane({ path: 'src/lifecycle.ts', staged: false, scope: 'turn', turnId: 'lifecycle-turn', entryID: 'delete' });
+    expect(container.querySelector('h2')?.textContent).toBe('lifecycle.ts');
+    await click('[aria-label="Back"]');
+    expect(container.textContent).toContain('−4');
+    expect(container.textContent).toContain('+4');
+    expect(container.querySelectorAll('[title="src/lifecycle.ts"]')).toHaveLength(2);
+    turnDiffs.mockResolvedValue({ ...await turnDiffClient.read('ses_turn', 'lifecycle-turn', '/repo'), sessionID: 'pinned-session', turnID: 'pinned-turn' });
+    await renderPane({ path: 'src/lifecycle.ts', staged: false, scope: 'turn', entryID: 'create', sessionId: 'pinned-session', turnId: 'pinned-turn' });
+    expect(container.querySelector('h2')?.textContent).toBe('lifecycle.ts');
+    expect(turnDiffs.mock.calls.at(-1)).toEqual(['pinned-session', 'pinned-turn', '/repo']);
+    turnDiffs.mockResolvedValue(recordedDiff([
+      { file: 'large.txt', status: 'deleted', additions: 0, deletions: 100, patchOmitted: 'size' },
+      { file: 'old.txt', status: 'added', additions: 1, deletions: 0, patchOmitted: 'expired' },
+    ], 'summary-turn'));
+    await renderPane({ path: 'large.txt', staged: false, scope: 'turn', turnId: 'summary-turn' });
+    expect(container.textContent).toContain('Diff exceeds 2 MiB; summary retained.');
+    await click('[aria-label="Back"]');
+    await click('button:has([title="old.txt"])');
+    expect(container.textContent).toContain('Diff body expired; summary retained.');
+    const { usePullRequestSelectionStore } = await import('@/stores/usePullRequestSelectionStore');
+    await act(async () => usePullRequestSelectionStore.getState().requestDiff('/repo', { kind: 'pr', number: 42, sourceRepo: { owner: 'upstream', repo: 'project' } }));
+    expect(container.querySelector('[aria-label="Select change mode"]')?.textContent).toBe('PR');
   } finally {
     await act(async () => root.unmount());
     turnDiffs.mockRestore();
@@ -679,7 +723,7 @@ test('mobile changes last turn scope paints loading before the turn fetch settle
   const { githubLikeDescriptor } = await import('@/lib/source-control/providers/descriptor.fixture');
   const servedGitHub = githubLikeDescriptor();
   useSourceControlProviderRegistry.setState({ ordered: [servedGitHub], byId: new Map([[servedGitHub.id, servedGitHub]]), status: 'ready', holdsList: true });
-  const { MobileChangesPane } = await import('./MobileChangesSurface');
+  const MobileChangesPane = testPane((await import('./MobileChangesSurface')).MobileChangesPane);
   const apis = createWebAPIs();
   useGitStore.getState().setActiveDirectory('/repo');
   const previous = useGitStore.getState().getDirectoryState('/repo');
@@ -722,7 +766,7 @@ test('mobile changes last turn scope paints loading before the turn fetch settle
     for (const paneKey of ['before-resize', 'after-resize']) {
       await act(async () => {
         root.render(<SyncProvider backend={createOpenCodeBackend(SYNC_SDK)} directory="/repo"><TurnTranscript /><I18nProvider><RuntimeAPIContext.Provider value={apis}>
-          <MobileChangesPane key={paneKey} rootDirectory="/repo"
+          <MobileChangesPane paneKey={paneKey} rootDirectory="/repo"
             repository={{ rootIsGitRepo: false, gitDirectory: null, nestedRepos: null, nestedRepoSelection: null, repositoryOptions: null, repositoriesKnown: true, unreadable: null }}
             visible initialDiff={initialDiff} />
         </RuntimeAPIContext.Provider></I18nProvider></SyncProvider>);
@@ -802,7 +846,7 @@ test('keeps the nested repository picker reachable once the working list resolve
   const { githubLikeDescriptor } = await import('@/lib/source-control/providers/descriptor.fixture');
   const servedGitHub = githubLikeDescriptor();
   useSourceControlProviderRegistry.setState({ ordered: [servedGitHub], byId: new Map([[servedGitHub.id, servedGitHub]]), status: 'ready', holdsList: true });
-  const { MobileChangesPane } = await import('./MobileChangesSurface');
+  const MobileChangesPane = testPane((await import('./MobileChangesSurface')).MobileChangesPane);
   const apis = createWebAPIs();
   const status: GitStatus = { current: 'feature', tracking: null, ahead: 0, behind: 0, files: [], isClean: true, diffStats: { staged: {}, working: {} } };
   const seed = (directory: string) => {

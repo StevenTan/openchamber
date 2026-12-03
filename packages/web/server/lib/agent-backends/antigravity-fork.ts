@@ -61,7 +61,6 @@ export function copyAntigravityHistory(storage: ConversationStorage, from: strin
     }
     db.transaction(() => {
       db.run("DELETE FROM context_inputs WHERE json_extract(data, '$.description') = 'Fork notice'");
-      db.run('DELETE FROM turn_diffs WHERE turn_id NOT IN (SELECT id FROM turns)');
       for (const row of db.iterate('SELECT id, sequence, data FROM turns ORDER BY sequence')) {
         const turn: AcpTurn = JSON.parse(z.string().parse(row.data));
         const originalID = turn.id;
@@ -69,11 +68,7 @@ export function copyAntigravityHistory(storage: ConversationStorage, from: strin
         turn.inputs = turn.inputs.map(input => ({ ...input, id: remap(input.id), assistantID: remap(input.assistantID), contextIDs: input.contextIDs.map(remap) }));
         if (turn.fileDiff) turn.fileDiff = { ...turn.fileDiff, turnID: turn.id };
         db.run('UPDATE turns SET session_id = ?, id = ?, summary = ?, data = ? WHERE id = ?', [to, turn.id, JSON.stringify(turn), JSON.stringify(turn), originalID]);
-        const diff = storage.diff(to, originalID);
-        if (diff) {
-          db.run('DELETE FROM turn_diffs WHERE turn_id = ?', [originalID]);
-          storage.saveDiff({ ...diff, sessionID: to, turnID: turn.id });
-        }
+
       }
       const records = db.all('SELECT data FROM messages ORDER BY turn_sequence, ordinal').map(row => {
         const record: MessageRecord = JSON.parse(z.string().parse(row.data));
@@ -96,5 +91,6 @@ export function copyAntigravityHistory(storage: ConversationStorage, from: strin
         storage.saveMessages([record]);
       }
     });
+    storage.copyDiffs(from, to, ids);
   });
 }

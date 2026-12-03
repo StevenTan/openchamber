@@ -20,6 +20,10 @@ import {
 const identity = (path: string) => path;
 
 describe('toolDiffUtils', () => {
+    test('keeps an omitted patch as an explicit summary entry', () => {
+        const entries = getDiffPatchEntries({ files: [{ file: 'large.txt', status: 'deleted', additions: 0, deletions: 100, patchOmitted: 'size' }] }, undefined, path => path);
+        expect(entries).toEqual([{ id: 'file-0', title: 'large.txt', filePath: 'large.txt', patch: '', renderMode: 'text', patchOmitted: 'size' }]);
+    });
     test('prefers the absolute patch path over its worktree-relative label', () => {
         expect(getPrimaryToolPath('patch', undefined, {
             files: [{

@@ -1,3 +1,4 @@
+import { diffEntryKey } from '../diffEntryKey';
 import React from 'react';
 import { buildDiffTreeRows } from '../diffFileTree';
 import { useKeybinds } from '@/hooks/useKeybind';
@@ -44,9 +45,9 @@ export function useDiffViewFileSelection({
     );
     const navigationFiles = isTreeMode ? treeFileOrder : changedFiles;
     const treeSelectedFile = isTreeMode
-        ? (treeFileOrder.find((file) => file.path === displayFile) ?? treeFileOrder[0] ?? null)
+        ? (treeFileOrder.find((file) => diffEntryKey(file) === displayFile) ?? treeFileOrder[0] ?? null)
         : null;
-    const treeSelectedPath = treeSelectedFile?.path ?? null;
+    const treeSelectedPath = treeSelectedFile ? diffEntryKey(treeSelectedFile) : null;
     React.useEffect(() => {
         if (treeSelectedPath && !expandedFiles.has(treeSelectedPath)) {
             expandStackedFile(treeSelectedPath);
@@ -83,14 +84,14 @@ export function useDiffViewFileSelection({
             return false;
         }
         if (navigationFiles.length === 0) return;
-        const currentPath = isTreeMode ? treeSelectedFile?.path : displayFile;
-        const index = currentPath ? navigationFiles.findIndex((file) => file.path === currentPath) : -1;
+        const currentPath = isTreeMode ? treeSelectedPath : displayFile;
+        const index = currentPath ? navigationFiles.findIndex((file) => diffEntryKey(file) === currentPath) : -1;
         const nextIndex = index === -1
             ? (delta > 0 ? 0 : navigationFiles.length - 1)
             : index + delta;
         const next = navigationFiles[nextIndex];
         if (!next) return;
-        handleSelectFileAndScroll(next.path);
+        handleSelectFileAndScroll(diffEntryKey(next));
     };
     useKeybinds({
         diff_next_file: (event) => stepChangedFile(event, 1),

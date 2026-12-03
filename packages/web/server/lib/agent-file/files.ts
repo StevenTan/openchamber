@@ -104,22 +104,27 @@ export async function prepareFileMutation(call: Mutation, directory: string): Pr
   return [{ absolute, file: resource(directory, absolute), before: current.text, after, content: Bom.join(after, current.bom), status: 'modified' }];
 }
 
-export async function applyFileChanges(changes: FileChange[], signal: AbortSignal) {
+type RecordMutation = (file: string, effect: 'write' | 'remove' | 'create', apply: () => Promise<void>) => Promise<void>;
+
+export async function applyFileChanges(changes: FileChange[], signal: AbortSignal, record: RecordMutation) {
   const completed: string[] = [];
   for (const change of changes) {
     signal.throwIfAborted();
     try {
-      if (change.status === 'deleted') await fs.unlink(change.absolute);
+      if (change.status === 'deleted') await record(change.absolute, 'remove', () => fs.unlink(change.absolute));
       else {
         const target = change.destination ?? change.absolute;
         const recased = change.destination !== undefined && target.toLowerCase() === change.absolute.toLowerCase()
           && await fs.stat(change.absolute).then(info => info.isFile(), () => false)
           && await fs.stat(target).then(() => true, () => false);
         await fs.mkdir(path.dirname(target), { recursive: true });
-        await fs.writeFile(recased ? change.absolute : target, change.content);
-        if (change.destination) {
-          if (recased) await fs.rename(change.absolute, target);
-          else await fs.unlink(change.absolute);
+        if (recased) await record(change.absolute, 'remove', () => record(target, 'create', async () => {
+          await fs.writeFile(change.absolute, change.content);
+          await fs.rename(change.absolute, target);
+        }));
+        else {
+          await record(target, 'write', () => fs.writeFile(target, change.content));
+          if (change.destination) await record(change.absolute, 'remove', () => fs.unlink(change.absolute));
         }
       }
       completed.push(change.file);

@@ -19,6 +19,8 @@ Neighbouring stores still own terminal state and the files view's open paths.
 
 - Shared preferences live in one persisted store. Panel resources and pending
   navigation belong to their owning workspace.
+- Pending turn diff navigation carries session, turn, file and optional operation
+  identity. Operation IDs distinguish multiple changes with the same file path.
 - Initial arrays, maps, templates, and keyboard preferences are created when
   the store initializer runs.
 - Persistence keeps the `ui-store` key, version 32, migration ordering, and

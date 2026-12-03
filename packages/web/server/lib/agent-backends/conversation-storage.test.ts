@@ -9,6 +9,77 @@ import { createConversationStorage } from './conversation-storage.js';
 import { createAntigravityStorage, type StoredConversation } from './antigravity-storage.js';
 import type { Session } from '@openchamber/sdk/conversations/model';
 import { createConversationRuntime } from './conversation-runtime.js';
+import { MAX_PATCH_BYTES } from './conversation-patches.js';
+import { deflateSync } from 'node:zlib';
+
+test('keeps body references for the latest 50 registered turns and copies independent fork history', async t => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'file-history-retention-'));
+  t.after(() => fs.rm(directory, { recursive: true }));
+  let storage = createConversationStorage(directory);
+  t.after(() => storage.close());
+  const file = { file: 'example.txt', status: 'added' as const, additions: 1, deletions: 0, patch: '@@ -0,0 +1 @@\n+shared\n' };
+  storage.saveDiff({ version: 2, sessionID: 'session', turnID: 'turn-1', entries: [{ ...file, entryID: 'first' }] });
+  assert.equal(storage.beginDiff('session', 'turn-1', directory), false);
+  assert.equal(storage.beginDiff('session', 'turn-2', directory), true);
+  const message: MessageRecord = { info: { id: 'reply', sessionID: 'session', role: 'user', time: { created: 1 } }, parts: [{ id: 'activity', messageID: 'reply', sessionID: 'session', type: 'tool', callID: 'call', tool: 'file_write', state: { status: 'completed', input: {}, output: '', time: { start: 1, end: 2 }, metadata: { openchamberActivityID: 'activity', openchamberTurnDiff: { turnID: 'turn-1' }, files: [file] } } }] };
+  storage.saveMessages([message]);
+  for (let index = 2; index <= 50; index++) storage.beginDiff('session', `turn-${index}`, directory);
+  storage.saveDiff({ version: 2, sessionID: 'session', turnID: 'turn-51', entries: [{ ...file, entryID: 'last' }] });
+  storage.retainDiffs('session');
+  const expired = { file: file.file, status: file.status, additions: 1, deletions: 0, patchOmitted: 'expired' };
+  assert.deepEqual(storage.diff('session', 'turn-1')?.entries, [{ ...expired, entryID: 'first' }]);
+  const part = storage.message('session', 'reply')?.parts[0];
+  assert.ok(part?.type === 'tool' && part.state.status === 'completed');
+  assert.deepEqual(part.state.metadata?.files, [expired]);
+  assert.equal(storage.diffEntry('session', 'turn-51', 'last')?.patch, file.patch);
+  assert.equal(storage.session('session', db => db.get('SELECT COUNT(*) AS count FROM patch_contents')?.count), 1);
+  storage.close();
+  storage = createConversationStorage(directory);
+  storage.copyDiffs('session', 'fork', new Map(Array.from({ length: 51 }, (_, index) => [`turn-${index + 1}`, `copy-${index + 1}`])));
+  assert.equal(storage.diff('fork', 'copy-2')?.entries.length, 0);
+  assert.equal(storage.diffEntry('fork', 'copy-51', 'last')?.patch, file.patch);
+  for (let index = 52; index <= 101; index++) storage.beginDiff('session', `turn-${index}`, directory);
+  storage.retainDiffs('session');
+  assert.equal(storage.session('session', db => db.get('SELECT COUNT(*) AS count FROM patch_contents')?.count), 0);
+  assert.equal(storage.diffEntry('fork', 'copy-51', 'last')?.patch, file.patch);
+});
+
+test('limits patch UTF-8 bytes and preserves omission reasons when a turn expires', async t => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'file-history-size-'));
+  t.after(() => fs.rm(directory, { recursive: true }));
+  const storage = createConversationStorage(directory);
+  t.after(() => storage.close());
+  const patches = ['a'.repeat(MAX_PATCH_BYTES), '中'.repeat(Math.ceil(MAX_PATCH_BYTES / 3))];
+  storage.saveDiff({ version: 2, sessionID: 'session', turnID: 'turn', entries: patches.map((patch, index) => ({ entryID: `entry-${index}`, file: `${index}.txt`, status: 'modified', additions: 1, deletions: 1, patch })) });
+  assert.equal(storage.diffEntry('session', 'turn', 'entry-0')?.patch, patches[0]);
+  assert.equal(storage.diffEntry('session', 'turn', 'entry-1')?.patchOmitted, 'size');
+  for (let index = 0; index < 50; index++) storage.beginDiff('session', `empty-${index}`, directory);
+  storage.retainDiffs('session');
+  assert.equal(storage.diffEntry('session', 'turn', 'entry-0')?.patchOmitted, 'expired');
+  assert.equal(storage.diffEntry('session', 'turn', 'entry-1')?.patchOmitted, 'size');
+});
+
+test('converts the saved SQLite turn collection and enforces the limit on existing compressed bodies', async t => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'file-history-upgrade-'));
+  t.after(() => fs.rm(directory, { recursive: true }));
+  let storage = createConversationStorage(directory);
+  t.after(() => storage.close());
+  storage.session('session', db => {
+    db.exec('CREATE TABLE turn_diffs (turn_id TEXT PRIMARY KEY, data TEXT NOT NULL)');
+    db.run('INSERT INTO patch_contents(id, data) VALUES (?, ?)', ['large', deflateSync('+large\n'.repeat(MAX_PATCH_BYTES))]);
+    db.run('INSERT INTO turn_diffs(turn_id, data) VALUES (?, ?)', ['turn', JSON.stringify({ version: 1, sessionID: 'session', turnID: 'turn', files: [], operations: [
+      { file: 'large.txt', status: 'added', operationID: 'create', additions: 1, deletions: 0, patchRef: 'large' },
+      { file: 'large.txt', status: 'deleted', operationID: 'delete', additions: 0, deletions: 1, patch: '@@ -1 +0,0 @@\n-old\n' },
+    ] })]);
+  });
+  storage.close();
+  storage = createConversationStorage(directory);
+  const record = storage.diff('session', 'turn');
+  assert.deepEqual(record?.entries.map(entry => entry.entryID), ['create', 'delete']);
+  assert.equal(record?.entries[0]?.patchOmitted, 'size');
+  assert.equal(record?.entries[1]?.patch, '@@ -1 +0,0 @@\n-old\n');
+  assert.equal(storage.session('session', db => db.get("SELECT name FROM sqlite_master WHERE name = 'turn_diffs'")), null);
+});
 
 test('conversation databases isolate history and diffs while only five remain open', async t => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'conversation-storage-'));
@@ -22,10 +93,10 @@ test('conversation databases isolate history and diffs while only five remain op
   }));
   storage.saveMessages(records);
   assert.equal((await fs.readdir(sessions)).filter(name => name.endsWith('.sqlite')).length, 8);
-  assert.deepEqual((await fs.readdir(sessions)).filter(name => name.endsWith('-wal')), Array.from({ length: 5 }, (_, index) => `session-${index + 3}.sqlite-wal`));
+  assert.deepEqual((await fs.readdir(sessions)).filter(name => name.endsWith('-wal')).sort(), Array.from({ length: 5 }, (_, index) => `session-${index + 3}.sqlite-wal`));
   assert.deepEqual(storage.message('session-0', 'message'), records[0]);
-  assert.deepEqual((await fs.readdir(sessions)).filter(name => name.endsWith('-wal')), [0, 4, 5, 6, 7].map(index => `session-${index}.sqlite-wal`));
-  const diff = { version: 1 as const, sessionID: 'session-0', turnID: 'turn', revision: 1, files: [{ file: 'code.txt', status: 'modified' as const, patch: '-before\n+after', additions: 1, deletions: 1 }] };
+  assert.deepEqual((await fs.readdir(sessions)).filter(name => name.endsWith('-wal')).sort(), [0, 4, 5, 6, 7].map(index => `session-${index}.sqlite-wal`));
+  const diff = { version: 2 as const, sessionID: 'session-0', turnID: 'turn', revision: 1, entries: [{ entryID: 'code', file: 'code.txt', status: 'modified' as const, patch: '-before\n+after', additions: 1, deletions: 1 }] };
   storage.saveDiff(diff);
   const session: StoredConversation = { id: 'session-0', nativeID: 'native', directory, title: 'Saved', created: 1, updated: 2, draft: false, config: [], forms: [], turns: [] };
   createAntigravityStorage(storage).save(session);
@@ -33,9 +104,9 @@ test('conversation databases isolate history and diffs while only five remain op
   storage.close();
   storage = createConversationStorage(directory);
   assert.deepEqual(storage.message('session-0', 'message'), records[0]);
-  assert.deepEqual(storage.diff('session-0', 'turn'), diff);
+  assert.deepEqual(storage.diff('session-0', 'turn'), { ...diff, sequence: 1, directory: '' });
   storage.clearMessages('session-0');
-  assert.deepEqual(storage.diff('session-0', 'turn'), diff);
+  assert.deepEqual(storage.diff('session-0', 'turn'), { ...diff, sequence: 1, directory: '' });
   storage.remove('session-0');
   assert.deepEqual(createAntigravityStorage(storage).sessions(), []);
   assert.equal(storage.message('session-0', 'message'), undefined);
@@ -45,7 +116,7 @@ test('conversation databases isolate history and diffs while only five remain op
   assert.deepEqual(storage.message('session-1', 'message'), records[1]);
 });
 
-test('backend history and recorded JSON patches migrate into conversation databases', async t => {
+test('backend history migrates into conversation databases', async t => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'conversation-storage-import-'));
   t.after(() => fs.rm(directory, { recursive: true }));
   const session: StoredConversation = { id: 'native-session', nativeID: 'native', directory, title: 'Saved', created: 1, updated: 2, draft: false, config: [], forms: [], turns: [] };
@@ -65,21 +136,14 @@ test('backend history and recorded JSON patches migrate into conversation databa
     }
     legacy.close();
   }
-  const root = path.join(directory, 'turn-diffs', session.id);
-  await fs.mkdir(root, { recursive: true });
-  const diff = { version: 1, sessionID: session.id, turnID: turn.id, revision: 1, files: [{ file: 'code.txt', status: 'modified', patch: '-before\n+after', additions: 1, deletions: 1 }] };
-  await fs.writeFile(path.join(root, 'turn.json'), JSON.stringify(diff));
   let storage = createConversationStorage(directory);
   t.after(() => storage.close());
   for (const record of records) assert.deepEqual(storage.message(record.info.sessionID, 'message'), record);
   assert.deepEqual(createAntigravityStorage(storage).sessions(), [session]);
   assert.deepEqual(createAntigravityStorage(storage).turn(session.id, turn.id), turn);
-  assert.deepEqual(storage.diff(session.id, turn.id), diff);
   for (const backend of ['opencode', 'antigravity']) await assert.rejects(fs.stat(path.join(directory, 'agent-backends', backend, 'history.sqlite')), { code: 'ENOENT' });
-  await assert.rejects(fs.stat(path.join(root, 'turn.json')), { code: 'ENOENT' });
   storage.close();
   storage = createConversationStorage(directory);
-  assert.deepEqual(storage.diff(session.id, turn.id), diff);
   assert.deepEqual(createAntigravityStorage(storage).turn(session.id, turn.id), turn);
 });
 
@@ -128,7 +192,7 @@ test('large file patches share compressed content and load only for an exact mes
   const record: MessageRecord = { info: { id: 'message', sessionID: 'session', role: 'assistant', agent: 'test', providerID: 'test', modelID: 'test', time: { created: 1 } },
     parts: [{ id: 'tool', sessionID: 'session', messageID: 'message', callID: 'call', type: 'tool', tool: 'file_patch', state: { status: 'completed', input: {}, output: 'Deleted file', time: { start: 1, end: 2 }, metadata: { openchamberActivityID: 'call', files: [{ file: 'file', status: 'deleted', patch }] } } }] };
   storage.saveMessages([record]);
-  storage.saveDiff({ version: 1, sessionID: 'session', turnID: 'turn', files: [{ file: 'file', status: 'deleted', patch: 'diff --git a/file b/file\n--- a/file\n+++ /dev/null\n' + body }] });
+  storage.saveDiff({ version: 2, sessionID: 'session', turnID: 'turn', entries: [{ entryID: 'file', file: 'file', status: 'deleted', patch: 'diff --git a/file b/file\n--- a/file\n+++ /dev/null\n' + body }] });
   assert.equal(storage.session('session', db => db.get('SELECT COUNT(*) AS count FROM patch_contents')?.count), 1);
   const preview = storage.messages('session', {}).items[0]?.parts[0];
   assert.ok(preview?.type === 'tool' && preview.state.status === 'completed');
@@ -139,7 +203,7 @@ test('large file patches share compressed content and load only for an exact mes
   storage = createConversationStorage(directory);
   storage.copy('session', 'copy');
   storage.remove('session');
-  assert.equal(storage.diff('copy', 'turn')?.files?.[0]?.patch?.endsWith(body), true);
+  assert.equal(storage.diff('copy', 'turn')?.entries[0]?.patch?.endsWith(body), true);
   assert.deepEqual(storage.message('copy', 'message')?.parts, record.parts);
 });
 

@@ -54,10 +54,10 @@ test('native forks copy history and file diffs with independent identities and l
   for (let index = 0; index < 2; index++) history.save(source, {
     id: `user_${index}`, assistantID: `assistant_${index}`, modelID: 'fixture', text: `Prompt ${index}`, files: [], created: index, completed: index + 1, followups: [],
     updates: [{ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: `Answer ${index}` } }],
-    fileDiff: { turnID: `user_${index}`, files: [{ file: 'test.txt', status: 'modified' }] },
+    fileDiff: { turnID: `user_${index}` },
     toolCalls: [{ id: `call_${index}`, callID: `mcp_${index}`, namespace: 'file', name: 'edit', input: {}, started: index, completed: index + 1, updateIndex: 0, result: { content: [{ type: 'text', text: 'Edited' }, { type: 'image', data: 'AA==', mimeType: 'image/png' }] } }],
   });
-  storage.saveDiff({ version: 1, sessionID: source.id, turnID: 'user_0', files: [{ file: 'test.txt', status: 'modified', patch: '-before\n+after' }] });
+  storage.saveDiff({ version: 2, sessionID: source.id, turnID: 'user_0', entries: [{ entryID: 'edit', file: 'test.txt', status: 'modified', patch: '-before\n+after' }] });
   const nativeFolder = path.join(directory, 'agent-backends', 'antigravity', 'profile', 'antigravity-acp', 'conversations');
   await fs.mkdir(nativeFolder, { recursive: true });
   const native = new DatabaseSync(path.join(nativeFolder, `${source.nativeID}.db`));
@@ -104,10 +104,10 @@ test('native forks copy history and file diffs with independent identities and l
   const [user, assistant] = copied;
   assert.ok(user && assistant);
   const first = user.info.id;
-  assert.equal(storage.diff(fork.id, first)?.files?.[0]?.patch, '-before\n+after');
+  assert.equal(storage.diff(fork.id, first)?.entries[0]?.patch, '-before\n+after');
   assert.equal((await backend.turn(fork.id, first))?.inputs[0]?.assistantID, assistant.info.id);
   const tool = assistant.parts.find(part => part.type === 'tool');
-  assert.deepEqual(tool?.state.status === 'completed' && tool.state.metadata?.openchamberTurnDiff, { turnID: first, files: [{ file: 'test.txt', status: 'modified' }] });
+  assert.deepEqual(tool?.state.status === 'completed' && tool.state.metadata?.openchamberTurnDiff, { turnID: first });
   assert.ok(copied.flatMap(item => item.parts).every(part => part.sessionID === fork.id));
   const copy = new DatabaseSync(path.join(nativeFolder, `${fork.nativeID}.db`));
   assert.equal(copy.prepare('SELECT cascade_id FROM trajectory_meta').get()?.cascade_id, fork.nativeID);

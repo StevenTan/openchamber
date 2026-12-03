@@ -14,6 +14,18 @@ remain in their existing neighbouring modules.
 
 - Hunk mutations require live working-tree or index data. Turn snapshots and
   comparison ranges never authorize stage or discard actions.
+- `useTurnDiffTarget` owns the source session, turn, directory and entry selection
+  for desktop and mobile history. The main session that opened it bounds its
+  lifetime. Mobile owns this state above the retained drawer content. Workspace
+  comparisons use the current main session and repository.
+- `useFileHistory` loads the complete entry summary collection, then loads bodies
+  only for expanded entries or search. Stable entry keys distinguish lifecycle
+  entries sharing a path. Selecting one entry leaves the full list intact;
+  missing or omitted history never reads workspace contents.
+- A pending history target selects its source and effective scope during render.
+  History navigation reveals entry keys; workspace navigation reveals paths.
+  Retrying one body retains the summary collection and expanded entries. Summary
+  reads follow reference values; an empty transcript needs no history read.
 - A live diff's refresh revision includes changes that preserve its status row's
   line counts. Refresh keeps the previous diff visible until replacement, but
   switching between staged and unstaged clears that side's old content even

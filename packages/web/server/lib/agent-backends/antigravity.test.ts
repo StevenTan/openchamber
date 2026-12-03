@@ -109,7 +109,7 @@ test('ACP sessions retain streamed history and admit an async answer during a ru
     return { directory, projectDirectory: directory, rules: [{ action: '*', resource: '*', effect: 'allow' }] };
   }, publish: () => {} });
   const activity = createToolActivity({ changed: async (id, call) => conversationRuntime.tool(id, call, directory) });
-  const files = createFileMcpRuntime(permissions, request => ({ sessionID: session.id, callID: String(request.requestId), signal: request.signal, record: activity.record(session.id, String(request.requestId), { messageID: conversationRuntime.messages(session.id, { limit: 1 }).items[0]?.info.id ?? '', turnID: 'msg_first' }) }), turnDiffs);
+  const files = createFileMcpRuntime(permissions, request => ({ sessionID: session.id, messageID: conversationRuntime.messages(session.id, { limit: 1 }).items[0]?.info.id ?? '', callID: String(request.requestId), signal: request.signal, record: activity.record(session.id, String(request.requestId), { messageID: conversationRuntime.messages(session.id, { limit: 1 }).items[0]?.info.id ?? '', turnID: 'msg_first' }) }), turnDiffs);
   const fileServer = await files.createServer();
   const fileClient = new Client({ name: 'file-test', version: '1' });
   const [local, remote] = InMemoryTransport.createLinkedPair();
@@ -137,11 +137,11 @@ test('ACP sessions retain streamed history and admit an async answer during a ru
   assert.equal(saved.structuredContent.data.saved, true);
   const memoryCall = conversationRuntime.messages(session.id, { limit: 1 }).items[0]?.parts.at(-1);
   assert.deepEqual(memoryCall?.type === 'tool' && memoryCall.state.status !== 'pending' && memoryCall.state.metadata?.openchamber, { schemaVersion: 1, action: 'memory.save', description: 'Remember something', ok: true });
-  assert.deepEqual(call?.type === 'tool' && call.state.status !== 'pending' && call.state.metadata?.openchamberTurnDiff, { turnID: 'msg_first', revision: 1, files: [{ file: 'code.txt', status: 'modified', additions: 1, deletions: 1 }] });
+  assert.deepEqual(call?.type === 'tool' && call.state.status !== 'pending' && call.state.metadata?.openchamberTurnDiff, { turnID: 'msg_first', revision: 1 });
   await backend.model(session.id, 'fixture');
   await deliverConversation(createAntigravityConversations(backend, directory), session.id, { type: 'context', context: { id: 'msg_answer', text: 'answer', delivery: 'steer', resume: true } });
   await completed;
-  assert.match((await turnDiffs.read(session.id, 'msg_first')).files?.[0]?.patch ?? '', /-before\n\+after/);
+  assert.match(storage.diff(session.id, 'msg_first')?.entries[0]?.patch ?? '', /-before\n\+after/);
   await assert.rejects(fs.stat(path.join(directory, 'turn-diffs', session.id, 'active', 'msg_first')));
   const firstTurn = await backend.turn(session.id, 'msg_first');
   assert.ok(firstTurn);

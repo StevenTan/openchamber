@@ -135,30 +135,36 @@ export function createConversationRuntime(store: ConversationStorage, notify: (e
         return existing ? mergeToolActivity(message, existing) : message;
       });
     },
-    async fork(from: string, to: string, read: (cursor?: string) => Promise<MessagePage>) {
+    async fork(from: string, to: string, read: (cursor?: string) => Promise<MessagePage>, readSource: (cursor?: string) => Promise<MessagePage>) {
+      async function* sourceMessages() {
+        let cursor: string | undefined;
+        do {
+          const page = await readSource(cursor);
+          yield* page.items;
+          cursor = page.cursor.next;
+        } while (cursor);
+      }
+      const source = sourceMessages();
+      const identities = new Map<string, string>();
       let cursor: string | undefined;
       do {
         const page = await read(cursor);
         for (const message of page.items) {
-          const callIDs = message.parts.flatMap(part => part.type === 'tool' ? [part.callID] : []);
-          const source = store.readSession(from, db => db.get(`SELECT messages.data FROM message_parts JOIN messages ON messages.id = message_parts.message_id WHERE json_extract(message_parts.data, '$.type') = 'tool'
-            AND json_extract(message_parts.data, '$.callID') IN (SELECT value FROM json_each(?)) LIMIT 1`, [JSON.stringify(callIDs)]));
-          if (!source) continue;
-          const saved: MessageRecord = JSON.parse(z.string().parse(source.data));
-          const original = store.hydrate(from, saved.info);
+          const parent = await source.next();
+          const originalID = z.string().parse(parent.value?.info.id);
+          identities.set(originalID, message.info.id);
+          const info = store.messageInfo(from, originalID);
+          if (!info) continue;
+          const original = store.hydrate(from, info);
           const copied = { ...original, parts: original.parts.map(part => ({ ...part, sessionID: to, messageID: message.info.id, ...part.type === 'tool' && part.state.status === 'completed' && { state: { ...part.state, ...part.state.attachments && { attachments: part.state.attachments.map(file => ({ ...file, sessionID: to, messageID: message.info.id })) } } } })) };
-          const record = mergeToolActivity(message, copied);
-          store.saveMessages([record]);
-          for (const part of record.parts) {
-            if (part.type !== 'tool' || part.state.status === 'pending') continue;
-            const ref = z.object({ turnID: z.string().optional() }).optional().parse(part.state.metadata?.openchamberTurnDiff);
-            if (!ref?.turnID) continue;
-            const diff = store.diff(from, ref.turnID);
-            if (diff) store.saveDiff({ ...diff, sessionID: to });
-          }
+          store.saveMessages([mergeToolActivity(message, copied)]);
         }
         cursor = page.cursor.next;
       } while (cursor);
+      store.session(to, db => {
+        for (const [oldID, newID] of identities) db.run("UPDATE message_parts SET data = json_set(data, '$.state.metadata.openchamberTurnDiff.turnID', ?) WHERE json_extract(data, '$.state.metadata.openchamberTurnDiff.turnID') = ?", [newID, oldID]);
+      });
+      store.copyDiffs(from, to, identities);
     },
     messages: store.messages,
     message: store.message,

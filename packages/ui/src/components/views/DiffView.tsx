@@ -1,3 +1,5 @@
+import { useTurnDiffTarget } from './useTurnDiffTarget';
+import { diffEntryKey } from './diffEntryKey';
 import React from 'react';
 import type { DiffViewProps, DiffScope, FileEntry } from './diffView/types';
 import { ChangeRequestReviewContext } from '@/components/review/useChangeRequestReview';
@@ -67,7 +69,19 @@ export const DiffView: React.FC<DiffViewProps> = ({
     const { git, files, sourceControl } = useRuntimeAPIs();
     const panelDirectory = useEffectiveDirectory();
     const foreign = Boolean(targetDirectory);
-    const rootDirectory = targetDirectory ?? panelDirectory;
+    const pendingTurnDiffFile = useUIStore((state) => state.pendingTurnDiffFile);
+    const panelSessionId = useSessionUIStore((state) => state.currentSessionId);
+    const { target: openedTurn, open: setOpenedTurn, close: closeTurn } = useTurnDiffTarget(panelSessionId);
+    const [selectedDiffScope, setActiveDiffScope] = React.useState<DiffScope>(
+        diffScope === null && !isVSCodeRuntime() ? 'branch' : diffScope ?? 'working'
+    );
+    const activeDiffScope = pendingTurnDiffFile ? 'turn' : selectedDiffScope;
+    React.useEffect(() => {
+        if (diffScope !== null) setActiveDiffScope(diffScope);
+    }, [diffScope]);
+    React.useEffect(() => { if (activeDiffScope !== 'turn') closeTurn(); }, [activeDiffScope, closeTurn]);
+    const turnTarget = activeDiffScope === 'turn' ? pendingTurnDiffFile ?? openedTurn : null;
+    const rootDirectory = turnTarget?.directory ?? targetDirectory ?? panelDirectory;
     const runtimeKey = useGitStore((state) => state.runtimeKey);
     const {
         gitDirectory: nestedGitDirectory, repositoryOptions,
@@ -98,18 +112,10 @@ export const DiffView: React.FC<DiffViewProps> = ({
     const [fileDiffRefreshNonce, setFileDiffRefreshNonce] = React.useState<Map<string, number>>(() => new Map());
     const [workingTreeRevision, setWorkingTreeRevision] = React.useState(0);
     const [reviewDialogOpen, setReviewDialogOpen] = React.useState(false);
-    const [activeDiffScope, setActiveDiffScope] = React.useState<DiffScope>(
-        diffScope === null && !isVSCodeRuntime() ? 'branch' : diffScope ?? 'working'
-    );
-    React.useEffect(() => {
-        if (diffScope !== null) setActiveDiffScope(diffScope);
-    }, [diffScope]);
     const pendingDiffFile = useUIStore((state) => state.pendingDiffFile);
     const pendingDiffStaged = useUIStore((state) => state.pendingDiffStaged);
     const pendingDiffScope = useUIStore((state) => state.pendingDiffScope);
     const setPendingDiffFile = useUIStore((state) => state.setPendingDiffFile);
-    const pendingTurnDiffFile = useUIStore((state) => state.pendingTurnDiffFile);
-    const [openedTurn, setOpenedTurn] = React.useState<{ sessionId: string | null; turnId?: string } | null>(null);
     const setPendingTurnDiffFile = useUIStore((state) => state.setPendingTurnDiffFile);
     const diffLayoutPreference = useUIStore((state) => state.diffLayoutPreference);
     const diffFileLayout = useUIStore((state) => state.diffFileLayout);
@@ -121,8 +127,7 @@ export const DiffView: React.FC<DiffViewProps> = ({
     const diffFileListMode = useUIStore((state) => state.diffFileListMode);
     const setDiffFileListMode = useUIStore((state) => state.setDiffFileListMode);
     const openContextFileAtLine = useUIStore((state) => state.openContextFileAtLine);
-    const panelSessionId = useSessionUIStore((state) => state.currentSessionId);
-    const currentSessionId = foreign ? null : panelSessionId;
+    const currentSessionId = activeDiffScope === 'turn' ? turnTarget?.sessionId ?? panelSessionId : foreign ? null : panelSessionId;
     const diffWrapLines = diffWrapLinesStore;
     const forcedStaged = activeDiffScope === 'staged' ? true : activeDiffScope === 'working' ? false : null;
     const activeDiffStaged = forcedStaged ?? displayFileStaged;
@@ -168,7 +173,7 @@ export const DiffView: React.FC<DiffViewProps> = ({
         });
     }, []);
     const {
-        lastTurnDiffs, turnFileCount, turnDiffLoaded, turnDiffSettled, turnDiffError, retryTurnDiff, lastTurnDiffData,
+        lastTurnDiffs, turnFileCount, turnDiffLoaded, turnDiffSettled, turnDiffError, retryTurnDiff, lastTurnDiffData, readTurnEntry, retryTurnEntry,
         workingFileCount, stagedFileCount, currentBranch, prComparison, pullRequestContext, selectedPr,
         prChangeRequestTerm, commitComparison, selectedCommitHash, branches, setBaseOverride, clearBaseOverride,
         qualifiedBranchBase, branchBaseSource, isBranchBaseResolved, showBranchOption, setComparisonRetryRevision,
@@ -193,14 +198,14 @@ export const DiffView: React.FC<DiffViewProps> = ({
     useDiffViewTurnNavigation({
         visible, activeDiffScope, setDisplayFile, setDisplayFileStaged,
         shouldPinAfterAlignRef, pendingScrollTargetRef, expandStackedFile, setScrollRequestNonce,
-        pendingTurnDiffFile, diffScope, currentSessionId, setPendingTurnDiffFile, turnDiffSettled, rootDirectory,
+        pendingTurnDiffFile, setPendingTurnDiffFile, turnDiffSettled, rootDirectory,
         lastTurnDiffs, setOpenedTurn,
     });
     React.useEffect(() => {
         if (!displayFile) {
             return;
         }
-        const stillExists = changedFiles.some((file) => file.path === displayFile);
+        const stillExists = changedFiles.some((file) => diffEntryKey(file) === displayFile);
         if (!stillExists) {
             setDisplayFile(null);
             setDisplayFileStaged(false);
@@ -228,7 +233,7 @@ export const DiffView: React.FC<DiffViewProps> = ({
     const {
         handleFullContextChange, diffFind, findReveal, registerViewerRef, handleFindWordRequest,
         findFocusNonce } = useDiffViewFind({ effectiveDirectory, git, diffHideWhitespace, getFileStaged, activeDiffScope,
-        lastTurnDiffData, comparisonDiffData, loadFullComparisonDiff, fetchComparisonDiffEntry, getLayoutForFile,
+        lastTurnDiffData, readTurnEntry, comparisonDiffData, loadFullComparisonDiff, fetchComparisonDiffEntry, getLayoutForFile,
         changedFiles, workingTreeRevision, fileDiffRefreshNonce, isTreeMode, displayFile, setDisplayFile,
         setDisplayFileStaged, expandStackedFile, scrollToFile, visible, diffRootRef,
     });
@@ -240,11 +245,12 @@ export const DiffView: React.FC<DiffViewProps> = ({
     const renderStackedDiffView = () => {
         if (!effectiveDirectory) return null;
         const renderEntry = (file: FileEntry, isSingleFile = false) => {
-            const isExpanded = isSingleFile || expandedFiles.has(file.path);
+            const entryKey = diffEntryKey(file);
+            const isExpanded = isSingleFile || expandedFiles.has(entryKey);
             return (
                 <MultiFileDiffEntry
                     visible={visible && isExpanded}
-                    key={`${getRuntimeKey()}:${effectiveDirectory}:${file.path}`}
+                    key={`${getRuntimeKey()}:${effectiveDirectory}:${entryKey}`}
                     directory={effectiveDirectory}
                     file={file}
                     layout={getLayoutForFile(file)}
@@ -252,14 +258,14 @@ export const DiffView: React.FC<DiffViewProps> = ({
                     hideWhitespace={diffHideWhitespace}
                     isSelected={false}
                     isExpanded={isExpanded}
-                    isMounted={isSingleFile || mountedStackedFiles.has(file.path) || file.path === pinnedStackedTarget}
+                    isMounted={isSingleFile || mountedStackedFiles.has(entryKey) || entryKey === pinnedStackedTarget}
                     onSelect={handleSelectFile}
                     onExpandedChange={handleStackedEntryExpandedChange}
                     registerSectionRef={registerSectionRef}
                     registerViewerRef={registerViewerRef}
                     onFindWordRequest={handleFindWordRequest}
                     onFullContextChange={handleFullContextChange}
-                    findReveal={findReveal && isFindRevealFor(file.path, findReveal.key) ? findReveal : null}
+                    findReveal={findReveal && isFindRevealFor(entryKey, findReveal.key) ? findReveal : null}
                     showOpenInEditorAction={showOpenInEditorAction && activeDiffScope !== 'turn' && !foreign && !(activeDiffScope === 'pr' && selectedPr?.linked)}
                     isOpeningInEditor={openingEditorFilePath === file.path}
                     onOpenInEditor={handleOpenInEditor}
@@ -268,15 +274,15 @@ export const DiffView: React.FC<DiffViewProps> = ({
                     hunkActionsEnabled={activeDiffScope === 'all' || activeDiffScope === 'working' || activeDiffScope === 'staged'}
                     contentRevision={workingTreeRevision + (fileDiffRefreshNonce.get(file.path) ?? 0)}
                 comparisonDiff={activeDiffScope === 'turn'
-                    ? lastTurnDiffData.has(file.path) ? { status: 'ready', data: lastTurnDiffData.get(file.path)! }
-                        : { status: 'error', message: t('diffView.state.turnDiffUnavailable') }
+                    ? lastTurnDiffData.has(entryKey) ? { status: 'ready', data: lastTurnDiffData.get(entryKey)! }
+                        : file.error ? { status: 'error', message: file.error } : { status: 'loading' }
                     : activeDiffScope === 'branch' || activeDiffScope === 'commit' || activeDiffScope === 'pr'
                         ? comparisonDiffData.get(file.path) ?? EMPTY_COMPARISON_DIFF
                         : undefined}
                     commentOrigin={commentOrigin}
-                    onRetryComparisonDiff={handleRetryComparisonDiff}
+                    onRetryComparisonDiff={activeDiffScope === 'turn' ? () => retryTurnEntry(entryKey) : handleRetryComparisonDiff}
                     loadFullComparisonDiff={loadFullComparisonDiff}
-                    initialDiffData={activeDiffScope === 'turn' ? lastTurnDiffData.get(file.path) ?? null : null}
+                    initialDiffData={activeDiffScope === 'turn' ? lastTurnDiffData.get(entryKey) ?? null : null}
                 />
             );
         };
@@ -285,7 +291,7 @@ export const DiffView: React.FC<DiffViewProps> = ({
                 {isTreeMode && (
                     <>
                         <section className="flex max-w-[50%] flex-shrink-0 flex-col" style={{ width: `${fileTreeWidth}px` }}>
-                            <FileTree changedFiles={changedFiles} selectedFile={treeSelectedFile?.path ?? null} onSelectFile={handleSelectFileAndScroll} />
+                            <FileTree changedFiles={changedFiles} selectedFile={treeSelectedFile ? diffEntryKey(treeSelectedFile) : null} onSelectFile={handleSelectFileAndScroll} />
                         </section>
                         <div
                             role="separator"

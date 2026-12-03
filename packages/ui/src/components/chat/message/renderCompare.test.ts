@@ -43,6 +43,13 @@ describe('earlier assistant text context', () => {
 });
 
 describe('completed-turn changed files', () => {
+  test('updates the final answer when a file history reference changes revision', () => {
+    const current = { ...finalAnswerContext, fileDiffs: [{ turnID: 'turn', revision: 1 }] };
+    const updated = { ...finalAnswerContext, fileDiffs: [{ turnID: 'turn', revision: 2 }] };
+    expect(areRelevantTurnGroupingContextsEqual(current, updated, 'answer', false)).toBe(false);
+    expect(areRelevantTurnGroupingContextsEqual(current, { ...current, fileDiffs: [{ turnID: 'turn', revision: 1 }] }, 'answer', false)).toBe(true);
+  });
+
   const files = [{ file: 'src/a.ts', additions: 2, deletions: 1, turnId: 'first' }];
 
   test('re-renders when a file points to a different recorded turn', () => {

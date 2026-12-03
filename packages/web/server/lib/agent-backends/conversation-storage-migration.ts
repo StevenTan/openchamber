@@ -1,17 +1,17 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
-import { recordedTurnDiffSchema } from '@openchamber/sdk/agent-backends';
 import type { SqliteConnection, SqliteOpener } from '../message-search/sqlite.js';
 import { migrateMessageParts } from './conversation-messages.js';
+import { retainDiffBodies } from './diff-retention.js';
 
 interface Storage {
   index: SqliteConnection;
   session<Value>(id: string, work: (db: SqliteConnection) => Value): Value;
-  saveDiff(record: z.infer<typeof recordedTurnDiffSchema>): void;
 }
 
 export function migrateConversationStorage(dataDir: string, open: SqliteOpener, storage: Storage) {
+  const affected = new Set<string>();
   for (const backend of ['opencode', 'antigravity']) {
     const file = path.join(dataDir, 'agent-backends', backend, 'history.sqlite');
     if (!fs.existsSync(file)) continue;
@@ -23,6 +23,7 @@ export function migrateConversationStorage(dataDir: string, open: SqliteOpener, 
       const ids = legacy.all(backend === 'antigravity' ? 'SELECT session_id AS id FROM messages UNION SELECT session_id AS id FROM turns' : 'SELECT DISTINCT session_id AS id FROM messages');
       for (const row of ids) {
         const id = z.string().parse(row.id);
+        affected.add(id);
         storage.session(id, db => {
           db.run('ATTACH DATABASE ? AS legacy', [file]);
           try {
@@ -37,16 +38,5 @@ export function migrateConversationStorage(dataDir: string, open: SqliteOpener, 
     } finally { legacy.close(); }
     fs.unlinkSync(file);
   }
-  const diffs = path.join(dataDir, 'turn-diffs');
-  if (!fs.existsSync(diffs)) return;
-  for (const session of fs.readdirSync(diffs, { withFileTypes: true })) {
-    if (!session.isDirectory()) continue;
-    const directory = path.join(diffs, session.name);
-    for (const name of fs.readdirSync(directory)) {
-      if (!name.endsWith('.json')) continue;
-      const file = path.join(directory, name);
-      storage.saveDiff(recordedTurnDiffSchema.parse(JSON.parse(fs.readFileSync(file, 'utf8'))));
-      fs.unlinkSync(file);
-    }
-  }
+  for (const id of affected) storage.session(id, db => db.transaction(() => retainDiffBodies(db, true)));
 }

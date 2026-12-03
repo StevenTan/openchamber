@@ -1,4 +1,5 @@
 import React from 'react';
+import { diffEntryKey } from '../diffEntryKey';
 import { useUIStore } from '@/stores/useUIStore';
 import { useGitStore } from '@/stores/useGitStore';
 import { getRuntimeKey } from '@/lib/runtime-switch';
@@ -105,6 +106,7 @@ export const MultiFileDiffEntry = React.memo<MultiFileDiffEntryProps>(({
 }) => {
     const { t } = useI18n();
     const { git } = useRuntimeAPIs();
+    const entryKey = diffEntryKey(file);
     const wholeFileComment = useWholeFileComment({ fileLabel: file.path, origin: rangeComparisonDiff ? commentOrigin : undefined });
     const cachedDiff = useGitStore(
         React.useCallback((state) => {
@@ -137,12 +139,12 @@ export const MultiFileDiffEntry = React.memo<MultiFileDiffEntryProps>(({
     const loadFullFiles = loadAllFullFiles || contextExpansion !== null;
     React.useEffect(() => {
         if (!loadFullFiles || !onFullContextChange) return;
-        onFullContextChange(file.path, true);
-        return () => onFullContextChange(file.path, false);
-    }, [file.path, loadFullFiles, onFullContextChange]);
+        onFullContextChange(entryKey, true);
+        return () => onFullContextChange(entryKey, false);
+    }, [entryKey, loadFullFiles, onFullContextChange]);
     React.useEffect(() => {
-        if (findReveal?.key === file.path) setForceRenderLarge(true);
-    }, [file.path, findReveal]);
+        if (findReveal?.key === entryKey) setForceRenderLarge(true);
+    }, [entryKey, findReveal]);
     React.useEffect(() => {
         if (!contextExpansion || !loadFullComparisonDiff || !rangeComparisonDiff || rangeComparisonDiff.status !== 'ready') return;
         if (fullComparisonDiff?.source === rangeComparisonDiff) return;
@@ -189,24 +191,24 @@ export const MultiFileDiffEntry = React.memo<MultiFileDiffEntryProps>(({
 
     const setSectionRef = React.useCallback((node: HTMLDivElement | null) => {
         sectionRef.current = node;
-        registerSectionRef(file.path, node);
-    }, [file.path, registerSectionRef]);
+        registerSectionRef(entryKey, node);
+    }, [entryKey, registerSectionRef]);
 
     const setViewerRef = React.useCallback((handle: PierreDiffViewerHandle | null) => {
-        registerViewerRef?.(file.path, handle);
-    }, [file.path, registerViewerRef]);
+        registerViewerRef?.(entryKey, handle);
+    }, [entryKey, registerViewerRef]);
 
     const handleFindWordRequest = React.useCallback((request: DiffFindWordRequest) => {
-        onFindWordRequest?.(file.path, request);
-    }, [file.path, onFindWordRequest]);
+        onFindWordRequest?.(entryKey, request);
+    }, [entryKey, onFindWordRequest]);
 
     const handleOpenChange = React.useCallback((open: boolean) => {
-        onExpandedChange(file.path, open);
-    }, [file.path, onExpandedChange]);
+        onExpandedChange(entryKey, open);
+    }, [entryKey, onExpandedChange]);
 
     const handleSelect = React.useCallback(() => {
-        onSelect(file.path);
-    }, [file.path, onSelect]);
+        onSelect(entryKey);
+    }, [entryKey, onSelect]);
 
     const appliedStagedRef = React.useRef(staged);
     React.useEffect(() => {
@@ -525,7 +527,7 @@ export const MultiFileDiffEntry = React.memo<MultiFileDiffEntryProps>(({
                             renderSideBySide={renderSideBySide}
                             wrapLines={wrapLines}
                             hideWhitespace={hideWhitespace}
-                            findKeyPrefix={file.path}
+                            findKeyPrefix={entryKey}
                             registerViewerRef={registerViewerRef}
                             onFindWordRequest={onFindWordRequest}
                             findReveal={findReveal}
@@ -577,7 +579,7 @@ export const MultiFileDiffEntry = React.memo<MultiFileDiffEntryProps>(({
                             {t('diffView.state.loadingDiff')}
                         </div>
                     ) : null}
-                    {isMounted && diffData && !forceRenderLarge && (file.insertions + file.deletions) > LARGE_DIFF_CHANGED_LINES ? (
+                    {isMounted && diffData && !diffData.patchOmitted && !forceRenderLarge && (file.insertions + file.deletions) > LARGE_DIFF_CHANGED_LINES ? (
                         <div className="flex flex-col items-center gap-2 px-4 py-8 text-sm text-muted-foreground">
                             <div className="typography-ui-label font-semibold text-foreground">
                                 {t('diffView.state.largeDiff', { count: file.insertions + file.deletions })}
@@ -599,7 +601,7 @@ export const MultiFileDiffEntry = React.memo<MultiFileDiffEntryProps>(({
                             {t('diffView.change.renamedFrom', { from: file.previousPath ?? '' })}
                         </div>
                     ) : null}
-                    {isMounted && diffData && !renameOnlyDiff && (forceRenderLarge || (file.insertions + file.deletions) <= LARGE_DIFF_CHANGED_LINES) ? (
+                    {isMounted && diffData && !renameOnlyDiff && (diffData.patchOmitted || forceRenderLarge || (file.insertions + file.deletions) <= LARGE_DIFF_CHANGED_LINES) ? (
                         <>
                             <InlineDiffViewer
                                 filePath={file.path}

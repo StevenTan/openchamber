@@ -7,10 +7,17 @@ import type { SqliteConnection } from '../message-search/sqlite.js';
 const fileSchema = z.object({ patch: z.string().optional(), patchRef: z.string().optional(), patchHeader: z.string().optional(), patchChars: z.number().optional() }).catchall(z.json());
 export const patchFilesSchema = z.array(fileSchema);
 type PatchFile = z.infer<typeof fileSchema>;
+export const MAX_PATCH_BYTES = 2 * 1024 * 1024;
+
+export function omitPatch(file: PatchFile, reason: 'size' | 'expired'): PatchFile {
+  const { patch: _patch, patchRef: _ref, patchHeader: _header, patchChars: _chars, ...summary } = file;
+  return { ...summary, patchOmitted: reason };
+}
 
 export function storePatches(db: SqliteConnection, files: readonly PatchFile[]): PatchFile[] {
   return files.map(file => {
     if (!file.patch || file.patchRef) return file;
+    if (Buffer.byteLength(file.patch, 'utf8') > MAX_PATCH_BYTES) return omitPatch(file, 'size');
     const { patch, ...rest } = file;
     const hunk = patch.indexOf('@@ ');
     const header = hunk < 0 ? patch : patch.slice(0, hunk);

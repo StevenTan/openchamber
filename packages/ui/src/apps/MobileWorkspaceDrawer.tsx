@@ -1,3 +1,4 @@
+import type { TurnDiffView } from '@/components/views/useTurnDiffTarget';
 import React from 'react';
 import { ReceivedPagesList } from '@/components/chat/sharePages/received/ReceivedPagesList';
 import { hasReceivedPages, useReceivedPages } from '@/components/chat/sharePages/received/receivedPagesStore';
@@ -46,12 +47,13 @@ export const MobileWorkspaceDrawer: React.FC<{
   tab: MobileWorkspaceTab;
   onTabChange: (tab: MobileWorkspaceTab) => void;
   registerPreviewBackHandler: (handler: (() => boolean) | null) => void;
+  turnDiffView: TurnDiffView;
   pendingChangesDiff: { path: string; staged: boolean; scope?: 'turn' } | null;
   pendingChangesCommit: MobileChangesCommitRequest | null;
   onOpenPlan: (plan: { id: string; title: string; projectRef: ProjectRef }) => void;
   onOpenReceivedPage: (page: { receivedId: string; title: string }) => void;
   variant?: 'drawer' | 'panel';
-}> = ({ open, onClose, tab, onTabChange, registerPreviewBackHandler, pendingChangesDiff, pendingChangesCommit, onOpenPlan, onOpenReceivedPage, variant = 'drawer' }) => {
+}> = ({ open, onClose, tab, onTabChange, registerPreviewBackHandler, turnDiffView, pendingChangesDiff, pendingChangesCommit, onOpenPlan, onOpenReceivedPage, variant = 'drawer' }) => {
   const { t, direction } = useI18n();
   const rootRef = React.useRef<HTMLElement | null>(null);
   const drawerRef = React.useRef<HTMLElement>(null);
@@ -262,6 +264,7 @@ export const MobileWorkspaceDrawer: React.FC<{
               <MobileChangesSurface
                 visible={open && tab === 'changes'}
                 initialDiff={pendingChangesDiff}
+                turnView={turnDiffView}
                 initialCommit={pendingChangesCommit}
                 onNavigatedToChat={onClose}
               />

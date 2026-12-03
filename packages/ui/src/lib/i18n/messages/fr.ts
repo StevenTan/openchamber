@@ -1728,6 +1728,8 @@ export const dict = {
   'diffView.state.cleanWorkingTree': 'Worktree sans modifications, rien à afficher',
   "diffView.state.noLastTurnChanges": "Aucune modification de fichier dans ce tour",
   "diffView.state.turnDiffUnavailable": "Aucune différence enregistrée pour ce fichier dans ce tour.",
+  "diffView.state.patchOmitted.size": "Le diff dépasse 2 MiB ; le résumé est conservé.",
+  "diffView.state.patchOmitted.expired": "Le contenu du diff a expiré ; le résumé est conservé.",
   'diffView.state.failedToLoadDiff': 'Échec du chargement du différentiel',
   'diffView.unavailable.missingTitle': 'Le fichier n’existe plus',
   'diffView.unavailable.missingDescription': 'Il a été supprimé après le chargement de la liste des modifications. La liste est en cours d’actualisation.',

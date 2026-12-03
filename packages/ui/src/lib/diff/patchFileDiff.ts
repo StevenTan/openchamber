@@ -76,6 +76,9 @@ const completePatchContents = (patch: string): { before: string; after: string }
   }
 
   const hunkMatches = [...patch.matchAll(/^@@\s+-(\d+)(?:,\d+)?\s+\+(\d+)(?:,\d+)?\s+@@[^\n]*(?:\r?\n|$)/gm)];
+  if (hunkMatches.length === 0 && /^(?:---|\+\+\+) \/dev\/null\r?$/m.test(patch) && !isBinaryPatch(patch)) {
+    return { before: '', after: '' };
+  }
   if (hunkMatches.length !== 1) {
     return undefined;
   }

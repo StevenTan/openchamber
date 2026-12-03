@@ -165,8 +165,10 @@ export const ToolExpandedContent: React.FC<ToolExpandedContentProps> = React.mem
         [hasStringOutput, outputString, part.tool, state.status],
     );
     const isWriteLikeTool = isWriteTool(part.tool);
+    const resultDrawsReportedPatch = isFileChangeTool(part.tool)
+        && diffEntries.some((entry) => entry.patchOmitted !== undefined || entry.renderMode === 'diff' || (isToolDiffPreviewOversized(entry.patch) && OVERSIZED_PATCH_HUNK.test(getToolDiffPreviewText(entry.patch))));
     const writeLikeInputPatch = React.useMemo(() => {
-        if (!isWriteLikeTool || !hasInputText) {
+        if (!isWriteLikeTool || !hasInputText || resultDrawsReportedPatch) {
             return undefined;
         }
         const filePath = typeof input?.filePath === 'string'
@@ -177,7 +179,7 @@ export const ToolExpandedContent: React.FC<ToolExpandedContentProps> = React.mem
                     ? input.path
                     : undefined;
         return buildWritePreviewPatch(filePath, inputTextContent);
-    }, [hasInputText, input?.filePath, input?.file_path, input?.path, inputTextContent, isWriteLikeTool]);
+    }, [hasInputText, input?.filePath, input?.file_path, input?.path, inputTextContent, isWriteLikeTool, resultDrawsReportedPatch]);
 
     React.useEffect(() => {
         setDiffViewMode(defaultDiffViewMode);
@@ -386,7 +388,7 @@ export const ToolExpandedContent: React.FC<ToolExpandedContentProps> = React.mem
                                 </HoverTooltip>
                 </>
             );
-            const singleEntry = diffEntries.length === 1 && headerActionsSlot ? diffEntries[0] : null;
+            const singleEntry = diffEntries.length === 1 && headerActionsSlot && !diffEntries[0].patchOmitted ? diffEntries[0] : null;
             return renderScrollableBlock(
                 <div className="space-y-3">
                     {singleEntry && isExpanded && headerActionsSlot ? createPortal(renderEntryActions(singleEntry), headerActionsSlot) : null}
@@ -397,10 +399,12 @@ export const ToolExpandedContent: React.FC<ToolExpandedContentProps> = React.mem
                                     <div className="min-w-0 flex-1 typography-meta font-medium text-muted-foreground">
                                         {renderPathLikeGitChanges(entry.title)}
                                     </div>
-                                    {renderEntryActions(entry)}
+                                    {entry.patchOmitted ? null : renderEntryActions(entry)}
                                 </div>
                             )}
-                            {entry.renderMode === 'diff' ? (
+                            {entry.patchOmitted ? (
+                                <div className="typography-meta text-muted-foreground">{t(`diffView.state.patchOmitted.${entry.patchOmitted}`)}</div>
+                            ) : entry.renderMode === 'diff' ? (
                                 <DiffPreview
                                     diff={entry.patch}
                                     diffViewMode={diffViewMode}
@@ -524,8 +528,6 @@ export const ToolExpandedContent: React.FC<ToolExpandedContentProps> = React.mem
     const shouldRenderResult = (state.status === 'completed' && 'output' in state)
         || (isShellTool(part.tool) && hasVisibleOutput);
     const guestReplacesResult = Boolean(presentation?.output && presentation.output !== 'auto' && hasStringOutput && outputString.trim());
-    const resultDrawsReportedPatch = isFileChangeTool(part.tool)
-        && diffEntries.some((entry) => entry.renderMode === 'diff' || (isToolDiffPreviewOversized(entry.patch) && OVERSIZED_PATCH_HUNK.test(getToolDiffPreviewText(entry.patch))));
     const hidesWriteInputPreview = isWriteLikeTool && shouldRenderResult && !guestReplacesResult && resultDrawsReportedPatch;
 
     return (

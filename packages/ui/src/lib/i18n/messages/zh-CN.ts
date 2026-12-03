@@ -1941,6 +1941,8 @@ export const dict: Record<I18nKey, string> = {
   'diffView.state.cleanWorkingTree': '工作区干净，没有可显示的改动',
   "diffView.state.noLastTurnChanges": "本轮没有文件改动",
   "diffView.state.turnDiffUnavailable": "没有记录此文件在本轮的差异。",
+  "diffView.state.patchOmitted.size": "差异超过 2 MiB，已保留摘要。",
+  "diffView.state.patchOmitted.expired": "差异正文已过期，已保留摘要。",
   'diffView.state.failedToLoadDiff': '加载差异失败',
   'diffView.unavailable.missingTitle': '文件已不存在',
   'diffView.unavailable.missingDescription': '它在变更列表加载后被删除。列表正在刷新。',

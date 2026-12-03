@@ -1850,6 +1850,8 @@ export const dict = {
   'diffView.state.cleanWorkingTree': 'Working tree temiz, görüntülenecek değişiklik yok',
   "diffView.state.noLastTurnChanges": "Bu turda dosya değişikliği yok",
   "diffView.state.turnDiffUnavailable": "Bu turda bu dosya için kaydedilmiş bir fark yok.",
+  "diffView.state.patchOmitted.size": "Fark 2 MiB sınırını aşıyor; özet saklandı.",
+  "diffView.state.patchOmitted.expired": "Fark içeriğinin süresi doldu; özet saklandı.",
   'diffView.state.failedToLoadDiff': 'Diff yüklenemedi',
   'diffView.unavailable.missingTitle': 'Dosya artık yok',
   'diffView.unavailable.missingDescription': 'Değişiklik listesi yüklendikten sonra kaldırıldı. Liste yenileniyor.',

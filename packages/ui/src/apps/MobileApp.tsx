@@ -1,3 +1,4 @@
+import { useTurnDiffTarget } from '@/components/views/useTurnDiffTarget';
 import { flushSync } from 'react-dom';
 import { OpenCodeCompatibilityGate } from '@/components/update/OpenCodeCompatibilityGate';
 import React from 'react';
@@ -186,10 +187,12 @@ const MobileShell: React.FC<{ onActiveConnectionDeleted: () => void }> = ({ onAc
 
   const [settingsInitialMobileStage, setSettingsInitialMobileStage] = React.useState<'nav' | 'page-content'>('nav');
   const [changesRequest, setChangesRequest] = React.useState<
-    | { diff: { path: string; staged: boolean; scope?: 'turn'; turnId?: string } }
+    | { diff: { path: string; staged: boolean } }
     | { commit: MobileChangesCommitRequest }
     | null
   >(null);
+  const turnDiffView = useTurnDiffTarget(useSessionUIStore(state => state.currentSessionId));
+  const { open: openTurnDiff, close: closeTurnDiff } = turnDiffView;
   const pendingChangesDiff = changesRequest && 'diff' in changesRequest ? changesRequest.diff : null;
   const pendingChangesCommit = changesRequest && 'commit' in changesRequest ? changesRequest.commit : null;
   const extensionTabs = usePhoneGuestPanelModes();
@@ -255,10 +258,11 @@ const MobileShell: React.FC<{ onActiveConnectionDeleted: () => void }> = ({ onAc
   }, [isTabletLayout, workspaceOpen]);
 
   const openFilesSurface = React.useCallback(() => {
+    closeTurnDiff();
     setChangesRequest(null);
     setWorkspaceTab('files');
     setWorkspaceOpen(true);
-  }, []);
+  }, [closeTurnDiff]);
 
   React.useEffect(() => subscribeOpenchamberEvents((event) => {
     if (event.type !== 'file-open-request') return;
@@ -310,20 +314,27 @@ const MobileShell: React.FC<{ onActiveConnectionDeleted: () => void }> = ({ onAc
     setOpenPlan({ id: event.planId, title: event.title, projectRef });
   }), []);
 
-  const openChangesSurface = React.useCallback((diff: { path: string; staged: boolean; scope?: 'turn'; turnId?: string } | null = null) => {
-    setChangesRequest(diff ? { diff } : null);
+  const openChangesSurface = React.useCallback((diff: { path: string; staged: boolean; scope?: 'turn'; turnId?: string; entryID?: string; directory?: string; sessionId?: string | null } | null = null) => {
+    if (diff?.scope === 'turn') {
+      openTurnDiff({ sessionId: diff.sessionId ?? useSessionUIStore.getState().currentSessionId, turnId: diff.turnId, entryID: diff.entryID, directory: diff.directory, file: diff.path });
+      setChangesRequest(null);
+    } else {
+      closeTurnDiff();
+      setChangesRequest(diff ? { diff } : null);
+    }
     setWorkspaceTab('changes');
     setWorkspaceOpen(true);
-  }, []);
+  }, [openTurnDiff, closeTurnDiff]);
 
   React.useEffect(() => connectMobileWorkspaceOpener((request) => {
     useUIStore.getState().setOpenGuestPage(null);
     if (request.tab === 'changes' && request.commit) {
+      closeTurnDiff('commit');
       setChangesRequest({ commit: { scope: 'commit', directory: request.commit.directory } });
     }
     setWorkspaceTab(request.tab);
     setWorkspaceOpen(true);
-  }), []);
+  }), [closeTurnDiff]);
 
   const leftResize = useIpadSidebarResize('left', 'openchamber.ipad.leftSidebarWidth', IPAD_LEFT_SIDEBAR_WIDTH);
   const rightResize = useIpadSidebarResize(
@@ -392,8 +403,8 @@ const MobileShell: React.FC<{ onActiveConnectionDeleted: () => void }> = ({ onAc
 
   const mobileActions = React.useMemo<MobileAppActions>(
     () => ({
-      openChanges: ({ diffPath, staged, scope, turnId } = {}) => {
-        openChangesSurface(diffPath ? { path: diffPath, staged: staged === true, scope, turnId } : null);
+      openChanges: ({ diffPath, staged, scope, turnId, entryID, directory, sessionId } = {}) => {
+        openChangesSurface(diffPath ? { path: diffPath, staged: staged === true, scope, turnId, entryID, directory, sessionId } : null);
       },
       openFiles: () => openFilesSurface(),
       openSourceBoard: () => openSurface('board'),
@@ -639,6 +650,7 @@ const MobileShell: React.FC<{ onActiveConnectionDeleted: () => void }> = ({ onAc
                 onTabChange={setWorkspaceTab}
                 registerPreviewBackHandler={registerPreviewBackHandler}
                 pendingChangesDiff={pendingChangesDiff}
+                turnDiffView={turnDiffView}
                 pendingChangesCommit={pendingChangesCommit}
                 onOpenPlan={setOpenPlan}
                 onOpenReceivedPage={setOpenReceivedPage}

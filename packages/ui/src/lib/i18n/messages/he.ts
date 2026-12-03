@@ -1876,6 +1876,8 @@ export const dict = {
   'diffView.state.cleanWorkingTree': 'עץ העבודה נקי, אין שינויים להצגה',
   "diffView.state.noLastTurnChanges": "אין שינויי קבצים בתור זה",
   "diffView.state.turnDiffUnavailable": "לא תועדו הבדלים בקובץ זה בתור זה.",
+  "diffView.state.patchOmitted.size": "השינויים חורגים מ־2 MiB; התקציר נשמר.",
+  "diffView.state.patchOmitted.expired": "תוקף תוכן השינויים פג; התקציר נשמר.",
   'diffView.state.failedToLoadDiff': 'טעינת ההבדלים נכשלה',
   'diffView.unavailable.missingTitle': 'הקובץ כבר לא קיים',
   'diffView.unavailable.missingDescription': 'הוא הוסר אחרי שרשימת השינויים נטענה. הרשימה מתרעננת.',

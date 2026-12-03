@@ -1,27 +1,17 @@
 import { z } from 'zod';
 import type { Tool } from '@opencode/schema/tool';
 import { controlErrorFields } from '../openchamber-control/error.js';
-import { recordedTurnDiffSchema } from '@openchamber/sdk/agent-backends';
 
-type JsonObject = z.infer<typeof metadata>;
-type BridgeInput = { sessionID: string; turnID?: string; directory?: string } | { entries: { key: string; value: JsonObject }[] };
+type BridgeInput = { sessionID: string; turnID?: string; directory?: string };
 
 interface Message { id: string; type: string; text: string; finish?: string; metadata?: { source?: string } }
 interface Call { sessionID: string; messageID: string; tool: string; status: string; result: { metadata?: Tool.Metadata }; error: { metadata?: Tool.Metadata } }
 interface Context {
   location: { directory: string };
-  storage: {
-    scan(input: { prefix: string; after?: string }): Promise<{ entries: { key: string; value: JsonObject }[]; next?: string }>;
-    remove(key: string): Promise<void>;
-  };
   session: { context(input: { sessionID: string }): Promise<Message[]>; get(input: { sessionID: string }): Promise<void> };
   tool: { hook(name: string, run: (event: Call) => Promise<void>): Promise<void> };
-  rpc: { register(description: typeof definition, handlers: { read(input: { sessionID: string; turnID: string }): Promise<z.infer<typeof recordedTurnDiffSchema>> }): Promise<void> };
   event: { subscribe(input: { types: string[]; signal: AbortSignal }): AsyncIterable<{ type: string; data: { sessionID: string; reason?: string; assistantMessageID: string } }> };
 }
-const definition = { id: 'openchamber-turn-diffs', methods: { read: {
-  input: { type: 'object', properties: { sessionID: { type: 'string' }, turnID: { type: 'string' } }, required: ['sessionID', 'turnID'], additionalProperties: false }, output: { type: 'object' },
-} }, events: {} };
 const metadata = z.record(z.string(), z.json());
 const capturedTools = ['file_write', 'file_edit', 'file_patch', 'execute', 'openchamber_execute'];
 const isAsyncQuestionAnswer = (message: Message) => {
@@ -43,15 +33,6 @@ export default {
       if (!response.ok) throw new Error(`Turn diff ${action} failed: ${response.status} ${await response.text()}`);
       return metadata.parse(await response.json());
     };
-    for (const prefix of ['turn:', 'active:']) {
-      let after: string | undefined;
-      do {
-        const page = await ctx.storage.scan({ prefix, ...after && { after } });
-        if (page.entries.length) await request('import', { entries: page.entries });
-        for (const entry of page.entries) await ctx.storage.remove(entry.key);
-        after = page.next;
-      } while (after);
-    }
     const anchors = new Map<string, { messageID: string; turnID: string }>();
     const anchorFor = async (sessionID: string, messageID: string) => {
       const cached = anchors.get(sessionID);
@@ -86,10 +67,6 @@ export default {
       const result = event.status === 'completed' ? event.result : event.error;
       result.metadata = { ...result.metadata, openchamberTurnDiff: reference };
     });
-    await ctx.rpc.register(definition, { read: async input => {
-      await ctx.session.get({ sessionID: input.sessionID });
-      return recordedTurnDiffSchema.parse(await request('read', input));
-    } });
     const controller = new AbortController();
     const events = (async () => {
       for await (const event of ctx.event.subscribe({ types: ['session.step.started', 'session.execution.succeeded', 'session.execution.failed', 'session.execution.interrupted', 'session.deleted'], signal: controller.signal })) {

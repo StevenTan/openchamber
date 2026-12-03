@@ -56,7 +56,7 @@ test('ACP tool patches retain completed output and the original response model',
 
 test('ACP file activity carries the persisted turn diff reference through history projection', () => {
   const turn: AcpTurn = { id: 'user', assistantID: 'assistant', modelID: 'model', text: 'Edit', files: [], created: 1, followups: [],
-    fileDiff: { turnID: 'user', revision: 2, files: [{ file: 'code.txt', status: 'modified', additions: 1, deletions: 1 }] },
+    fileDiff: { turnID: 'user', revision: 2 },
     toolCalls: [{ id: 'edit', callID: 'request', namespace: 'file', name: 'edit', input: { path: 'code.txt' }, started: 1, completed: 2, updateIndex: 0,
       metadata: { files: [{ file: 'code.txt', patch: '@@ -1 +1 @@\n-before\n+after\n', additions: 1, deletions: 1, status: 'modified' }] },
       result: { content: [{ type: 'text', text: 'Edited' }] } }],
@@ -66,7 +66,7 @@ test('ACP file activity carries the persisted turn diff reference through histor
   const projected = acpMessages(session, JSON.parse(JSON.stringify(turn)));
   expect(projected[1].parts).toHaveLength(1);
   expect(projected[1].parts[0]).toMatchObject({ tool: 'file_edit', callID: 'request', state: { output: 'Edited', metadata: { files: turn.toolCalls?.[0].metadata?.files, openchamberTurnDiff: turn.fileDiff } } });
-  expect(projectTurnChangedFiles([projected[1]])).toEqual([{ file: 'code.txt', additions: 1, deletions: 1, turnId: 'user' }]);
+  expect(projectTurnChangedFiles([projected[1]])).toBeUndefined();
 });
 
 test('ACP user messages reconcile optimistic text and attachments in place', () => {

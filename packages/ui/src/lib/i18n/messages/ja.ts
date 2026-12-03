@@ -1971,6 +1971,8 @@ export const dict: Record<I18nKey, string> = {
   'diffView.state.cleanWorkingTree': 'ワーキングツリーはクリーンで、表示する変更はありません',
   "diffView.state.noLastTurnChanges": "このターンでのファイル変更はありません",
   "diffView.state.turnDiffUnavailable": "このファイルの差分は、このターンに記録されていません。",
+  "diffView.state.patchOmitted.size": "差分が 2 MiB を超えています。概要は保持されています。",
+  "diffView.state.patchOmitted.expired": "差分本文の保存期間が終了しました。概要は保持されています。",
   'diffView.state.failedToLoadDiff': '差分の読み込みに失敗しました',
   'diffView.unavailable.missingTitle': 'ファイルはもう存在しません',
   'diffView.unavailable.missingDescription': '変更一覧の読み込み後に削除されました。一覧を更新しています。',

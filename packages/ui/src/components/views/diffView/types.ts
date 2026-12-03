@@ -7,6 +7,10 @@ export type FileEntry = GitStatus['files'][number] & {
     insertions: number;
     deletions: number;
     isNew: boolean;
+    entryKey?: string;
+    entryID?: string;
+    turnId?: string;
+    error?: string;
 };
 
 export type DiffContextMode = 'patch' | 'full';
@@ -18,6 +22,7 @@ export type DiffData = {
     fileDiff?: FileDiffMetadata;
     contextMode?: DiffContextMode;
     submodule?: GitSubmoduleState | null;
+    patchOmitted?: 'size' | 'expired';
 };
 export type DiffLoadFailure =
     | { kind: 'error'; message: string }

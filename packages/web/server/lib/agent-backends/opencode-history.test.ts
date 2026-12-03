@@ -125,14 +125,22 @@ test('OpenCode forks retain host tool results and diff content after deleting th
   history.record({ type: 'message.updated', properties: { info: source.info } });
   history.tool('parent', { id: 'execute', callID: 'native_call', messageID: 'parent_reply', namespace: 'openchamber', name: 'execute', input: {}, started: 1, completed: 2, result: { content: [{ type: 'text', text: 'Edited' }] } }, directory);
   history.tool('parent', { id: 'nested', callID: 'child_call', messageID: 'parent_reply', namespace: 'file', name: 'edit', input: {}, started: 1, completed: 2, metadata: { openchamberTurnDiff: { turnID: 'parent_turn' } }, result: { content: [{ type: 'text', text: 'Nested edit' }] } }, directory);
-  storage.saveDiff({ version: 1, sessionID: 'parent', turnID: 'parent_turn', files: [{ file: 'file.txt', status: 'modified', patch: '-before\n+after' }] });
+  storage.beginDiff('parent', 'parent_turn', directory);
+  storage.saveEntry('parent', 'parent_turn', { entryID: 'edit', file: 'file.txt', status: 'modified', patch: '-before\n+after' }, 'parent_reply');
+  storage.saveEntry('parent', 'parent_turn', { entryID: 'edit', file: 'file.txt', status: 'modified', patch: '-before\n+later' }, 'excluded_reply');
   const child: MessageRecord = { info: { ...source.info, id: 'child_reply', sessionID: 'child' }, parts: [{ id: 'child_native_part', messageID: 'child_reply', sessionID: 'child', type: 'tool', callID: 'native_call', tool: 'openchamber_execute', state: { status: 'completed', input: {}, output: 'Native output', time: { start: 1, end: 2 } } }] };
-  await history.fork('parent', 'child', async () => ({ items: [child], cursor: {} }));
+  const sourceInput: MessageRecord = { info: { id: 'parent_turn', sessionID: 'parent', role: 'user', time: { created: 0 } }, parts: [] };
+  const childInput: MessageRecord = { info: { ...sourceInput.info, id: 'child_turn', sessionID: 'child' }, parts: [] };
+  storage.beginDiff('parent', 'no-edit', directory);
+  const empty: MessageRecord = { info: { ...sourceInput.info, id: 'no-edit' }, parts: [] };
+  const emptyChild: MessageRecord = { info: { ...empty.info, id: 'copy-empty', sessionID: 'child' }, parts: [] };
+  await history.fork('parent', 'child', async () => ({ items: [emptyChild, childInput, child], cursor: {} }), async () => ({ items: [empty, sourceInput, source, { ...source, info: { ...source.info, id: 'excluded_reply' } }], cursor: {} }));
   history.remove('parent');
   const copy = history.mergeMessages([child])[0];
   assert.deepEqual(copy?.parts.map(part => part.type === 'tool' && part.state.status === 'completed' && part.state.output), ['Edited', 'Nested edit']);
   assert.ok(copy?.parts.every(part => part.sessionID === 'child' && part.messageID === 'child_reply'));
-  assert.equal(storage.diff('child', 'parent_turn')?.files?.[0]?.patch, '-before\n+after');
+  assert.equal(storage.diff('child', 'child_turn')?.entries[0]?.patch, '-before\n+after');
+  assert.deepEqual(storage.diff('child', 'copy-empty')?.entries, []);
 });
 
 test('display history admits queued messages, compaction and revert in event order', async t => {

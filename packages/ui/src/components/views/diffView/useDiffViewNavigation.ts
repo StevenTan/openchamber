@@ -33,18 +33,20 @@ export function useDiffViewNavigation({
             if (pendingDiffScope) {
                 setActiveDiffScope(pendingDiffScope);
             }
-            setDisplayFile(pendingDiffFile);
-            setDisplayFileStaged(pendingDiffScope === 'staged' || (!pendingDiffScope && pendingDiffStaged));
+            if (pendingDiffScope !== 'turn') {
+                setDisplayFile(pendingDiffFile);
+                setDisplayFileStaged(pendingDiffScope === 'staged' || (!pendingDiffScope && pendingDiffStaged));
+                shouldPinAfterAlignRef.current = true;
+                pendingScrollTargetRef.current = pendingDiffFile;
+                expandStackedFile(pendingDiffFile);
+                setScrollRequestNonce((value) => value + 1);
+            }
             setPendingDiffFile(null);
-            shouldPinAfterAlignRef.current = true;
-            pendingScrollTargetRef.current = pendingDiffFile;
-            expandStackedFile(pendingDiffFile);
-            setScrollRequestNonce((value) => value + 1);
         }
     }, [activeDiffScope, expandStackedFile, pendingDiffFile, pendingDiffScope, pendingDiffStaged, setPendingDiffFile, visible]);
 
     React.useEffect(() => {
-        if (activeDiffScope === 'all') {
+        if (activeDiffScope === 'all' || activeDiffScope === 'turn') {
             return;
         }
         const normalizedTarget = targetFilePath?.trim();

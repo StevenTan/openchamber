@@ -1,3 +1,4 @@
+import { diffEntryKey } from '../diffEntryKey';
 import React from 'react';
 import { cn } from '@/lib/utils';
 import { ScrollableOverlay } from '@/components/ui/ScrollableOverlay';
@@ -31,13 +32,13 @@ export const FileList = React.memo<FileListProps>(({
             <ul className="flex flex-col gap-1">
                 {changedFiles.map((file) => {
                     const descriptor = describeChange(file);
-                    const isActive = selectedFile === file.path;
+                    const isActive = selectedFile === diffEntryKey(file);
 
                     return (
-                        <li key={file.path}>
+                        <li key={diffEntryKey(file)}>
                             <button
                                 type="button"
-                                onClick={() => onSelectFile(file.path)}
+                                onClick={() => onSelectFile(diffEntryKey(file))}
                                 className={cn(
                                     'flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-start transition-colors',
                                     isActive
@@ -85,13 +86,13 @@ export const FileTree = React.memo<FileListProps>(({
     React.useEffect(() => {
         if (!selectedFile) return;
         setCollapsedDirectories((previous) => {
-            const hiding = Array.from(previous).filter((path) => selectedFile.startsWith(`${path}/`));
+            const hiding = Array.from(previous).filter((path) => changedFiles.find(file => diffEntryKey(file) === selectedFile)?.path.startsWith(`${path}/`));
             if (hiding.length === 0) return previous;
             const next = new Set(previous);
             hiding.forEach((path) => next.delete(path));
             return next;
         });
-    }, [selectedFile]);
+    }, [changedFiles, selectedFile]);
 
     const listRef = React.useRef<HTMLUListElement>(null);
     const toggleWithMotion = useFileTreeDisclosure(listRef);
@@ -135,13 +136,13 @@ export const FileTree = React.memo<FileListProps>(({
                     }
 
                     const descriptor = describeChange(row.file);
-                    const isActive = selectedFile === row.file.path;
+                    const isActive = selectedFile === diffEntryKey(row.file);
                     return (
                         <li key={row.key} className="relative" data-tree-disclosure-path={row.file.path}>
                             <FileTreeIndentGuides depth={row.depth} />
                             <button
                                 type="button"
-                                onClick={() => onSelectFile(row.file.path)}
+                                onClick={() => onSelectFile(diffEntryKey(row.file))}
                                 aria-current={isActive ? 'true' : undefined}
                                 className={cn(
                                     'oc-file-tree-row flex w-full items-center gap-1.5 rounded-md py-1 text-start',

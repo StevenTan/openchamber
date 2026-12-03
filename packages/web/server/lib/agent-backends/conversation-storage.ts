@@ -4,12 +4,13 @@ import { z } from 'zod';
 import type { MessageListOptions, MessagePage, MessageRecord } from '@openchamber/sdk/conversations/http';
 import { loadSqliteOpener } from '../message-search/sqlite.js';
 import type { SqliteConnection } from '../message-search/sqlite.js';
-import { recordedTurnDiffSchema } from '@openchamber/sdk/agent-backends';
 import { migrateConversationStorage } from './conversation-storage-migration.js';
 import { createConversationIndex } from './conversation-index.js';
-import { readMessagePatches, readPatches, storePatches, patchFilesSchema } from './conversation-patches.js';
+import { readMessagePatches } from './conversation-patches.js';
 import { initializeMessages, messageTransaction, readMessage, readMessageInfo, readPart, replaceMessageParts, saveMessageInfo, savePart } from './conversation-messages.js';
 import type { Part } from '@openchamber/sdk/conversations/model';
+import { initializeDiffRetention, retainDiffBodies } from './diff-retention.js';
+import { initializeFileHistory, saveFileTurn, saveFileEntry, writeFileVersion, readFileTurn, readFileEntry, type FileHistoryRecord, type FileHistoryEntry } from './file-history.js';
 
 const messageCursor = z.object({ id: z.string(), order: z.enum(['asc', 'desc']), direction: z.literal('next') });
 
@@ -43,10 +44,11 @@ export function createConversationStorage(dataDir: string) {
           UNIQUE(session_id, id)
         );
         CREATE INDEX IF NOT EXISTS turn_model ON turns(session_id, model_id, sequence);
-        CREATE TABLE IF NOT EXISTS turn_diffs (turn_id TEXT PRIMARY KEY, data TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS context_inputs (id TEXT PRIMARY KEY, data TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS patch_contents (id TEXT PRIMARY KEY, data BLOB NOT NULL);`);
       initializeMessages(db);
+      initializeFileHistory(db);
+      initializeDiffRetention(db);
     }
     connections.delete(id);
     connections.set(id, db);
@@ -113,16 +115,43 @@ export function createConversationStorage(dataDir: string) {
       return { items, cursor: last && rows.length > items.length ? { next: Buffer.from(JSON.stringify({ id: last.info.id, order, direction: 'next' })).toString('base64url') } : {} };
     },
     clearMessages(id: string) { session(id, db => db.run('DELETE FROM messages')); },
-    saveDiff(record: z.infer<typeof recordedTurnDiffSchema>) {
-      session(record.sessionID, db => db.run('INSERT INTO turn_diffs(turn_id, data) VALUES (?, ?) ON CONFLICT(turn_id) DO UPDATE SET data = excluded.data', [record.turnID, JSON.stringify({ ...record, files: storePatches(db, patchFilesSchema.parse(record.files ?? [])) })]));
+    beginDiff(id: string, turnID: string, directory: string) {
+      return session(id, db => Boolean(db.get('INSERT INTO file_turns(turn_id, directory, revision) VALUES (?, ?, 0) ON CONFLICT(turn_id) DO NOTHING RETURNING sequence', [turnID, directory])));
     },
-    diff(id: string, turnID: string, whole = true) {
-      const row = readSession(id, db => db.get('SELECT data FROM turn_diffs WHERE turn_id = ?', [turnID]));
-      if (!row) return undefined;
-      const record = JSON.parse(z.string().parse(row.data));
-      return session(id, db => recordedTurnDiffSchema.parse({ ...record, files: whole ? readPatches(db, record.files ?? []) : record.files }));
+    saveDiff(record: FileHistoryRecord) { session(record.sessionID, db => db.transaction(() => saveFileTurn(db, record))); },
+    saveEntry(id: string, turnID: string, entry: FileHistoryEntry, messageID: string) { session(id, db => saveFileEntry(db, turnID, entry, messageID)); },
+    removeEntry(id: string, turnID: string, entryID: string, messageID: string) {
+      session(id, db => {
+        writeFileVersion(db, turnID, entryID, messageID, null);
+        db.run('UPDATE file_turns SET revision = revision + 1 WHERE turn_id = ?', [turnID]);
+      });
     },
-    clearDiffs(id: string) { readSession(id, db => db.run('DELETE FROM turn_diffs')); },
+    retainDiffs(id: string) { session(id, db => db.transaction(() => retainDiffBodies(db))); },
+    diff(id: string, turnID: string, whole = true) { return readSession(id, db => readFileTurn(db, id, turnID, whole)); },
+    diffReference(id: string, turnID: string) { return readSession(id, db => db.get('SELECT revision FROM file_turns WHERE turn_id = ?', [turnID])); },
+    diffEntry(id: string, turnID: string, entryID: string) { return readSession(id, db => readFileEntry(db, turnID, entryID)); },
+    copyDiffs(from: string, to: string, identities: ReadonlyMap<string, string>) {
+      readSession(from, () => session(to, db => {
+        db.run('ATTACH DATABASE ? AS file_source', [file(from)]);
+        try {
+          db.transaction(() => {
+            db.exec('DELETE FROM file_changes; DELETE FROM file_turns');
+            for (const row of db.iterate('SELECT * FROM file_source.file_turns ORDER BY sequence')) {
+              const turnID = identities.get(z.string().parse(row.turn_id));
+              if (turnID === undefined) continue;
+              db.run('INSERT INTO file_turns(turn_id, directory, revision, error) VALUES (?, ?, ?, ?)', [turnID, z.string().parse(row.directory), z.number().parse(row.revision), z.string().nullable().parse(row.error)]);
+              for (const entry of db.iterate('SELECT * FROM file_source.file_changes WHERE turn_id = ? ORDER BY sequence', [z.string().parse(row.turn_id)])) {
+                const messageID = identities.get(z.string().parse(entry.message_id));
+                if (messageID !== undefined) db.run('INSERT INTO file_changes(entry_id, turn_id, message_id, position, data) VALUES (?, ?, ?, ?, ?)', [z.string().parse(entry.entry_id), turnID, messageID, z.number().parse(entry.position), z.string().nullable().parse(entry.data)]);
+              }
+            }
+            db.exec("INSERT OR IGNORE INTO patch_contents(id, data) SELECT id, data FROM file_source.patch_contents WHERE id IN (SELECT json_extract(data, '$.patchRef') FROM file_changes)");
+            retainDiffBodies(db);
+          });
+        } finally { db.exec('DETACH DATABASE file_source'); }
+      }));
+    },
+    clearDiffs(id: string) { readSession(id, db => db.exec('DELETE FROM file_changes; DELETE FROM file_turns')); },
     rename(from: string, to: string) {
       closeSession(from);
       if (fs.existsSync(file(from))) {
@@ -130,7 +159,6 @@ export function createConversationStorage(dataDir: string) {
         session(to, db => db.transaction(() => {
           db.run('UPDATE turns SET session_id = ?', [to]);
           db.run('UPDATE messages SET session_id = ?', [to]);
-          db.run("UPDATE turn_diffs SET data = json_set(data, '$.sessionID', ?)", [to]);
         }));
       }
       index.run("UPDATE sessions SET id = ?, data = json_set(data, '$.id', ?) WHERE id = ?", [to, to, from]);

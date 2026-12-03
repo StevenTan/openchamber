@@ -1976,6 +1976,8 @@ export const dict = {
   'diffView.state.cleanWorkingTree': 'Working tree clean, no changes to display',
   "diffView.state.noLastTurnChanges": "No file changes in this turn",
   "diffView.state.turnDiffUnavailable": "No recorded diff is available for this file in this turn.",
+  "diffView.state.patchOmitted.size": "Diff exceeds 2 MiB; summary retained.",
+  "diffView.state.patchOmitted.expired": "Diff body expired; summary retained.",
   'diffView.state.failedToLoadDiff': 'Failed to load diff',
   'diffView.unavailable.missingTitle': 'File no longer exists',
   'diffView.unavailable.missingDescription': 'It was removed after the list of changes loaded. The list is refreshing.',

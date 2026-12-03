@@ -86,11 +86,13 @@ transcript mounts only a few rows. Hydrated turn inputs stay fixed and changed
 messages produce another record, so cached getters remain valid; patch parsing
 waits for a finished answer because changed-file details appear only there.
 
-### Why file pills open the turn diff and not a tool-only diff
+### File history references
 
-The file list and available line counts come from the turn's own edit, write
-and patch calls. Pills open the snapshot-based session turn diff, which can
-also describe write results and delegated edits absent from those call patches.
+Projection passes the latest reference for each admitted input to the footer.
+The footer reads entry summaries from OpenChamber history and opens their shared
+Changes view. Multiple lifecycle entries can share a path; entry IDs distinguish
+them. Per-call previews remain in activity rows. The file list is not rebuilt
+from tool arguments or accumulated patches.
 
 ### Why retry suppression checks the current assistant and idle time
 

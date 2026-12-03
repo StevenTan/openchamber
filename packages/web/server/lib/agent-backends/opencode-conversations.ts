@@ -63,10 +63,11 @@ export function createOpenCodeConversations({ client, directory }: ConversationC
     commitRevert: async id => { await client.session.revert.commit({ sessionID: id }); },
     async fork(id, before) {
       const child = projectSession(await client.session.fork({ sessionID: id, before }));
-      await history.fork(id, child.id, async after => {
-        const page = await client.message.list({ sessionID: child.id, limit: 100, order: after ? undefined : 'asc', cursor: after });
-        return { items: projectMessages(page.data, child.id).map(item => ({ info: item.message, parts: item.parts })), cursor: cursor(page.cursor) };
-      });
+      const messages = async (sessionID: string, after?: string) => {
+        const page = await client.message.list({ sessionID, limit: 100, order: after ? undefined : 'asc', cursor: after });
+        return { items: projectMessages(page.data, sessionID).map(item => ({ info: item.message, parts: item.parts })), cursor: cursor(page.cursor) };
+      };
+      await history.fork(id, child.id, after => messages(child.id, after), after => messages(id, after));
       return child;
     },
     form: {

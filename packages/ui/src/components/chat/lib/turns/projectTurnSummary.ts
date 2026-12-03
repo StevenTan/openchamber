@@ -65,10 +65,7 @@ export const projectTurnChangedFiles = (
     assistantMessages: ChatMessageEntry[],
 ): TurnChangedFile[] | undefined => {
     const references = turnDiffReferences(assistantMessages);
-    if (references.length) {
-        const files = references.flatMap((reference) => (reference.files ?? []).map(({ file, additions, deletions }) => ({ file, additions: reference.error ? undefined : additions, deletions: reference.error ? undefined : deletions, turnId: reference.turnID })));
-        if (files.length || references.every((reference) => reference.files)) return files.length ? files : undefined;
-    }
+    if (references.length) return undefined;
     const summary = summarizeLiveActivity(assistantMessages);
     const files = summary.changedFiles.map((change): TurnChangedFile => (
         change.additions !== undefined && change.deletions !== undefined

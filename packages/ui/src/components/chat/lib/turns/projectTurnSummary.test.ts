@@ -55,32 +55,17 @@ describe('projectTurnChangedFiles', () => {
         expect(projectTurnChangedFiles([assistant('a', [], 'stop')])).toBeUndefined();
     });
 
-    test('uses the latest recorded net statistics rather than summing repeated edits', () => {
-        const first = edit('one', '/project/src/a.ts');
-        const last = edit('two', '/project/src/a.ts');
-        last.state = { ...last.state, status: 'completed', output: '', time: { start: 1, end: 2 }, metadata: {
-            openchamberTurnDiff: { turnID: 'turn', revision: 2, files: [{ file: 'src/a.ts', status: 'modified', additions: 1, deletions: 1 }] },
-        } };
-        expect(projectTurnChangedFiles([assistant('a', [first]), assistant('b', [last], 'stop')])).toEqual([
-            { file: 'src/a.ts', additions: 1, deletions: 1, turnId: 'turn' },
-        ]);
-        last.state.metadata = { openchamberTurnDiff: { turnID: 'turn', revision: 3, files: [] } };
-        expect(projectTurnChangedFiles([assistant('a', [first]), assistant('b', [last], 'stop')])).toBeUndefined();
-    });
-
-    test('keeps each native turn reference when hidden prompts share a displayed turn', () => {
-        const one = edit('one', 'a.ts');
-        const two = edit('two', 'b.ts');
+    test('passes recorded references to the footer without reconstructing a file catalog from calls', () => {
+        const one = edit('one', 'a.ts'), two = edit('two', 'a.ts');
         if (one.state.status !== 'completed' || two.state.status !== 'completed') throw new Error('Expected settled tools');
-        one.state.metadata = { openchamberTurnDiff: { turnID: 'visible', revision: 1, files: [{ file: 'a.ts', status: 'modified', additions: 1, deletions: 1 }] } };
-        two.state.metadata = { openchamberTurnDiff: { turnID: 'hidden', revision: 1, files: [{ file: 'b.ts', status: 'modified', additions: 2, deletions: 1 }] } };
-        const messages = [assistant('a', [one]), assistant('b', [two], 'stop')];
-        expect(projectTurnChangedFiles(messages)?.map(({ file, turnId }) => ({ file, turnId }))).toEqual([{ file: 'a.ts', turnId: 'visible' }, { file: 'b.ts', turnId: 'hidden' }]);
-        two.state.metadata = { openchamberTurnDiff: { turnID: 'hidden', revision: 2, files: [] } };
-        expect(projectTurnChangedFiles(messages)?.map((file) => file.file)).toEqual(['a.ts']);
-        one.state.metadata = { openchamberTurnDiff: { turnID: 'visible', error: 'Storage unavailable' } };
-        two.state.metadata = { openchamberTurnDiff: { turnID: 'hidden', revision: 3, files: [{ file: 'b.ts', status: 'modified', additions: 1, deletions: 1 }] } };
-        expect(projectTurnChangedFiles(messages)?.map(({ file, turnId }) => ({ file, turnId }))).toEqual([{ file: 'b.ts', turnId: 'hidden' }]);
+        one.state.metadata = { openchamberTurnDiff: { turnID: 'user', revision: 2 } };
+        two.state.metadata = { openchamberTurnDiff: { turnID: 'user', revision: 1 } };
+        const messages = [user(), assistant('a', [one, two], 'stop')];
+        const turn = projectTurnRecords(messages, { showTurnChangedFiles: true }).turns[0];
+        expect(turn?.fileDiffs).toEqual([{ turnID: 'user', revision: 2 }]);
+        expect(turn?.changedFiles).toBeUndefined();
+        one.state.metadata = { openchamberTurnDiff: { turnID: 'user', error: 'Storage unavailable' } };
+        expect(projectTurnChangedFiles(messages.slice(1))).toBeUndefined();
     });
 
     test('v2 has no working-tree snapshot, so a subagent turn lists nothing of its own', () => {
@@ -91,16 +76,7 @@ describe('projectTurnChangedFiles', () => {
         expect(projectTurnChangedFiles([assistant('a', [task], 'stop')])).toBeUndefined();
     });
 
-    test('uses completed net statistics when parallel tools finish in reverse transcript order', () => {
-        const first = edit('one', 'a.ts');
-        const second = edit('two', 'b.ts');
-        if (first.state.status !== 'completed' || second.state.status !== 'completed') throw new Error('Expected settled tools');
-        first.state.metadata = { openchamberTurnDiff: { turnID: 'turn', revision: 2, files: [{ file: 'b.ts', status: 'modified', additions: 1, deletions: 1 }] } };
-        second.state.metadata = { openchamberTurnDiff: { turnID: 'turn', revision: 1 } };
-        expect(projectTurnChangedFiles([assistant('a', [first, second], 'stop')])).toEqual([
-            { file: 'b.ts', additions: 1, deletions: 1, turnId: 'turn' },
-        ]);
-    });
+
 });
 
 describe('projectTurnRecords changed files', () => {

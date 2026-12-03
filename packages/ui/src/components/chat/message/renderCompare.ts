@@ -252,6 +252,8 @@ export const areRelevantTurnGroupingContextsEqual = (
     return false;
   }
 
+  if ((left.fileDiffs?.length ?? 0) !== (right.fileDiffs?.length ?? 0)) return false;
+  if (left.fileDiffs?.some((ref, index) => ref.turnID !== right.fileDiffs?.[index]?.turnID || ref.revision !== right.fileDiffs?.[index]?.revision || ref.error !== right.fileDiffs?.[index]?.error)) return false;
   if ((left.isLastAssistantInTurn || right.isLastAssistantInTurn) && !areTurnChangedFilesEqual(left.changedFiles, right.changedFiles)) {
     return false;
   }

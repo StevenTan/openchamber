@@ -6,6 +6,8 @@
 
 A hook here owns the lifetime of what it subscribes to. Mechanics that another module already documents stay there: chat scroll detail in `components/chat/lib/scroll/DOCUMENTATION.md`, read-aloud playback in `lib/voice/DOCUMENTATION.md`, URL semantics in `lib/router/DOCUMENTATION.md`, worktree reads in `lib/worktrees/DOCUMENTATION.md`, and provider registries in `lib/source-control/DOCUMENTATION.md`.
 
+`useFileHistory` owns summary and entry-body reads for chat file pills and diff surfaces; history selection and retention contracts live in `components/views/diffView/DOCUMENTATION.md` and the server's `turn-diffs/DOCUMENTATION.md`.
+
 ## Invariants
 
 ### Session activity and queued sends

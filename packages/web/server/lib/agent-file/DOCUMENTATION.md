@@ -31,10 +31,11 @@ own plugins.
 - Text reading and file searches use command tools. Managed agents use shell
   commands such as `cat`, `sed` and `rg` for those operations.
 - The file service captures original bytes immediately before mutation and saves
-  the turn's net diff after execution settles, including partial writes on failure.
+  lifecycle entry after each actual write or removal, including partial writes on failure.
   Direct and Code Mode calls share this boundary.
-- Mutation results contain a message, file paths, statuses, line counts and an
-  `openchamberTurnDiff` reference. Full patches go to host activity metadata for
+- Mutation results contain a message, file paths, statuses and line counts.
+  Host activity metadata carries the tiny `openchamberTurnDiff` reference.
+  Full per-call patches go to host activity metadata for
   approval and transcript display; model results contain the summary only.
   Image results contain the resolved path and
   MIME type, with PNG, JPEG, GIF or WebP bytes carried as MCP image content.

@@ -1,3 +1,4 @@
+import { diffEntryKey } from '../diffEntryKey';
 import React from 'react';
 import { useCommitComparison } from '@/hooks/useCommitComparison';
 import { usePullRequestComparison } from '@/hooks/usePullRequestComparison';
@@ -40,8 +41,8 @@ interface DiffViewComparisonsOptions {
     fetchBranches: ReturnType<typeof useGitStore.getState>['fetchBranches'];
     git: GitAPI;
     isGitRepo: boolean | null;
-    pendingTurnDiffFile: { sessionId: string | null; turnId?: string } | null;
-    openedTurn: { sessionId: string | null; turnId?: string } | null;
+    pendingTurnDiffFile: { sessionId: string | null; turnId?: string; entryID?: string } | null;
+    openedTurn: { sessionId: string | null; turnId?: string; directory?: string } | null;
     expandedFiles: Set<string>;
     t: ReturnType<typeof useI18n>['t'];
     visible: boolean;
@@ -62,8 +63,11 @@ export function useDiffViewComparisons({
         settled: turnDiffSettled,
         error: turnDiffError,
         retry: retryTurnDiff,
+        retryEntry: retryTurnEntry,
+        readEntry: readTurnEntry,
     } = useTurnFileDiffs(currentSessionId, rootDirectory ?? undefined, {
         enabled: visible,
+        entryKeys: expandedFiles,
         turnId: pendingTurnDiffFile?.sessionId === currentSessionId ? pendingTurnDiffFile.turnId
             : openedTurn?.sessionId === currentSessionId ? openedTurn.turnId : undefined,
     });
@@ -73,9 +77,10 @@ export function useDiffViewComparisons({
         for (const diff of lastTurnDiffs) {
             if (!diff.file) continue;
             if (typeof diff.patch === 'string') {
-                map.set(diff.file, createTextDiffDataFromPatch(diff.file, diff.patch, 'patch'));
+                map.set(diff.entryKey ?? diff.file, createTextDiffDataFromPatch(diff.file, diff.patch, 'patch'));
                 continue;
             }
+            if (diff.patchOmitted) map.set(diff.entryKey ?? diff.file, { original: '', modified: '', patchOmitted: diff.patchOmitted });
         }
         return map;
     }, [lastTurnDiffs]);
@@ -277,14 +282,17 @@ export function useDiffViewComparisons({
             return lastTurnDiffs
                 .map((diff) => ({
                     path: diff.file ?? '',
+                    entryKey: diff.entryKey,
+                    entryID: diff.entryID,
+                    turnId: diff.turnId,
+                    error: diff.error,
                     index: '',
                     working_dir: statusToGitCode(diff.status),
                     insertions: diff.additions ?? 0,
                     deletions: diff.deletions ?? 0,
                     isNew: diff.status === 'added',
                 }))
-                .filter((file) => file.path)
-                .sort((a, b) => a.path.localeCompare(b.path));
+                .filter((file) => file.path);
         }
 
         if (!status?.files) return [];
@@ -325,12 +333,12 @@ export function useDiffViewComparisons({
     }, [activeDiffScope, branchFiles, comparison.files, lastTurnDiffs, status]);
 
     const changedFilePathsKey = React.useMemo(
-        () => changedFiles.map((file) => file.path).join('\0'),
+        () => changedFiles.map(diffEntryKey).join('\0'),
         [changedFiles],
     );
 
     return {
-        lastTurnDiffs, turnFileCount, turnDiffLoaded, turnDiffSettled, turnDiffError, retryTurnDiff, lastTurnDiffData,
+        lastTurnDiffs, turnFileCount, turnDiffLoaded, turnDiffSettled, turnDiffError, retryTurnDiff, lastTurnDiffData, readTurnEntry, retryTurnEntry,
         workingFileCount, stagedFileCount, currentBranch, prComparison, pullRequestContext, selectedPr,
         prChangeRequestTerm, commitComparison, selectedCommitHash, branches, setBaseOverride, clearBaseOverride,
         qualifiedBranchBase, branchBaseSource, isBranchBaseResolved, showBranchOption, setComparisonRetryRevision,

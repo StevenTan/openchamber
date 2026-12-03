@@ -12,6 +12,8 @@ import { recordMcpCall, type ResolveMcpContext } from '../agent-tool/mcp-context
 import type { ToolPermissions } from '../agent-tool/permissions.js';
 import type { createTurnDiffRuntime } from '../turn-diffs/runtime.js';
 import sharp from 'sharp';
+import { z } from 'zod';
+import { turnContext } from '../turn-diffs/runtime.js';
 
 const contains = (directory: string, file: string) => {
   const relative = path.relative(directory, file);
@@ -25,6 +27,7 @@ export function createFileMcpRuntime(permissions: ToolPermissions, resolveContex
     server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: fileTools }));
     server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
       const context = resolveContext(extra);
+      const binding = turnDiffs.current(context.sessionID);
       return recordMcpCall(context, 'file', request.params.name, request.params.arguments ?? {}, async reportProgress => {
         const { sessionID } = context;
         const session = await permissions.session(sessionID);
@@ -59,12 +62,10 @@ export function createFileMcpRuntime(permissions: ToolPermissions, resolveContex
           const changes = await prepareFileMutation(call, directory);
           const files = changes.map(fileDiff);
           await session.assert({ action: 'edit', resources, save: ['*'], metadata: { files } }, extra.signal);
-          const capture = await turnDiffs.before(sessionID, paths);
-          let openchamberTurnDiff;
-          try { await applyFileChanges(changes, extra.signal); }
-          finally { openchamberTurnDiff = await turnDiffs.after(capture); }
-          await reportProgress({ files, openchamberTurnDiff });
-          return { message: 'Success. Updated the following files:\n' + changes.map(change => change.file).join('\n'), files: files.map(({ patch: _patch, ...file }) => file), openchamberTurnDiff };
+          const owner = turnContext.extend({ messageID: z.string() }).parse({ ...binding, messageID: context.messageID });
+          try { await applyFileChanges(changes, extra.signal, (file, effect, apply) => turnDiffs.record(owner, file, effect, apply)); }
+          finally { await reportProgress({ files, openchamberTurnDiff: turnDiffs.reference(sessionID, owner.turnID) }); }
+          return { message: 'Success. Updated the following files:\n' + changes.map(change => change.file).join('\n'), files: files.map(({ patch: _patch, ...file }) => file) };
         }, catch: error => error });
         const result = await Effect.runPromise(fileCallPaths(call, directory).sort().reduceRight((effect, file) => withLock(file)(effect), operation), { signal: extra.signal });
         return { structuredContent: result, content: [{ type: 'text', text: JSON.stringify(result) }] };

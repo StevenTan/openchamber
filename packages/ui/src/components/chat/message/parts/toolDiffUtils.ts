@@ -9,6 +9,7 @@ export type DiffPatchEntry = {
     filePath?: string;
     patch: string;
     renderMode: 'diff' | 'text';
+    patchOmitted?: 'size' | 'expired';
 };
 
 const APPLY_PATCH_ENVELOPE_PATTERN = /^\*\*\*\s+(?:Begin Patch|End Patch|Add File:|Update File:|Delete File:|Move to:)/m;
@@ -524,7 +525,11 @@ export const getDiffPatchEntries = (
     resolveTitle: (path: string) => string,
 ): DiffPatchEntry[] => {
     const files = Array.isArray(metadata?.files) ? metadata.files : [];
-    const fileEntries = files.flatMap((file, index) => {
+    const fileEntries = files.flatMap((file, index): DiffPatchEntry[] => {
+        if (isRecord(file) && (file.patchOmitted === 'size' || file.patchOmitted === 'expired')) {
+            const filePath = getApplyPatchFilePath(file) ?? '';
+            return [{ id: `file-${index}`, title: resolveTitle(filePath), filePath, patch: '', renderMode: 'text', patchOmitted: file.patchOmitted }];
+        }
         const filePatch = getFilePatch(file);
         if (!filePatch) {
             return [];

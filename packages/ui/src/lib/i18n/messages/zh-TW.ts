@@ -1958,6 +1958,8 @@ export const dict: Record<I18nKey, string> = {
   'diffView.state.cleanWorkingTree': '工作區乾淨，沒有可顯示的改動',
   "diffView.state.noLastTurnChanges": "此輪沒有檔案變更",
   "diffView.state.turnDiffUnavailable": "沒有記錄此檔案在此輪的差異。",
+  "diffView.state.patchOmitted.size": "差異超過 2 MiB，已保留摘要。",
+  "diffView.state.patchOmitted.expired": "差異正文已過期，已保留摘要。",
   'diffView.state.failedToLoadDiff': '載入差異失敗',
   'diffView.unavailable.missingTitle': '檔案已不存在',
   'diffView.unavailable.missingDescription': '它在變更清單載入後被刪除。清單正在重新整理。',

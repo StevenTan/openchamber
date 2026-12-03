@@ -1877,6 +1877,8 @@ export const dict = {
   'diffView.state.cleanWorkingTree': 'شجرة العمل نظيفة، لا توجد تغييرات لعرضها',
   "diffView.state.noLastTurnChanges": "لا توجد تغييرات على الملفات في هذا الدور",
   "diffView.state.turnDiffUnavailable": "لا توجد فروق مسجلة لهذا الملف في هذا الدور.",
+  "diffView.state.patchOmitted.size": "تتجاوز الفروق 2 MiB؛ تم الاحتفاظ بالملخص.",
+  "diffView.state.patchOmitted.expired": "انتهت صلاحية محتوى الفروق؛ تم الاحتفاظ بالملخص.",
   'diffView.state.failedToLoadDiff': 'تعذّر تحميل الفروقات',
   'diffView.unavailable.missingTitle': 'الملف لم يعد موجودًا',
   'diffView.unavailable.missingDescription': 'أُزيل بعد تحميل قائمة التغييرات. جارٍ تحديث القائمة.',

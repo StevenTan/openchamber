@@ -1,4 +1,5 @@
 import React from 'react';
+import { diffEntryKey } from '../diffEntryKey';
 import { findDiffScrollAnchor, type DiffScrollAnchor } from '../diffScrollAnchor';
 import type { FileEntry, DiffScope } from './types';
 
@@ -213,7 +214,7 @@ export function useDiffViewStackedViewport({
             if (previous.size > 0) {
                 return new Set();
             }
-            return new Set(changedFiles.map((file) => file.path));
+            return new Set(changedFiles.map(diffEntryKey));
         });
         setMountedStackedFiles(new Set());
         queueVisibleStackedFilesSync();

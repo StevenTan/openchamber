@@ -1,3 +1,4 @@
+import type { TurnDiffReference } from '@openchamber/sdk/agent-backends';
 import type { Message, Part } from '@/lib/opencode/model';
 
 export interface ChatMessageEntry {
@@ -33,6 +34,7 @@ export interface TurnChangedFile {
     deletions?: number;
     /** Persisted capture reference; absent for tools without capture metadata. */
     turnId?: string;
+    entryID?: string;
 }
 
 export interface TurnSummaryRecord {
@@ -64,6 +66,7 @@ export interface TurnRecord {
     hasTools: boolean;
     hasReasoning: boolean;
     changedFiles?: TurnChangedFile[];
+    fileDiffs?: TurnDiffReference[];
     stream: TurnStreamState;
     startedAt?: number;
     completedAt?: number;
@@ -110,6 +113,7 @@ export interface TurnGroupingContext {
     hasTools: boolean;
     hasReasoning: boolean;
     changedFiles?: TurnChangedFile[];
+    fileDiffs?: TurnDiffReference[];
     userMessageCreatedAt?: number;
     assistantVariant?: string;
     isWorking: boolean;

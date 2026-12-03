@@ -1,3 +1,4 @@
+import { turnDiffReferences } from '@/lib/opencode/turn-file-diffs';
 import { readSessionNotice, isForkNotice } from '@/lib/opencode/session-notices';
 import { isHiddenUserMessage } from '../../message/hiddenUserMessage';
 import { createNoticeTurnSplitter, isTurnOpeningNotice } from '../timelineRoles';
@@ -137,6 +138,7 @@ const hydrateTurnRecord = (
         summary: lazy(readSummary),
         summaryText: lazy(() => readSummary().text),
         changedFiles: lazy(readChangedFiles),
+        fileDiffs: lazy(() => showTurnChangedFiles ? turnDiffReferences(assistantMessages) : undefined),
         activityParts: lazy(() => readActivity().activityParts),
         hasTools: lazy(() => readActivity().hasTools),
         hasReasoning: lazy(() => readActivity().hasReasoning),

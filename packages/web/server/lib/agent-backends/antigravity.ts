@@ -263,8 +263,8 @@ export function createAntigravityBackend(options: Options) {
       else {
         turn = { id: input.id, created, inputs: [accepted], usage: [] };
         active.set(sessionID, turn);
-        await options.turnDiffs.begin({ sessionID, turnID: turn.id, directory: session.directory });
       }
+      await options.turnDiffs.begin({ sessionID, turnID: accepted.id, directory: session.directory });
       session.turns = [...history().summaries(sessionID).filter(item => item.id !== turn.id), turn];
       session.updated = created;
       await save(session, turn);

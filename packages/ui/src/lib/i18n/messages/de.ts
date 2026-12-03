@@ -1712,6 +1712,8 @@ export const dict = {
   'diffView.state.cleanWorkingTree': 'Arbeitsverzeichnis ist sauber, keine Änderungen zum Anzeigen',
   "diffView.state.noLastTurnChanges": "Keine Dateiänderungen in diesem Durchgang",
   "diffView.state.turnDiffUnavailable": "Für diese Datei ist in diesem Durchgang kein Unterschied aufgezeichnet.",
+  "diffView.state.patchOmitted.size": "Diff überschreitet 2 MiB; Zusammenfassung gespeichert.",
+  "diffView.state.patchOmitted.expired": "Diff-Inhalt abgelaufen; Zusammenfassung gespeichert.",
   'diffView.state.failedToLoadDiff': 'Fehler beim Laden des Diffs',
   'diffView.unavailable.missingTitle': 'Datei existiert nicht mehr',
   'diffView.unavailable.missingDescription': 'Sie wurde entfernt, nachdem die Liste der Änderungen geladen wurde. Die Liste wird aktualisiert.',

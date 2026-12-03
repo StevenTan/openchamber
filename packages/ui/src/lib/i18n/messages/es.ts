@@ -1931,6 +1931,8 @@ export const dict: Record<I18nKey, string> = {
   "diffView.state.cleanWorkingTree": "Worktree limpio, no hay cambios para mostrar",
   "diffView.state.noLastTurnChanges": "No hay cambios de archivos en este turno",
   "diffView.state.turnDiffUnavailable": "No hay diferencias registradas para este archivo en este turno.",
+  "diffView.state.patchOmitted.size": "Las diferencias superan 2 MiB; se conserva el resumen.",
+  "diffView.state.patchOmitted.expired": "El contenido de las diferencias ha caducado; se conserva el resumen.",
   "diffView.state.failedToLoadDiff": "No se pudo cargar la diferencia",
   "diffView.unavailable.missingTitle": "El archivo ya no existe",
   "diffView.unavailable.missingDescription": "Se eliminó después de cargar la lista de cambios. La lista se está actualizando.",
