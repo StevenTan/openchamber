@@ -255,13 +255,23 @@ const createPageWaitSignals = () => {
   };
 };
 
+const createControlService = options => createOpenChamberControlService({
+  buildOpenCodeUrl: () => 'http://127.0.0.1:4096/',
+  getOpenCodeAuthHeaders: () => ({}),
+  createClient: () => ({ session: {
+    get: async ({ sessionID }) => ({ id: sessionID }),
+    inbox: { list: async () => [] },
+  } }),
+  ...options,
+});
+
 it('keeps secret values out of MCP results and preserves card answers and cancellation', async () => {
   const waits = createPageWaitSignals();
   let service;
   const f = await fixture({ pluginOptions: { includeControl: false, includeWeb: false, includeMemory: false, includeSecret: true },
     executeAction: (...args) => service.execute(...args),
   });
-  service = createOpenChamberControlService({ sessionService: { resolveDirectory: async () => f.directory },
+  service = createControlService({ sessionService: { resolveDirectory: async () => f.directory },
     secretFiles: createSecretFiles({ directory: path.join(f.directory, 'secrets') }), onPageWaitChange: waits.onPageWaitChange,
   });
   const request = id => f.invoke('openchamber_secret', { action: 'request', parameters: { label: 'Test token', reason: 'Local fixture' } }, { id });
@@ -298,7 +308,7 @@ it('keeps secret values out of MCP results and preserves card answers and cancel
 
 it('returns the answer a page waited for, or ends the wait when the user writes in the chat', async () => {
   const pageWaits = createPageWaitSignals();
-  const service = createOpenChamberControlService({ sessionService: { resolveDirectory: async () => '/repo' }, onPageWaitChange: pageWaits.onPageWaitChange });
+  const service = createControlService({ sessionService: { resolveDirectory: async () => '/repo' }, onPageWaitChange: pageWaits.onPageWaitChange });
   const f = await fixture({ pluginOptions: { includeControl: false, includeWeb: false, includeMemory: false, includeRender: true },
     resolveSessionDirectory: async () => '/repo', executeAction: (...args) => service.execute(...args) });
   const ask = (id, awaitAnswer = true, signal) => f.invoke('openchamber_render',
@@ -338,7 +348,7 @@ it('returns the answer a page waited for, or ends the wait when the user writes 
 
 it('keeps a page waiting through a prompt an agent sent or one queued for after the turn', async () => {
   const pageWaits = createPageWaitSignals();
-  const service = createOpenChamberControlService({ sessionService: { resolveDirectory: async () => '/repo' }, onPageWaitChange: pageWaits.onPageWaitChange });
+  const service = createControlService({ sessionService: { resolveDirectory: async () => '/repo' }, onPageWaitChange: pageWaits.onPageWaitChange });
   const f = await fixture({ pluginOptions: { includeControl: false, includeWeb: false, includeMemory: false, includeRender: true },
     resolveSessionDirectory: async () => '/repo', executeAction: (...args) => service.execute(...args) });
   const ask = (id, awaitAnswer = true, signal) => f.invoke('openchamber_render',
@@ -354,7 +364,7 @@ it('keeps a page waiting through a prompt an agent sent or one queued for after 
   // OpenCode's own scheduler (experimental.schedules) steers its runs in with this marker.
   await hooks.prompt({ sessionID: 'ses_caller', delivery: 'steer', metadata: { schedule: { id: 'sch_1', run: 1, dueAt: 1, late: false } } });
   // The user's queued prompt is delivered after the turn, so it cannot follow the result.
-  await hooks.prompt({ sessionID: 'ses_caller', messageID: 'msg_queued', delivery: 'queue' });
+  await hooks.prompt({ sessionID: 'ses_caller', messageID: 'msg_queued', delivery: 'queue', metadata: { openchamberOrigin: 'user' } });
   service.answerPage({ sessionId: 'ses_caller', callId: 'call_1', summary: 'Layout B' });
   expect(JSON.parse((await waiting).content)).toMatchObject({ data: { answer: { answered: true, summary: 'Layout B' } } });
 
@@ -364,10 +374,10 @@ it('keeps a page waiting through a prompt an agent sent or one queued for after 
   await hooks.prompt({ sessionID: 'ses_caller', delivery: 'steer', metadata: { openchamberOrigin: 'user', openchamber: { promptedBy: { sessionID: ' ' } } } });
   expect(JSON.parse((await closed).content)).toMatchObject({ data: { answer: { answered: false, reason: 'chat' } } });
 
-  // A plain string is not the record session.send writes, so it counts as the user's too.
+  // An invalid sender record leaves the explicit user origin authoritative.
   const plain = ask('call_3');
   await pageWaits.ready('call_3');
-  await hooks.prompt({ sessionID: 'ses_caller', delivery: 'steer', metadata: { openchamber: { promptedBy: 'remote-host/opencode/session:ses_x' } } });
+  await hooks.prompt({ sessionID: 'ses_caller', delivery: 'steer', metadata: { openchamberOrigin: 'user', openchamber: { promptedBy: 'remote-host/opencode/session:ses_x' } } });
   expect(JSON.parse((await plain).content)).toMatchObject({ data: { answer: { answered: false, reason: 'chat' } } });
 
 });
@@ -428,7 +438,7 @@ it('keeps a page waiting through a prompt an agent sent or one queued for after 
       await answered.ready;
       await hooks.prompt({ sessionID: 'ses_1', messageID: 'msg_a', delivery: 'steer', metadata: agent });
       await hooks.prompt({ sessionID: 'ses_1', messageID: 'msg_s', delivery: 'steer', metadata: { schedule: { id: 'sch_1' } } });
-      await hooks.prompt({ sessionID: 'ses_1', messageID: 'msg_q', delivery: 'queue' });
+      await hooks.prompt({ sessionID: 'ses_1', messageID: 'msg_q', delivery: 'queue', metadata: { openchamberOrigin: 'user' } });
       expect(answered.request.signal.aborted).toBe(false);
       expect(answered.answer).toBe(pending);
       releases[0]();
@@ -437,7 +447,7 @@ it('keeps a page waiting through a prompt an agent sent or one queued for after 
       // Moving a queued prompt to steer runs no prompt hook: the inbox event ends the wait, for the user's prompt only.
       const promoted = call('call_2');
       await promoted.ready;
-      await hooks.prompt({ sessionID: 'ses_1', messageID: 'msg_user', delivery: 'queue' });
+      await hooks.prompt({ sessionID: 'ses_1', messageID: 'msg_user', delivery: 'queue', metadata: { openchamberOrigin: 'user' } });
       await hooks.prompt({ sessionID: 'ses_1', messageID: 'msg_agent', delivery: 'queue', metadata: agent });
       await emit('session.inbox.delivery.changed', { inboxID: 'msg_agent', delivery: 'steer' });
       await emit('session.inbox.delivery.changed', { inboxID: 'msg_user', delivery: 'queue' });
@@ -448,11 +458,11 @@ it('keeps a page waiting through a prompt an agent sent or one queued for after 
 
       const closed = call('call_3');
       await closed.ready;
-      await hooks.prompt({ sessionID: 'ses_1', messageID: 'msg_now', delivery: 'steer' });
+      await hooks.prompt({ sessionID: 'ses_1', messageID: 'msg_now', delivery: 'steer', metadata: { openchamberOrigin: 'user' } });
       expect(await closed.result).toEqual({ answered: false, reason: 'chat' });
 
       // A steer the user sent before the card, moved to the queue and back once it waits, ends it too.
-      await hooks.prompt({ sessionID: 'ses_1', messageID: 'msg_early', delivery: 'steer' });
+      await hooks.prompt({ sessionID: 'ses_1', messageID: 'msg_early', delivery: 'steer', metadata: { openchamberOrigin: 'user' } });
       await emit('session.inbox.delivery.changed', { inboxID: 'msg_early', delivery: 'queue' });
       const late = call('call_4');
       await late.ready;
@@ -460,7 +470,7 @@ it('keeps a page waiting through a prompt an agent sent or one queued for after 
       expect(await late.result).toEqual({ answered: false, reason: 'chat' });
 
       // A delivered prompt is forgotten, so a later event for its id ends nothing.
-      await hooks.prompt({ sessionID: 'ses_1', messageID: 'msg_done', delivery: 'queue' });
+      await hooks.prompt({ sessionID: 'ses_1', messageID: 'msg_done', delivery: 'queue', metadata: { openchamberOrigin: 'user' } });
       await emit('session.inbox.delivered', { inboxID: 'msg_done' });
       const delivered = call('call_5');
       await delivered.ready;
@@ -471,8 +481,8 @@ it('keeps a page waiting through a prompt an agent sent or one queued for after 
       expect(await delivered.result).toEqual({ answered: true });
 
       // A deleted session's prompts are forgotten, another session's are kept.
-      await hooks.prompt({ sessionID: 'ses_1', messageID: 'msg_gone', delivery: 'queue' });
-      await hooks.prompt({ sessionID: 'ses_2', messageID: 'msg_kept', delivery: 'queue' });
+      await hooks.prompt({ sessionID: 'ses_1', messageID: 'msg_gone', delivery: 'queue', metadata: { openchamberOrigin: 'user' } });
+      await hooks.prompt({ sessionID: 'ses_2', messageID: 'msg_kept', delivery: 'queue', metadata: { openchamberOrigin: 'user' } });
       await emit('session.deleted', { sessionID: 'ses_1' });
       const forgotten = call('call_6');
       const kept = call('call_7', 'ses_2');
