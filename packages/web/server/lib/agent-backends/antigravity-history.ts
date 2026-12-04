@@ -25,6 +25,7 @@ export function rewindAntigravityHistory(db: SqliteConnection, nativePath: strin
       const metadata = parseProto(z.instanceof(Uint8Array).parse(step.metadata));
       const position = parseProto(z.instanceof(Uint8Array).parse(metadata.get(20)));
       const generation = z.number().parse(position.get(3) ?? 0);
+      db.run('DELETE FROM agy_instruction_state WHERE input_index >= ?', [inputIndex]);
       db.run('DELETE FROM native_history.steps WHERE idx >= ?', [index]);
       db.run('DELETE FROM native_history.gen_metadata WHERE idx >= ?', [generation]);
       db.run('DELETE FROM native_history.executor_metadata WHERE idx >= ?', [generation]);

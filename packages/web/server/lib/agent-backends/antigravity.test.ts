@@ -42,7 +42,7 @@ import { createConversationCatalog } from './conversation-catalog.js';
 const cleanups: Array<() => Promise<void>> = [];
 afterEach(async () => { for (const cleanup of cleanups.splice(0).reverse()) await cleanup(); });
 
-test('ACP sessions retain streamed history and admit an async answer during a running turn', async () => {
+test('ACP sessions retain streamed history and admit an async answer during a running turn', async t => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'openchamber-acp-test-'));
   cleanups.push(() => fs.rm(directory, { recursive: true, force: true }));
   const storage = createConversationStorage(directory);
@@ -168,14 +168,25 @@ test('ACP sessions retain streamed history and admit an async answer during a ru
   await instructions.put(session.id, directory, 'project', 'project instructions: ');
   await backend.send(session.id, { id: 'msg_instructions', text: 'check', files: [], context: [] });
   await backend.wait(session.id, new AbortController().signal);
-  assert.deepEqual(conversationRuntime.messages(session.id, { limit: 1 }).items[0]?.parts.flatMap(part => part.type === 'text' ? [part.text] : []), ['check']);
+  assert.deepEqual((await backend.message(session.id, 'msg_instructions'))?.parts.flatMap(part => part.type === 'text' ? [part.text] : []), ['check']);
   await backend.send(session.id, { id: 'msg_instructions_again', text: 'check again', files: [], context: [] });
   await backend.wait(session.id, new AbortController().signal);
   const promptRecords = (await fs.readFile(path.join(directory, 'agent-backends/antigravity/profile/prompts.jsonl'), 'utf8')).trim().split('\n').map(line => JSON.parse(line));
-  assert.deepEqual(promptRecords.at(-1), { prompt: [{ type: 'text', text: 'check again' }], system: 'project instructions: ' });
-  assert.deepEqual(promptRecords.at(-2), { prompt: [{ type: 'text', text: 'check' }], system: 'project instructions: ' });
+  assert.deepEqual(promptRecords.at(-1), { prompt: [{ type: 'text', text: 'check again' }] });
+  assert.equal(promptRecords.at(-2)?.system, undefined);
+  assert.match(promptRecords.at(-2)?.prompt[0].text, /\[project\]\nproject instructions:/);
+  assert.deepEqual(promptRecords.at(-2)?.prompt[1], { type: 'text', text: 'check' });
   await instructions.remove(session.id, directory, 'project');
   assert.deepEqual(await instructions.read(session.id), []);
+  for (const [id, text] of [['rule_rejected', 'fail'], ['rule_refused', 'refuse'], ['rule_retry', 'retry removal'], ['rule_settled', 'unchanged']] as const) {
+    await backend.send(session.id, { id, text, files: [], context: [] });
+    await backend.wait(session.id, new AbortController().signal);
+  }
+  const removalRequests = (await fs.readFile(path.join(directory, 'agent-backends/antigravity/profile/prompts.jsonl'), 'utf8')).trim().split('\n').slice(-4).map(line => JSON.parse(line));
+  assert.match(removalRequests[0].prompt[0].text, /Instructions for \[project\] no longer apply/);
+  assert.deepEqual(removalRequests[1].prompt[0], removalRequests[0].prompt[0]);
+  assert.deepEqual(removalRequests[2].prompt[0], removalRequests[0].prompt[0]);
+  assert.deepEqual(removalRequests[3].prompt, [{ type: 'text', text: 'unchanged' }]);
   const createdEvents: Array<{ sessionID: string; promptDispatched: boolean }> = [];
   const openCodeService = createOpenChamberSessionService({
     emitSessionCreatedEvent: event => { createdEvents.push(event); },
@@ -288,6 +299,10 @@ test('ACP sessions retain streamed history and admit an async answer during a ru
   });
   cleanups.push(() => host.close());
   const skillFile = path.join(directory, '.agents', 'skills', 'native-host-skill', 'SKILL.md');
+  t.mock.method(os, 'homedir', () => directory);
+  const globalRule = path.join(directory, '.gemini', 'GEMINI.md');
+  await fs.mkdir(path.dirname(globalRule));
+  await fs.writeFile(globalRule, 'GLOBAL_RULE_FIRST');
   await fs.mkdir(path.dirname(skillFile), { recursive: true });
   await fs.writeFile(skillFile, '---\nname: native-host-skill\ndescription: NATIVE_HOST_SKILL\n---\nNative skill body');
   await host.archive.setArchived(session.id, true);
@@ -310,14 +325,23 @@ test('ACP sessions retain streamed history and admit an async answer during a ru
   ]);
   await host.backend.send(injected.id, { id: 'msg_skill_catalog', text: 'skill catalog', files: [], context: [] });
   await host.backend.wait(injected.id, new AbortController().signal);
-  const skillText = (await fs.readFile(path.join(directory, 'agent-backends/antigravity/profile/prompts.jsonl'), 'utf8')).trim().split('\n').map(line => JSON.parse(line)).at(-1)?.system;
+  const catalogRecords = (await fs.readFile(path.join(directory, 'agent-backends/antigravity/profile/prompts.jsonl'), 'utf8')).trim().split('\n').map(line => JSON.parse(line));
+  assert.deepEqual(catalogRecords.at(-1)?.prompt, [{ type: 'text', text: 'skill catalog' }]);
+  const skillText = catalogRecords.at(-2)?.prompt[0].text;
   assert.ok(skillText?.includes(skillFile));
   assert.ok(skillText?.includes('NATIVE_HOST_SKILL'));
+  assert.ok(skillText?.includes('GLOBAL_RULE_FIRST'));
+  await fs.writeFile(globalRule, 'GLOBAL_RULE_UPDATED');
   await fs.writeFile(path.join(directory, 'AGENTS.md'), 'NATIVE_HOST_AGENT_RULE');
   await fs.writeFile(path.join(directory, 'GEMINI.md'), 'NATIVE_HOST_GEMINI_RULE');
   await host.backend.send(injected.id, { id: 'msg_project_rules', text: 'project rules', files: [], context: [] });
   await host.backend.wait(injected.id, new AbortController().signal);
-  const ruleText = (await fs.readFile(path.join(directory, 'agent-backends/antigravity/profile/prompts.jsonl'), 'utf8')).trim().split('\n').map(line => JSON.parse(line)).at(-1)?.system;
+  const ruleRequest = (await fs.readFile(path.join(directory, 'agent-backends/antigravity/profile/prompts.jsonl'), 'utf8')).trim().split('\n').map(line => JSON.parse(line)).at(-1);
+  assert.equal(ruleRequest.system, undefined);
+  const ruleText = ruleRequest.prompt[0].text;
+  assert.ok(!ruleText.includes(skillFile));
+  assert.ok(ruleText.includes('GLOBAL_RULE_UPDATED'));
+  assert.ok(!ruleText.includes('GLOBAL_RULE_FIRST'));
   assert.ok(ruleText?.includes('NATIVE_HOST_AGENT_RULE'));
   assert.ok(ruleText?.includes('NATIVE_HOST_GEMINI_RULE'));
   assert.ok(ruleText?.includes(path.join(directory, 'AGENTS.md')));
@@ -344,7 +368,7 @@ test('ACP sessions retain streamed history and admit an async answer during a ru
     const failedReply: import('@openchamber/sdk/conversations/http').MessageRecord | undefined = (await reopened.messages(session.id, { limit: 1 })).items[0];
     assert.equal(failedReply?.info.role === 'assistant' && failedReply.info.finish, 'error');
   }
-  assert.equal(events.filter(event => event.type === 'session.error').length, 2);
+  assert.equal(events.filter(event => event.type === 'session.error').length, 4);
 });
 
 test('Antigravity keeps five recent idle workers and retains running sessions until completion', { timeout: 15_000 }, async context => {

@@ -23,6 +23,7 @@ import { createAntigravityStorage, type StoredConversation } from './antigravity
 import type { MessageListOptions } from '@openchamber/sdk/conversations/http';
 import type { ConversationStorage } from './conversation-storage.js';
 import { acpSession } from '@openchamber/sdk/conversations/antigravity';
+import { instructionUpdateForInput } from './antigravity-instructions.js';
 import { rewindAntigravityHistory } from './antigravity-history.js';
 import { OpenChamberControlError } from '../openchamber-control/error.js';
 import { copyAntigravityDatabase, copyAntigravityHistory, FORK_NOTICE } from './antigravity-fork.js';
@@ -38,7 +39,7 @@ interface Options {
   mcpServers(sessionID: string): McpServer[];
   reassignSession(from: string, to: string): void;
   initializeSession(sessionID: string, directory: string, source?: { id: string; directory: string }): Promise<void>;
-  readInstructions(sessionID: string): Promise<Array<{ text: string }>>;
+  readInstructions(sessionID: string): Promise<Array<{ key: string; text: string }>>;
   onUserInput?(sessionID: string, directory: string): void;
   publish(event: AcpConversationEvent): void;
   registerSession?(sessionID: string, previousID?: string): void;
@@ -47,14 +48,13 @@ interface Options {
 const settingsSchema = z.object({ binary: z.string().default('agy') });
 const MAX_RESIDENT_SESSIONS = 5;
 const errorMessage = (cause: unknown) => cause instanceof Error ? cause.message : String(cause);
-type ResidentSession = { nativeID: string; instructions?: string };
 
 export function createAntigravityBackend(options: Options) {
   const root = path.join(options.dataDir, 'agent-backends', 'antigravity');
   const conversations = new Map<string, StoredConversation>();
   const active = new Map<string, AcpTurn>();
   const prompts = new Map<string, Promise<unknown>>();
-  const loaded = new Map<string, ResidentSession>();
+  const loaded = new Map<string, string>();
   const inUse = new Map<string, number>();
   let connection: Promise<ClientSideConnection> | undefined;
   let process: ReturnType<typeof spawn> | undefined;
@@ -165,23 +165,20 @@ export function createAntigravityBackend(options: Options) {
     })().catch(cause => { connection = undefined; throw cause; });
   };
   const releaseIdleSessions = async (acp: ClientSideConnection, currentID?: string) => {
-    for (const [id, { nativeID }] of loaded) {
+    for (const [id, nativeID] of loaded) {
       if (loaded.size <= MAX_RESIDENT_SESSIONS) break;
       if (id === currentID || active.has(id) || inUse.has(id)) continue;
       await acp.closeSession({ sessionId: nativeID });
       loaded.delete(id);
     }
   };
-  const withSession = async <T>(session: AcpConversation, operation: (acp: ClientSideConnection, resident: ResidentSession) => Promise<T>): Promise<T> => {
+  const withSession = async <T>(session: AcpConversation, operation: (acp: ClientSideConnection) => Promise<T>): Promise<T> => {
     const acp = await connect();
     inUse.set(session.id, (inUse.get(session.id) ?? 0) + 1);
     try {
-      let resident = loaded.get(session.id);
-      if (!resident) {
+      if (!loaded.has(session.id)) {
         const selected = session.config.filter(option => option.category === 'model' || option.category === 'thought_level');
-        const instructions = session.draft ? undefined : (await options.readInstructions(session.id)).map(item => item.text).join('\n\n');
-        const state = await acp.loadSession({ sessionId: session.nativeID, cwd: session.directory, mcpServers: options.mcpServers(session.id), ...instructions !== undefined && { _meta: { antigravity: { systemPrompt: { append: instructions } } } } });
-        resident = { nativeID: session.nativeID, ...instructions !== undefined && { instructions } };
+        const state = await acp.loadSession({ sessionId: session.nativeID, cwd: session.directory, mcpServers: options.mcpServers(session.id) });
         session.config = state.configOptions ?? [];
         for (const category of ['model', 'thought_level']) {
           const option = selected.find(item => item.category === category);
@@ -189,8 +186,8 @@ export function createAntigravityBackend(options: Options) {
         }
       }
       loaded.delete(session.id);
-      loaded.set(session.id, resident);
-      return await operation(acp, resident);
+      loaded.set(session.id, session.nativeID);
+      return await operation(acp);
     } finally {
       const count = (inUse.get(session.id) ?? 0) - 1;
       if (count) inUse.set(session.id, count);
@@ -208,7 +205,7 @@ export function createAntigravityBackend(options: Options) {
     const now = Date.now();
     const session: StoredConversation = { id, nativeID: native.sessionId, directory, title: 'New session', created: now, updated: now, draft: true, config: native.configOptions ?? [], turns: [], forms: [] };
     conversations.set(id, session);
-    loaded.set(id, { nativeID: native.sessionId });
+    loaded.set(id, native.sessionId);
     await save(session);
     options.registerSession?.(session.id);
     await releaseIdleSessions(acp, id);
@@ -246,14 +243,12 @@ export function createAntigravityBackend(options: Options) {
     const restoredNotice = await commitRevert(sessionID);
     if (restoredNotice) input = { ...input, context: [restoredNotice, ...input.context] };
     const session = await get(sessionID);
-    return withSession(session, async (acp, resident) => {
+    return withSession(session, async acp => {
       if (steerOnly && !active.has(sessionID)) return stage();
+      let instructionUpdate: ReturnType<typeof instructionUpdateForInput>;
       if (!active.has(sessionID)) {
-        const instructions = (await options.readInstructions(sessionID)).map(item => item.text).join('\n\n');
-        if (resident.instructions !== instructions) {
-          await acp.resumeSession({ sessionId: session.nativeID, cwd: session.directory, mcpServers: options.mcpServers(sessionID), _meta: { antigravity: { systemPrompt: { append: instructions } } } });
-          resident.instructions = instructions;
-        }
+        const entries = await options.readInstructions(sessionID);
+        instructionUpdate = options.storage.session(sessionID, db => instructionUpdateForInput(db, entries));
       }
       if (source === 'user') options.onUserInput?.(sessionID, session.directory);
       let turn = active.get(sessionID);
@@ -291,11 +286,19 @@ export function createAntigravityBackend(options: Options) {
         if (file.mime.startsWith('image/') && data) prompt.push({ type: 'image', mimeType: file.mime, data: z.string().parse(data[2]) });
         else prompt.push({ type: 'resource_link', uri: file.url, name: file.filename ?? file.url, mimeType: file.mime });
       }
+      if (instructionUpdate) {
+        const { text, hashes } = instructionUpdate;
+        prompt.unshift({ type: 'text', text });
+        options.storage.session(sessionID, db => db.run('INSERT INTO agy_instruction_state(input_index, hashes) VALUES (?, ?)', [accepted.nativeIndex, hashes]));
+      }
       const responding: Promise<void> = acp.prompt({ sessionId: session.nativeID, prompt }).then((response): TurnResult => response.stopReason === 'end_turn'
         ? { outcome: 'succeeded', stopReason: response.stopReason }
         : response.stopReason === 'cancelled' ? { outcome: 'interrupted', stopReason: response.stopReason }
           : { outcome: 'failed', stopReason: response.stopReason, error: { type: 'AntigravityStop', message: response.stopReason } },
       (cause): TurnResult => ({ outcome: 'failed', error: { type: 'AntigravityError', message: errorMessage(cause) } })).then(async result => {
+        if (instructionUpdate && result.outcome === 'failed') {
+          options.storage.session(sessionID, db => db.run('DELETE FROM agy_instruction_state WHERE input_index = ?', [accepted.nativeIndex]));
+        }
         if (prompts.get(sessionID) !== responding) return;
         turn.completed = Date.now();
         Object.assign(turn, result);
@@ -352,15 +355,15 @@ export function createAntigravityBackend(options: Options) {
     await ready;
     const session = options.storage.catalog.get(id);
     if (session?.backendID !== 'antigravity') throw Object.assign(new Error('Conversation not found'), { status: 404 });
-    const resident = loaded.get(id);
-    if (resident) {
+    const nativeID = loaded.get(id);
+    if (nativeID) {
       const acp = await connect();
       const pending = prompts.get(id);
       if (pending) {
-        await acp.cancel({ sessionId: resident.nativeID });
+        await acp.cancel({ sessionId: nativeID });
         await pending;
       }
-      if (loaded.has(id)) await acp.closeSession({ sessionId: resident.nativeID });
+      if (loaded.has(id)) await acp.closeSession({ sessionId: nativeID });
       loaded.delete(id);
     }
     await options.turnDiffs.remove(id);
@@ -432,7 +435,7 @@ export function createAntigravityBackend(options: Options) {
         session.id = id;
         options.registerSession?.(id, previous);
         conversations.set(id, session);
-        loaded.set(id, { nativeID: session.nativeID });
+        loaded.set(id, session.nativeID);
         history().rename(previous, id);
       }
       session.draft = false;

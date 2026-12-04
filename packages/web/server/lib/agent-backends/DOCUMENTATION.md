@@ -159,9 +159,10 @@ worker; removing a released session uses the stored record directly.
   behavior. Current tool definitions supply invocation names and schemas. Native
   default prompt components remain excluded. The server build copies the prompt
   as a runtime text asset. Project rules, the skill catalog and host instructions
-  use `_meta.antigravity.systemPrompt.append` on session load or resume. They are
-  refreshed between turns when changed; user prompts contain only the current
-  input and its attached context. Native system context survives compaction.
+  are named context entries before the first user input. Later inputs carry only
+  changed entries and explicit removals. Initial and updated values share the
+  same message role. Instruction fingerprints follow native input positions so
+  forks and rewinds compare against the retained history.
 - Each native session receives an opaque MCP credential. HTTP headers identify
   direct calls, and Code Mode forwards that credential in nested request metadata.
   Model arguments cannot choose the conversation identity.
@@ -237,12 +238,12 @@ worker; removing a released session uses the stored record directly.
   select that same service. Native scheduled runs use the host's worktree
   lifecycle; goal mode remains an OpenCode capability.
 - Session instructions are stored by the host. The OpenCode adapter delivers
-  instruction entries; Antigravity receives their current text with each prompt.
+  instruction entries; Antigravity delivers changes at turn boundaries.
   A user's direct message settles pending page and secret cards. Synthetic queue
   and scheduler messages leave those cards waiting.
-- Antigravity receives project `AGENTS.md` and `GEMINI.md` contents with each
-  prompt, ordered from the repository root to the session directory. Without a
-  repository, only the session directory is read. Entries identify the source
+- Antigravity receives user-wide rules from `~/.gemini/GEMINI.md`, followed by
+  project `AGENTS.md` and `GEMINI.md` files from the repository root to the session
+  directory. Outside a repository, project rules come from the session directory. Entries identify the source
   path and directory scope. The host owns this injection because the custom
   agent excludes default prompt components. OpenCode loads its rules natively.
 - File-backed skills use the host's filesystem discovery and configured skill

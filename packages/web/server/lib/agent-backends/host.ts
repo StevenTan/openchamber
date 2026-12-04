@@ -45,7 +45,7 @@ interface Options {
   hub: ConversationEventHub;
   openCodeClient(directory?: string, requestFetch?: typeof fetch): OpenCodeClient;
   initializeSession(sessionID: string, directory: string, source?: { id: string; directory: string }): Promise<void>;
-  readInstructions(sessionID: string): Promise<Array<{ text: string }>>;
+  readInstructions(sessionID: string): Promise<Array<{ key: string; text: string }>>;
   onUserInput(sessionID: string, directory: string): void;
   processForwardedEventPayload?: ForwardEventPayload;
   skillDirectories?(): readonly string[];
@@ -79,7 +79,7 @@ export function createAgentBackendHost(options: Options) {
     readInstructions: async sessionID => {
       const session = await backend.get(sessionID);
       const skills = await listConversationSkills(session.directory, options.skillDirectories?.());
-      return [...await options.readInstructions(sessionID), ...await readProjectRules(session.directory), { text: conversationSkillGuidance(skills) }];
+      return [...await options.readInstructions(sessionID), ...await readProjectRules(session.directory), { key: 'skills', text: conversationSkillGuidance(skills) }];
     },
     turnDiffs,
     reassignSession: identity.reassign,
@@ -181,7 +181,7 @@ export function createAgentBackendHost(options: Options) {
 export function createManagedAgentBackendHost(options: Omit<Options, 'initializeSession' | 'readInstructions'> & {
   initializePermission(sessionID: string, source?: { id: string; directory: string }): Promise<void>;
   syncKnowledge: ReturnType<typeof createManagedSessionKnowledgeRuntime>['sync'];
-  readInstructions(sessionID: string): Promise<Array<{ text: string }>>;
+  readInstructions(sessionID: string): Promise<Array<{ key: string; text: string }>>;
 }) {
   const host = createAgentBackendHost({
     ...options,

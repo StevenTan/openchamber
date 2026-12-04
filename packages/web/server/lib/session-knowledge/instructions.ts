@@ -21,7 +21,7 @@ export function createSessionInstructions(dataDir: string, deliver: {
       let names: string[];
       try { names = await fs.readdir(path.join(root, sessionID)); }
       catch (error) { if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return []; throw error; }
-      return Promise.all(names.sort().map(async name => ({ text: await fs.readFile(path.join(root, sessionID, name), 'utf8') })));
+      return Promise.all(names.sort().map(async name => ({ key: decodeURIComponent(name.slice(0, -4)), text: await fs.readFile(path.join(root, sessionID, name), 'utf8') })));
     },
   };
 }

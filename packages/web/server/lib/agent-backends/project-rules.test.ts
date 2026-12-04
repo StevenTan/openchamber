@@ -7,6 +7,7 @@ import { readProjectRules } from './project-rules.js';
 
 test('project rules retain repository and directory scope with current file contents', async t => {
   const outside = await fs.mkdtemp(path.join(os.tmpdir(), 'project-rules-'));
+  t.mock.method(os, 'homedir', () => outside);
   t.after(() => fs.rm(outside, { recursive: true, force: true }));
   const root = path.join(outside, 'repo');
   const directory = path.join(root, 'src');

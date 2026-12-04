@@ -44,6 +44,7 @@ export function createConversationStorage(dataDir: string) {
           UNIQUE(session_id, id)
         );
         CREATE INDEX IF NOT EXISTS turn_model ON turns(session_id, model_id, sequence);
+        CREATE TABLE IF NOT EXISTS agy_instruction_state (input_index INTEGER PRIMARY KEY, hashes TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS context_inputs (id TEXT PRIMARY KEY, data TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS patch_contents (id TEXT PRIMARY KEY, data BLOB NOT NULL);`);
       initializeMessages(db);
