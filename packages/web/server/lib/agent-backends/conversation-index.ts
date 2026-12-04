@@ -82,6 +82,7 @@ export function createConversationIndex(db: SqliteConnection) {
   };
   return {
     get, save, project,
+    hasOwnedTitle: (id: string) => owned(id).title !== undefined,
     async createDelegated(id: string, delegation: NonNullable<Owned['delegation']>, create: () => Promise<Session>) {
       pendingDelegations.set(id, delegation);
       try { return await create(); }

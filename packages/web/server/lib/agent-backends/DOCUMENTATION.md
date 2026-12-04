@@ -263,6 +263,12 @@ normalized session. Backend events can update model, token and activity fields
 without replacing those host values. The same projection applies to replayed
 events, so reconnecting clients observe the indexed metadata.
 
+An unnamed Antigravity chat sends its first user text to a separate Hydrogen
+Low ACP session for naming. Only the resulting title enters the host catalog.
+The naming session has no MCP servers. After the request it is closed and its
+native history and artifacts are deleted. An explicit title takes precedence
+over a pending naming request.
+
 ## Boundaries
 
 Antigravity retains the five most recently used native sessions. Above that

@@ -29,6 +29,7 @@ import { OpenChamberControlError } from '../openchamber-control/error.js';
 import { copyAntigravityDatabase, copyAntigravityHistory, FORK_NOTICE } from './antigravity-fork.js';
 import type { ConversationRuntime } from './conversation-runtime.js';
 import { antigravityChunk } from './antigravity-events.js';
+import { createAntigravityTitles } from './antigravity-title.js';
 
 interface Options {
   dataDir: string;
@@ -54,6 +55,8 @@ export function createAntigravityBackend(options: Options) {
   const conversations = new Map<string, StoredConversation>();
   const active = new Map<string, AcpTurn>();
   const prompts = new Map<string, Promise<unknown>>();
+  const titles = createAntigravityTitles();
+  const titleTasks = new Map<AbortController, Promise<void>>();
   const loaded = new Map<string, string>();
   const inUse = new Map<string, number>();
   let connection: Promise<ClientSideConnection> | undefined;
@@ -110,6 +113,7 @@ export function createAntigravityBackend(options: Options) {
     if (turn) history().save(session, turn);
   };
   const update = async (notification: SessionNotification) => {
+    if (titles.update(notification)) return;
     const session = [...conversations.values()].find(item => item.nativeID === notification.sessionId);
     if (!session) return;
     if (notification.update.sessionUpdate === 'config_option_update') session.config = notification.update.configOptions;
@@ -315,6 +319,22 @@ export function createAntigravityBackend(options: Options) {
         await releaseIdleSessions(acp);
       });
       prompts.set(sessionID, responding);
+      if (source === 'user' && !input.role && accepted.nativeIndex === 0 && input.text.trim() && session.title === 'New session' && !options.storage.catalog.hasOwnedTitle(sessionID)) {
+        const available = model?.type === 'select' && model.options.some(option => 'group' in option
+          ? option.options.some(item => item.value === 'gemini-4-hydrogen') : option.value === 'gemini-4-hydrogen');
+        if (!available) return input.id;
+        const controller = new AbortController();
+        const task = (async () => {
+          const title = await titles.generate(acp, input.text, path.join(root, 'profile', 'antigravity-acp'), await launch(), controller.signal);
+          if (!title || !conversations.has(sessionID) || options.storage.catalog.hasOwnedTitle(sessionID)) return;
+          session.title = title;
+          options.storage.catalog.change(sessionID, acpSession(session), { title });
+          await save(session);
+          options.publish({ type: 'session', session });
+        })().catch(() => { console.warn('[Antigravity] Automatic session naming did not complete'); });
+        titleTasks.set(controller, task);
+        void task.finally(() => titleTasks.delete(controller));
+      }
       return input.id;
     });
   };
@@ -322,6 +342,8 @@ export function createAntigravityBackend(options: Options) {
     const acp = connection && await connection;
     if (acp) await Promise.all([...active.keys()].map(async id => acp.cancel({ sessionId: (await get(id)).nativeID })));
     await Promise.all(prompts.values());
+    for (const controller of titleTasks.keys()) controller.abort();
+    await Promise.all(titleTasks.values());
     if (process && process.exitCode === null) { const exited = once(process, 'exit'); process.kill(); await exited; }
     process = undefined;
     connection = undefined;

@@ -86,7 +86,7 @@ export const AssistantTurnFooter = ({
                             {footerAgentName ? (
                                 <span data-fact-priority="1" className="message-footer__fact">
                                     <span className="opacity-60" aria-hidden>·</span>
-                                    {footerAgentName}
+                                    {footerProviderID === 'antigravity' && footerAgentName === 'antigravity' ? 'Antigravity' : footerAgentName}
                                 </span>
                             ) : null}
                             {turnDurationText ? (
