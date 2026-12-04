@@ -46,19 +46,21 @@ const match = (value: string, pattern: string) => {
 };
 const evaluate = (action: string, resource: string, rules: readonly ToolPermissionRule[]) =>
   rules.findLast(rule => match(action, rule.action) && match(resource, rule.resource))?.effect ?? 'ask';
+export const toolPermissionDenied = (action: string, resource: string, rules: readonly ToolPermissionRule[]) =>
+  evaluate(action, resource, rules) === 'deny';
 
 export function createToolPermissions({ file, readPolicy, publish }: Options) {
   const grants = fs.existsSync(file) ? z.record(z.string(), z.array(rule)).parse(JSON.parse(fs.readFileSync(file, 'utf8'))) : {};
   const pending = new Map<string, Pending>();
   const effect = (input: ToolPermissionInput, policy: ToolPermissionPolicy) => {
-    if (input.resources.some(resource => evaluate(input.action, resource, policy.rules) === 'deny')) return 'deny';
+    if (input.resources.some(resource => toolPermissionDenied(input.action, resource, policy.rules))) return 'deny';
     const rules = [...policy.rules, ...policy.savedRules ?? [], ...grants[policy.projectDirectory] ?? []];
     return input.resources.every(resource => evaluate(input.action, resource, rules) === 'allow') ? 'allow' : 'ask';
   };
   const session = async (sessionID: string): Promise<ToolPermissionSession> => {
     const policy = await readPolicy(sessionID);
     return { directory: policy.directory, projectDirectory: policy.projectDirectory,
-      denied: (action, resource) => evaluate(action, resource, policy.rules) === 'deny',
+      denied: (action, resource) => toolPermissionDenied(action, resource, policy.rules),
       assert: async (input, signal) => {
       signal.throwIfAborted();
       const decision = effect(input, policy);

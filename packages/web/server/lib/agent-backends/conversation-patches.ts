@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { deflateSync, inflateSync } from 'node:zlib';
 import { z } from 'zod';
-import type { MessageRecord } from '@openchamber/sdk/conversations/http';
+import type { Part } from '@openchamber/sdk/conversations/model';
 import type { SqliteConnection } from '../message-search/sqlite.js';
 
 const fileSchema = z.object({ patch: z.string().optional(), patchRef: z.string().optional(), patchHeader: z.string().optional(), patchChars: z.number().optional() }).catchall(z.json());
@@ -40,26 +40,22 @@ export function readPatches(db: SqliteConnection, files: readonly PatchFile[]): 
   });
 }
 
-export function storeMessagePatches(db: SqliteConnection, record: MessageRecord): MessageRecord {
-  return { ...record, parts: record.parts.map(part => {
-    if (part.type !== 'tool' || part.state.status === 'pending' || !part.state.metadata?.openchamberActivityID || !part.state.metadata.files) return part;
-    return { ...part, state: { ...part.state, metadata: { ...part.state.metadata, files: storePatches(db, patchFilesSchema.parse(part.state.metadata.files)) } } };
-  }) };
+export function storePartPatches(db: SqliteConnection, part: Part): Part {
+  if (part.type !== 'tool' || part.state.status === 'pending' || !part.state.metadata?.openchamberActivityID || !part.state.metadata.files) return part;
+  return { ...part, state: { ...part.state, metadata: { ...part.state.metadata, files: storePatches(db, patchFilesSchema.parse(part.state.metadata.files)) } } };
 }
 
-export function readMessagePatches(db: SqliteConnection, record: MessageRecord, whole: boolean): MessageRecord {
-  return { ...record, parts: record.parts.map(part => {
-    if (part.type !== 'tool' || part.state.status === 'pending' || !part.state.metadata?.openchamberActivityID || !part.state.metadata.files) return part;
-    const files = patchFilesSchema.parse(part.state.metadata.files);
-    const chars = files.reduce((sum, file) => sum + (file.patchChars ?? 0), 0);
-    const metadata = { ...part.state.metadata };
-    if (whole || chars <= 40_000) {
-      metadata.files = readPatches(db, files);
-      delete metadata.openchamberContentShell;
-    } else {
-      metadata.files = files.map(({ patchRef: _ref, patchHeader: _header, patchChars: _chars, ...file }) => file);
-      metadata.openchamberContentShell = { chars };
-    }
-    return { ...part, state: { ...part.state, metadata } };
-  }) };
+export function readPartPatches(db: SqliteConnection, part: Part, whole: boolean): Part {
+  if (part.type !== 'tool' || part.state.status === 'pending' || !part.state.metadata?.openchamberActivityID || !part.state.metadata.files) return part;
+  const files = patchFilesSchema.parse(part.state.metadata.files);
+  const chars = files.reduce((sum, file) => sum + (file.patchChars ?? 0), 0);
+  const metadata = { ...part.state.metadata };
+  if (whole || chars <= 40_000) {
+    metadata.files = readPatches(db, files);
+    delete metadata.openchamberContentShell;
+  } else {
+    metadata.files = files.map(({ patchRef: _ref, patchHeader: _header, patchChars: _chars, ...file }) => file);
+    metadata.openchamberContentShell = { chars };
+  }
+  return { ...part, state: { ...part.state, metadata } };
 }

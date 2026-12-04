@@ -1,3 +1,4 @@
+import { createAgentCollaboration } from './collaboration.js';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { isString } from '../shared/guards.js';
@@ -48,12 +49,14 @@ interface Options {
   onUserInput(sessionID: string, directory: string): void;
   processForwardedEventPayload?: ForwardEventPayload;
   skillDirectories?(): readonly string[];
+  readSubagentMaxDepth?(): Promise<number | undefined>;
   queue: ReturnType<typeof createMessageQueueRuntime>;
   onSessionEvent?(event: SyncEvent): void;
 }
 export function createAgentBackendHost(options: Options) {
   const storage = createConversationStorage(options.dataDir);
-  const history = createConversationRuntime(storage, (events, directory) => stream.publish(events, directory), (id, status) => options.queue.sessionStatus(id, status.type === 'idle' ? 'idle' : 'busy'), options.onUserInput);
+  const onUserInput = (id: string, directory: string) => { collaboration.userInput(id); options.onUserInput(id, directory); };
+  const history = createConversationRuntime(storage, (events, directory) => stream.publish(events, directory), (id, status) => options.queue.sessionStatus(id, status.type === 'idle' ? 'idle' : 'busy'), onUserInput, (event, owner) => collaboration.observe(event, owner));
   const stream = createConversationStream(options.hub, options.processForwardedEventPayload, event => {
     const recorded = storage.catalog.record(event);
     history.record(recorded);
@@ -70,6 +73,7 @@ export function createAgentBackendHost(options: Options) {
   const turnDiffs = createTurnDiffRuntime(options.dataDir, storage);
   const backend = createAntigravityBackend({
     ...options,
+    onUserInput,
     storage,
     runtime: history,
     readInstructions: async sessionID => {
@@ -105,8 +109,20 @@ export function createAgentBackendHost(options: Options) {
   const catalog = createConversationCatalog(storage.catalog, { opencode: createOpenCodeAdapter(history, (directory, requestFetch) => options.openCodeClient(directory, requestFetch ?? conversationFetch)), antigravity: createAntigravityAdapter(backend) }, stream.publish);
   const registry = createBackendRegistry(catalog.adapters, owners, backend.ready, catalog.list);
   const input = createConversationInput({ queue: options.queue, runtime: history, api: (sessionID, directory) => registry.forSession(sessionID).conversations({ directory, fetch: conversationFetch }), publish: stream.publish });
+  const collaboration: ReturnType<typeof createAgentCollaboration> = createAgentCollaboration({
+    storage, input, initialize: options.initializeSession, readSubagentMaxDepth: options.readSubagentMaxDepth,
+    api: (id, directory) => registry.forSession(id).conversations({ directory, fetch: conversationFetch }),
+    abortTools: id => options.tools().abortSession(id),
+    activeModel: id => {
+      const messageID = history.owner(id)?.messageID;
+      const info = messageID ? storage.messageInfo(id, messageID) : undefined;
+      return info?.role === 'assistant' && info.providerID && info.modelID ? { providerID: info.providerID, id: info.modelID, ...info.variant && { variant: info.variant } } : undefined;
+    },
+    nativeParent: async (sessionID, directory) => (await options.openCodeClient(directory, conversationFetch).session.get({ sessionID })).parentID,
+  });
   const applicationDirectory = (sessionID: string) => backend.lookup(sessionID)?.directory;
   const toolOptions = {
+    collaborate: collaboration.collaborate,
     turnDiffs,
     applicationContext: (request: Parameters<typeof resolveOpenCodeMcpContext>[0]) => {
       const context = identity.resolve(request) ?? resolveOpenCodeMcpContext(request);

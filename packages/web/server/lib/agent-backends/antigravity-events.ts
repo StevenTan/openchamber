@@ -25,7 +25,7 @@ export function antigravityEvents(event: Exclude<AcpConversationEvent, { type: '
   if (event.type === 'session') {
     const info = acpSession(session);
     return [event.created ? { type: 'session.created', properties: { info } } : {
-      type: 'session.patched', properties: { sessionID: info.id, patch: { title: info.title, ...info.model && { model: info.model }, time: { ...info.time, archived: session.archived ?? null }, tokens: info.tokens, ...info.metadata && { metadata: info.metadata }, revert: session.revert ?? null } },
+      type: 'session.patched', properties: { sessionID: info.id, patch: { title: info.title, ...info.outcome && { outcome: info.outcome }, ...info.model && { model: info.model }, time: { ...info.time, archived: session.archived ?? null }, tokens: info.tokens, ...info.metadata && { metadata: info.metadata }, revert: session.revert ?? null } },
     }];
   }
   return [];

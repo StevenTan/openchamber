@@ -23,6 +23,14 @@ export const SESSION_DEFAULTS_SEARCH_ITEMS: readonly SettingsSearchItem[] = [
     keywords: ['agent', 'new sessions'],
   },
   {
+    id: 'sessions.subagent-max-depth',
+    page: 'sessions',
+    titleKey: 'settings.openchamber.defaults.field.subagentMaxDepth',
+    descriptionKey: 'settings.openchamber.defaults.field.subagentMaxDepthInfo',
+    keywords: ['subagent', 'nesting', 'depth', 'agent', '子代理', '层级'],
+    isAvailable: (ctx) => !ctx.isVSCode,
+  },
+  {
     id: 'sessions.chats-default-model',
     page: 'sessions',
     titleKey: 'settings.openchamber.defaults.field.chatsDefaultModel',

@@ -18,6 +18,10 @@ export function registerAgentBackendRoutes(app: Application, express: Pick<Expre
   app.post(`${base}/authentication/cancel`, async (_req, res) => res.json(await backend.cancelAuthentication()));
   app.post(`${base}/logout`, async (_req, res) => res.json(await backend.logout()));
   app.get(`${base}/sessions`, async (req, res) => res.json(await backend.list(z.string().optional().parse(req.query.directory))));
+  app.post(`${base}/sessions/delete`, express.json({ limit: '1mb' }), async (req, res) => {
+    const { ids, blocked } = z.object({ ids: z.array(z.string().min(1)), blocked: z.array(z.string()) }).parse(req.body);
+    res.json(await backend.removeBatch(ids, blocked));
+  });
   app.get<unknown, { id: string }>(`${base}/sessions/:id`, async (req, res) => res.json(await backend.get(req.params.id)));
   app.get(`${base}/directory`, async (req, res) => {
     const { directory } = directoryInput.parse(req.query);

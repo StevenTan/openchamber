@@ -11,6 +11,7 @@ export function createOpenCodeInput(client: OpenCodeClient, runtime: Conversatio
       input = { ...input, metadata: inputMetadata(input.metadata, source) };
       for (const context of input.context) await client.session.synthetic({ sessionID: id, ...context, metadata: inputMetadata(context.metadata, context.origin ?? 'host'), resume: false });
       await client.session.prompt({ sessionID: id, id: input.id, text: input.text, files: files(input.files), agents: input.agents.length ? input.agents.map(agent => ({ name: agent.name, ...agent.mention !== undefined && { mention: agent.mention } })) : undefined, skills: input.skills.length ? input.skills : undefined, metadata: input.metadata, delivery: input.delivery });
+      if (source === 'user') runtime.userInput(id, directory ?? '');
       runtime.admit(id, input, 'user', directory);
       return input.id;
     },

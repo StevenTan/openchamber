@@ -13,7 +13,7 @@ const spacesSchema = z.object({ spaces: z.array(z.object({ id: z.string(), name:
 
 export function createOpenCodeConversations({ client, directory }: ConversationContextOptions & { client: OpenCodeClient }, history: ConversationRuntime): ConversationApi {
   return {
-    create: async input => projectSession(await client.session.create({ id: input.id, title: input.title, agent: input.agent, model: input.model ? { id: input.model.id, providerID: input.model.providerID, ...input.model.variant != null && { variant: input.model.variant } } : undefined, metadata: input.metadata, location: directory ? { directory } : undefined })),
+    create: async input => projectSession(await client.session.create({ permissions: input.permissions, id: input.id, title: input.title, agent: input.agent, model: input.model ? { id: input.model.id, providerID: input.model.providerID, ...input.model.variant != null && { variant: input.model.variant } } : undefined, metadata: input.metadata, location: directory ? { directory } : undefined })),
     async list(input) {
       const page = await client.session.list({ directory: input.global ? undefined : directory, limit: input.limit ?? 100, order: input.order, search: input.search, cursor: input.cursor, parentID: input.parentID });
       return { sessions: page.data.map(projectSession), cursor: cursor(page.cursor), ...spacesSchema.parse(page) };
@@ -61,8 +61,9 @@ export function createOpenCodeConversations({ client, directory }: ConversationC
     stageRevert: (id, messageID) => client.session.revert.stage({ sessionID: id, messageID }),
     clearRevert: async id => { await client.session.revert.clear({ sessionID: id }); },
     commitRevert: async id => { await client.session.revert.commit({ sessionID: id }); },
-    async fork(id, before) {
+    async fork(id, before, _metadata, register) {
       const child = projectSession(await client.session.fork({ sessionID: id, before }));
+      register?.(child);
       const messages = async (sessionID: string, after?: string) => {
         const page = await client.message.list({ sessionID, limit: 100, order: after ? undefined : 'asc', cursor: after });
         return { items: projectMessages(page.data, sessionID).map(item => ({ info: item.message, parts: item.parts })), cursor: cursor(page.cursor) };

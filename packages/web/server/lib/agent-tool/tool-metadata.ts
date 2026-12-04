@@ -1,3 +1,4 @@
+import { isCollaborationTool } from './collaboration-tools.js';
 import { Schema } from 'effect';
 import {
   OPENCHAMBER_WEB_ACTION_DEFINITIONS, OPENCHAMBER_MEMORY_ACTION_DEFINITIONS,
@@ -18,6 +19,7 @@ const titles = Object.fromEntries([
 
 
 export function toolResultMetadata(namespace: string, name: string, value: Schema.Json, args: Schema.Json): Schema.JsonObject {
+  if (namespace === 'openchamber' && isCollaborationTool(name)) return name === 'spawn_agent' ? object({ sessionID: object(value).agent_id, status: 'running' }) : {};
   if (namespace === 'openchamber' && name === 'execute') return {};
   if (namespace === 'file') return {};
   if (namespace === 'request') return object({ questionID: object(value).question_id });

@@ -1239,6 +1239,7 @@ async function cleanupReviewMetadataBeforeDelete(
   directory?: string | null,
   expectedRuntimeKey?: string,
   temporarySideChatIDs?: ReadonlySet<string>,
+  batchIDs?: ReadonlySet<string>,
 ): Promise<void> {
   if (isStaleRuntime(expectedRuntimeKey)) return
   let session: Session
@@ -1252,7 +1253,7 @@ async function cleanupReviewMetadataBeforeDelete(
   const sideChatIDs = getSideChatSessionIDs(session);
   if (sideChatIDs.length) {
     const { discardSideChat } = await import('@/lib/sideChats');
-    const ids = temporarySideChatIDs ? sideChatIDs.filter((id) => temporarySideChatIDs.has(id)) : sideChatIDs;
+    const ids = sideChatIDs.filter(id => !batchIDs?.has(id) && (!temporarySideChatIDs || temporarySideChatIDs.has(id)));
     const results = await Promise.allSettled(ids.map((id) => discardSideChat(id, directory ?? session.directory, expectedRuntimeKey ?? getRuntimeKey(), temporarySideChatIDs)));
     const failures = results.filter((result) => result.status === 'rejected');
     if (failures.length) throw new AggregateError(failures.map((result) => result.reason), 'Could not clean up temporary side chats');
@@ -1281,7 +1282,7 @@ async function cleanupReviewMetadataBeforeDelete(
   }
 
   const btwSessionID = getBtwSessionID(session)
-  if (btwSessionID) {
+  if (btwSessionID && !batchIDs?.has(btwSessionID)) {
     try {
       if (isStaleRuntime(expectedRuntimeKey)) return
       await deleteSession(btwSessionID, { expectedRuntimeKey })
@@ -1464,6 +1465,44 @@ export type DeleteSessionsOptions = {
   expectedRuntimeKey?: string
 }
 
+async function deleteBackendBatch(
+  remove: NonNullable<typeof conversationClient.deleteSessionBatch>,
+  selected: string[],
+  expectedRuntimeKey: string,
+) {
+  const directories = new Map(selected.map(id => [id, getSessionDirectory(id)]))
+  const selectedIDs = new Set(selected)
+  const blocked = new Map<string, Error>()
+  const noConfirmation = { deletedIds: [], failedIds: selected }
+  for (const id of selected) {
+    if (isStaleRuntime(expectedRuntimeKey)) return noConfirmation
+    const session = findLiveSession(id) ?? getGlobalSessionSnapshot(id)
+    if (session && !hasLinkedSessionCleanup(session)) continue
+    try {
+      await cleanupReviewMetadataBeforeDelete(id, directories.get(id), expectedRuntimeKey, undefined, selectedIDs)
+    } catch (error) {
+      blocked.set(id, toError(error))
+    }
+  }
+  if (isStaleRuntime(expectedRuntimeKey)) return noConfirmation
+  const result = await remove(selected, [...blocked.keys()])
+  if (isStaleRuntime(expectedRuntimeKey)) return noConfirmation
+  if (result.failedIds.length) {
+    const details = result.failedIds.map(id => {
+      const name = findLiveSession(id)?.title ?? getGlobalSessionSnapshot(id)?.title ?? id
+      const reason = blocked.get(id)?.message ?? result.errors[id]
+      return reason ? `${name}: ${reason}` : name
+    })
+    recordSessionActionFailure(result.failedIds[0], new Error(details.join("\n")))
+  }
+  for (const id of result.deletedIds) finalizeConfirmedSessionDeletion(id, directories.get(id), expectedRuntimeKey)
+  for (const directory of new Set(result.deletedIds.map(id => directories.get(id)))) {
+    if (isStaleRuntime(expectedRuntimeKey)) break
+    await cleanupDeletedChatDirectory(directory)
+  }
+  return result
+}
+
 export async function deleteSessions(
   ids: string[],
   options?: DeleteSessionsOptions,
@@ -1472,9 +1511,28 @@ export async function deleteSessions(
   const failedIds: string[] = []
   const expectedRuntimeKey = options?.expectedRuntimeKey ?? getRuntimeKey()
 
-  for (const [index, id] of ids.entries()) {
+  const individual: string[] = []
+  const batches = new Map<NonNullable<typeof conversationClient.deleteSessionBatch>, string[]>()
+  for (const id of new Set(ids)) {
+    const batch = getSessionBackend(id).client.deleteSessionBatch
+    if (!batch) { individual.push(id); continue }
+    const group = batches.get(batch) ?? []
+    group.push(id)
+    batches.set(batch, group)
+  }
+  for (const [remove, selected] of batches) {
+    try {
+      const result = await deleteBackendBatch(remove, selected, expectedRuntimeKey)
+      deletedIds.push(...result.deletedIds)
+      failedIds.push(...result.failedIds)
+    } catch (error) {
+      for (const id of selected) recordSessionActionFailure(id, toError(error))
+      failedIds.push(...selected)
+    }
+  }
+  for (const [index, id] of individual.entries()) {
     if (isStaleRuntime(expectedRuntimeKey)) {
-      failedIds.push(...ids.slice(index))
+      failedIds.push(...individual.slice(index))
       break
     }
     if (await deleteSession(id, { expectedRuntimeKey })) deletedIds.push(id)

@@ -10,7 +10,7 @@ import { isString } from '../event-stream/guards.js';
 import type { createOpenChamberControlService } from '../openchamber-control/service.js';
 import type { SessionClient } from '../openchamber-sessions/opencode-client-contract.js';
 
-type Options = Pick<AgentToolDependencies, 'getCommandEnvironment' | 'questionRuntime' | 'turnDiffs'> & {
+type Options = Pick<AgentToolDependencies, 'getCommandEnvironment' | 'questionRuntime' | 'turnDiffs' | 'collaborate'> & {
   instanceDir: string;
   control: Pick<ReturnType<typeof createOpenChamberControlService>, 'execute' | 'resolveSessionDirectory'>;
   client(): SessionClient;
@@ -44,7 +44,7 @@ export function createManagedAgentTools({ control, client, server, permissionOpt
   };
   return {
     ...runtime, permissions, registerQuestionFormRoutes,
-    materializePlugin: (options: Parameters<typeof materializeAgentToolPlugin>[1]) => materializeAgentToolPlugin(instanceDir, options),
+    materializePlugin: (options: Parameters<typeof materializeAgentToolPlugin>[1]) => materializeAgentToolPlugin(instanceDir, options, Boolean(dependencies.collaborate)),
     materializeCommandPlugin: () => materializeCommandPlugin(instanceDir),
     materializeSearchPlugin: () => materializeSearchPlugin(instanceDir),
     materializeQuestionPlugin: () => dependencies.questionRuntime.materializePlugin(instanceDir),

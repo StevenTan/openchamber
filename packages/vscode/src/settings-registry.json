@@ -152,6 +152,14 @@
         "mobile"
       ]
     },
+    "subagentMaxDepth": {
+      "scope": "instance",
+      "surfaces": [
+        "web",
+        "desktop",
+        "mobile"
+      ]
+    },
     "messageSearchEnabled": {
       "scope": "instance",
       "surfaces": [

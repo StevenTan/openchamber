@@ -47,7 +47,7 @@ function paginate<T>(records: T[], input: MessageListOptions, id: (record: T) =>
 export function createAntigravityConversations(backend: ReturnType<typeof createAntigravityBackend>, directory?: string): ConversationApi {
   return {
     async create(input) {
-      const session = await backend.create(directory ?? os.homedir(), input.title, input.id, input.metadata);
+      const session = await backend.create(directory ?? os.homedir(), input.title, input.id, input.metadata, input.parentID);
       if (input.model) await backend.model(session.id, input.model.id, input.model.variant);
       return acpSession(await backend.get(session.id));
     },
@@ -75,7 +75,7 @@ export function createAntigravityConversations(backend: ReturnType<typeof create
     command: async () => { throw new OpenChamberControlError('This backend does not support slash commands', 400); },
     context: async (sessionID, input, options) => {
       options?.signal.throwIfAborted();
-      await backend.send(sessionID, { ...input, role: 'synthetic', id: input.id ?? createMessageId(Date.now()), files: [], context: input.context ?? [] }, input.origin ?? 'host');
+      await backend.send(sessionID, { ...input, role: 'synthetic', id: input.id ?? createMessageId(Date.now()), files: [], context: input.context ?? [] }, input.origin ?? 'host', input.resume === false);
     },
     async interrupt(id) {
       const interrupted = Boolean(backend.statuses()[id]);
@@ -93,7 +93,7 @@ export function createAntigravityConversations(backend: ReturnType<typeof create
     stageRevert: (id, messageID) => backend.stageRevert(id, messageID),
     clearRevert: id => backend.clearRevert(id),
     commitRevert: async id => { await backend.commitRevert(id); },
-    fork: async (id, before, metadata) => acpSession(await backend.fork(id, before, metadata)),
+    fork: async (id, before, metadata, register) => acpSession(await backend.fork(id, before, metadata, register)),
     form: {
       ...backend.questionSession.form,
       async get(input) {

@@ -2,7 +2,7 @@ import { z } from 'zod';
 import type { MessageRecord } from '@openchamber/sdk/conversations/http';
 import type { Part } from '@openchamber/sdk/conversations/model';
 import type { SqliteConnection } from '../message-search/sqlite.js';
-import { readMessagePatches, storeMessagePatches } from './conversation-patches.js';
+import { readPartPatches, storePartPatches } from './conversation-patches.js';
 
 export function messageTransaction<T>(db: SqliteConnection, work: () => T): T {
   db.exec('SAVEPOINT conversation_message');
@@ -52,14 +52,14 @@ export function saveMessageInfo(db: SqliteConnection, info: MessageRecord['info'
   [info.sessionID, info.id, sequence ?? null, info.id, ordinal, JSON.stringify({ info, parts: [] })]);
 }
 
-export function savePart(db: SqliteConnection, info: MessageRecord['info'], part: Part, ordinal?: number) {
-  const stored = storeMessagePatches(db, { info, parts: [part] }).parts[0];
+export function savePart(db: SqliteConnection, part: Part, ordinal?: number) {
+  const stored = storePartPatches(db, part);
   messageTransaction(db, () => {
     db.run(`INSERT INTO message_parts(message_id, id, ordinal, data)
       VALUES (?, ?, COALESCE(?, (SELECT ordinal FROM message_parts WHERE message_id = ? AND id = ?), (SELECT COALESCE(MAX(ordinal), -1) + 1 FROM message_parts WHERE message_id = ?)), ?)
       ON CONFLICT(message_id, id) DO UPDATE SET data = excluded.data, ordinal = excluded.ordinal`,
-    [info.id, part.id, ordinal ?? null, info.id, part.id, info.id, JSON.stringify(stored)]);
-    db.run('DELETE FROM message_deltas WHERE message_id = ? AND part_id = ?', [info.id, part.id]);
+    [part.messageID, part.id, ordinal ?? null, part.messageID, part.id, part.messageID, JSON.stringify(stored)]);
+    db.run('DELETE FROM message_deltas WHERE message_id = ? AND part_id = ?', [part.messageID, part.id]);
   });
 }
 
@@ -67,7 +67,7 @@ export function replaceMessageParts(db: SqliteConnection, info: MessageRecord['i
   messageTransaction(db, () => {
     db.run('DELETE FROM message_parts WHERE message_id = ?', [info.id]);
     db.run('DELETE FROM message_deltas WHERE message_id = ?', [info.id]);
-    for (const [ordinal, part] of parts.entries()) savePart(db, info, part, ordinal);
+    for (const [ordinal, part] of parts.entries()) savePart(db, part, ordinal);
   });
 }
 
@@ -87,5 +87,5 @@ export function readMessage(db: SqliteConnection, info: MessageRecord['info'], w
     if (part.type === 'text' || part.type === 'reasoning') part.text += text;
     else if (part.type === 'tool' && part.state.status === 'pending') part.state.raw += text;
   }
-  return readMessagePatches(db, { info, parts }, whole);
+  return { info, parts: parts.map(part => readPartPatches(db, part, whole)) };
 }

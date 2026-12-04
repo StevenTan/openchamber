@@ -1,5 +1,6 @@
 import type { SessionPatch, SyncEvent } from '@openchamber/sdk/conversations/events';
 import type { SessionPage } from '@openchamber/sdk/conversations/http';
+import type { Session } from '@openchamber/sdk/conversations/model';
 import type { BackendAdapter, BackendID, BackendRuntime } from './contracts.js';
 import type { ConversationIndex, ConversationListing } from './conversation-index.js';
 import { z } from 'zod';
@@ -69,15 +70,16 @@ export function createConversationCatalog(index: ConversationIndex, runtimes: Re
             const info = await api.create(input);
             return index.save(info, runtime.id);
           },
-          async fork(id, before, metadata) {
-            if (!metadata) return index.save(await api.fork(id, before), runtime.id);
+          async fork(id, before, metadata, register) {
+            if (!metadata && !register) return index.save(await api.fork(id, before), runtime.id);
             const source = await get(id, runtime.id);
             const pending = pendingForks.get(id) ?? { count: 0, directory: source.directory, events: new Map<string, SyncEvent>() };
             pending.count++;
             pendingForks.set(id, pending);
             try {
-              const child = index.save(await api.fork(id, before, metadata), runtime.id);
-              const result = index.change(child.id, child, { metadata: { ...child.metadata, ...metadata } });
+              const registerChild = register && ((session: Session) => register(index.save(session, runtime.id)));
+              const child = index.save(await api.fork(id, before, metadata, registerChild), runtime.id);
+              const result = metadata ? index.change(child.id, child, { metadata: { ...child.metadata, ...metadata } }) : child;
               const event = pending.events.get(child.id);
               pending.events.delete(child.id);
               if (event) publish([event], result.directory);

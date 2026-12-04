@@ -60,7 +60,8 @@ export function copyAntigravityHistory(storage: ConversationStorage, from: strin
       for (const input of turn.inputs) if (input.assistantID === `${input.id}_assistant`) ids.set(input.assistantID, `${remap(input.id)}_assistant`);
     }
     db.transaction(() => {
-      db.run("DELETE FROM context_inputs WHERE json_extract(data, '$.description') = 'Fork notice'");
+      db.run(`DELETE FROM context_inputs WHERE json_extract(data, '$.description') = 'Fork notice'
+        OR json_extract(data, '$.metadata.senderID') IS NOT NULL OR json_extract(data, '$.metadata.source') = 'subagent'`);
       for (const row of db.iterate('SELECT id, sequence, data FROM turns ORDER BY sequence')) {
         const turn: AcpTurn = JSON.parse(z.string().parse(row.data));
         const originalID = turn.id;

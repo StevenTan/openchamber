@@ -528,7 +528,7 @@ describe('managed agent tool runtime', () => {
     expect(tool.openchamber_control.input.properties.action.enum).not.toContain('schedule.status');
     expect(tool.openchamber_control.description).toContain('A dispatch returns at once');
     expect(tool.openchamber_control.description).toContain('returnResult brings its final answer back here');
-    expect(tool.openchamber_control.description).toContain('Use subagent for all delegation within your current task');
+    expect(tool.openchamber_control.description).toContain('Use spawn_agent for delegation within your current task');
     expect(tool.openchamber_control.description).toContain('collaboration tools manage those agents');
     expect(tool.openchamber_control.input.properties.parameters.properties).not.toHaveProperty('ownWork');
     expect(tool.openchamber_control.input.properties.action.enum).toContain('session.messages');

@@ -1530,8 +1530,8 @@ relationships and current execution status. `send_input` starts or steers work;
 `wait_agent` waits for any selected agent to become idle, while timeout and
 cancellation leave target execution unchanged. `interrupt_agent` requests an
 interrupt with `resume: false`. Completion notifications go to the agent's actual
-parent. Native agent permissions and `experimental.subagent_depth` govern access
-and spawning.
+parent. Native agent permissions govern access. OpenChamber enforces the instance's
+maximum subagent depth when spawning.
 
 The managed Code Mode plugin configures discovery of the shared MCP `execute`
 tool and forwards original call identity, progress and attachments. Shared file

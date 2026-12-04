@@ -36,6 +36,10 @@ export function recordHistoryEvent(store: ConversationStorage, event: SyncEvent)
       db.run('DELETE FROM messages WHERE session_id = ? AND id = ?', [sessionID, messageID]);
       return messageID;
     }
+    if (event.type === 'message.part.updated') {
+      store.savePart(event.properties.part);
+      return messageID;
+    }
     const previous = store.messageInfo(sessionID, messageID);
     if (event.type === 'message.updated') {
       let info = event.properties.info;
@@ -62,11 +66,6 @@ export function recordHistoryEvent(store: ConversationStorage, event: SyncEvent)
       case 'message.parts.replaced':
         store.replaceParts(previous, event.properties.parts);
         break;
-      case 'message.part.updated': {
-        const part = event.properties.part;
-        store.savePart(previous, part);
-        break;
-      }
       case 'message.part.delta': {
         const part = store.part(sessionID, messageID, event.properties.partID);
         if (part?.type === 'text' || part?.type === 'reasoning' || (part?.type === 'tool' && part.state.status === 'pending' && event.properties.field === 'raw')) {
@@ -76,7 +75,7 @@ export function recordHistoryEvent(store: ConversationStorage, event: SyncEvent)
       }
       case 'message.tool.transition': {
         const part = store.part(sessionID, messageID, event.properties.partID);
-        if (part?.type === 'tool') store.savePart(previous, applyToolTransition(part, event.properties.transition));
+        if (part?.type === 'tool') store.savePart(applyToolTransition(part, event.properties.transition));
         break;
       }
       default:

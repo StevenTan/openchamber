@@ -6,7 +6,7 @@ import { loadSqliteOpener } from '../message-search/sqlite.js';
 import type { SqliteConnection } from '../message-search/sqlite.js';
 import { migrateConversationStorage } from './conversation-storage-migration.js';
 import { createConversationIndex } from './conversation-index.js';
-import { readMessagePatches } from './conversation-patches.js';
+import { readPartPatches } from './conversation-patches.js';
 import { initializeMessages, messageTransaction, readMessage, readMessageInfo, readPart, replaceMessageParts, saveMessageInfo, savePart } from './conversation-messages.js';
 import type { Part } from '@openchamber/sdk/conversations/model';
 import { initializeDiffRetention, retainDiffBodies } from './diff-retention.js';
@@ -72,16 +72,15 @@ export function createConversationStorage(dataDir: string) {
     part(id: string, messageID: string, partID: string) { return readSession(id, db => readPart(db, messageID, partID)); },
     displayPart(id: string, messageID: string, partID: string) {
       return readSession(id, db => {
-        const info = readMessageInfo(db, messageID);
         const part = readPart(db, messageID, partID);
-        return info && part ? readMessagePatches(db, { info, parts: [part] }, false).parts[0] : undefined;
+        return part && readPartPatches(db, part, false);
       });
     },
     toolPart(id: string, messageID: string, callID: string, tool: string): Part | undefined {
       const row = readSession(id, db => db.get("SELECT data FROM message_parts WHERE message_id = ? AND json_extract(data, '$.callID') = ? AND json_extract(data, '$.tool') = ? ORDER BY ordinal LIMIT 1", [messageID, callID, tool]));
       return row ? JSON.parse(z.string().parse(row.data)) : undefined;
     },
-    savePart(info: MessageRecord['info'], part: Part) { session(info.sessionID, db => savePart(db, info, part)); },
+    savePart(part: Part) { session(part.sessionID, db => savePart(db, part)); },
     replaceParts(info: MessageRecord['info'], parts: Part[]) { session(info.sessionID, db => replaceMessageParts(db, info, parts)); },
     appendDelta(id: string, messageID: string, partID: string, delta: string) {
       session(id, db => db.run('INSERT INTO message_deltas(message_id, part_id, delta) VALUES (?, ?, ?)', [messageID, partID, delta]));

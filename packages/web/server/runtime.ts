@@ -1648,6 +1648,10 @@ const agentBackendHost = createManagedAgentBackendHost({
   publish: broadcastOpenChamberUiEvent, hub: globalMessageStreamHub, processForwardedEventPayload,
   queue: messageQueueRuntime,
   initializePermission: permissionAutoAcceptRuntime.initializeSession,
+  readSubagentMaxDepth: async () => {
+    const { subagentMaxDepth } = await readSettingsFromDiskStrict();
+    return isNumber(subagentMaxDepth) ? subagentMaxDepth : undefined;
+  },
   syncKnowledge: sessionKnowledgeRuntime.sync,
   readInstructions: sessionInstructions.read, skillDirectories: () => managedConfigRuntime?.skillDirectories() ?? [],
   onUserInput: createNativeWorkInput(sessionID => openChamberControlService.userInput(sessionID), event => agentToolRuntime?.observeCommandEvent(event), sessionWorkRuntime.onUserMessage),

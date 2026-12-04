@@ -230,6 +230,16 @@ test('shared SSE and WebSocket streams deliver native and OpenCode events with r
   cleanup(() => missing.terminate());
   await until(() => reset.length);
   assert.equal(reset[0].replayReset, true);
+
+  const earlySource = { messageID: 'msg_early', id: 'list-agents' };
+  const early = host.toolOptions.applicationContext({ _meta: { 'ai.opencode/sessionID': 'ses_standard', 'openchamber/source': earlySource }, requestId: 124, signal: controller.signal });
+  await early.record('openchamber', 'list_agents', {}, async () => ({ content: [{ type: 'text', text: 'Agent list' }] }));
+  raw('session.step.started', { sessionID: 'ses_standard', assistantMessageID: earlySource.messageID, agent: 'build', model: { id: 'gpt', providerID: 'codex' } }, 'early-step');
+  raw('session.tool.input.started', { sessionID: 'ses_standard', assistantMessageID: earlySource.messageID, id: earlySource.id, name: 'openchamber_list_agents' }, 'early-tool');
+  hub.flushPending();
+  const earlyParts = stored.message('ses_standard', earlySource.messageID).parts;
+  assert.equal(earlyParts.length, 1);
+  assert.equal(earlyParts[0].state.output, 'Agent list');
 });
 
 

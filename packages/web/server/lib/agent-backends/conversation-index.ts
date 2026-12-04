@@ -8,7 +8,7 @@ import type { SQLInputValue } from 'node:sqlite';
 import type { BackendID } from './contracts.js';
 
 const cursorSchema = z.object({ updated: z.number(), id: z.string(), order: z.enum(['asc', 'desc']) });
-type Owned = { title?: string; archived?: number | null; metadata?: Metadata | null };
+type Owned = { delegation?: { parentID: string; name: string }; title?: string; archived?: number | null; metadata?: Metadata | null };
 export type ConversationListing = SessionListOptions & { backendID?: BackendID | undefined; archived?: boolean | undefined; project?: string | undefined; subpath?: string | undefined };
 
 function overlay(session: Session, owned: Owned): Session {
@@ -18,8 +18,8 @@ function overlay(session: Session, owned: Owned): Session {
     if (owned.archived == null) delete result.time.archived;
     else result.time.archived = owned.archived;
   }
-  if ('metadata' in owned) return withSessionMetadata(result, owned.metadata ?? {});
-  return result;
+  const info = 'metadata' in owned ? withSessionMetadata(result, owned.metadata ?? {}) : result;
+  return owned.delegation ? { ...info, parentID: owned.delegation.parentID } : info;
 }
 
 function patchSession(session: Session, patch: SessionPatch): Session {
@@ -37,6 +37,7 @@ function patchSession(session: Session, patch: SessionPatch): Session {
 }
 
 export function createConversationIndex(db: SqliteConnection) {
+  const pendingDelegations = new Map<string, NonNullable<Owned['delegation']>>();
   db.exec(`CREATE TABLE IF NOT EXISTS conversations (
     id TEXT PRIMARY KEY, backend_id TEXT NOT NULL, native_id TEXT NOT NULL,
     data TEXT NOT NULL, owned TEXT NOT NULL DEFAULT '{}', draft INTEGER NOT NULL DEFAULT 0,
@@ -55,15 +56,21 @@ export function createConversationIndex(db: SqliteConnection) {
     const row = db.get('SELECT owned FROM conversations WHERE id = ?', [id]);
     return row ? JSON.parse(z.string().parse(row.owned)) : {};
   };
+  const creationFields = (id: string): Owned => {
+    const delegation = pendingDelegations.get(id);
+    return delegation ? { delegation, title: delegation.name } : owned(id);
+  };
   const save = (session: Session, backendID: BackendID, nativeID?: string, draft = false): Session => {
-    const info = overlay({ ...session, backendID }, owned(session.id));
-    db.run(`INSERT INTO conversations(id, backend_id, native_id, data, draft) VALUES (?, ?, ?, ?, ?)
-      ON CONFLICT(id) DO UPDATE SET native_id = COALESCE(?, conversations.native_id), data = excluded.data, draft = excluded.draft`,
-    [info.id, backendID, nativeID ?? info.id, JSON.stringify(info), Number(draft), nativeID ?? null]);
+    const fields = draft ? owned(session.id) : creationFields(session.id);
+    const info = overlay({ ...session, backendID }, fields);
+    db.run(`INSERT INTO conversations(id, backend_id, native_id, data, draft, owned) VALUES (?, ?, ?, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET native_id = COALESCE(?, conversations.native_id), data = excluded.data, draft = excluded.draft, owned = excluded.owned`,
+    [info.id, backendID, nativeID ?? info.id, JSON.stringify(info), Number(draft), JSON.stringify(fields), nativeID ?? null]);
+    if (!draft) pendingDelegations.delete(session.id);
     return info;
   };
   const project = (event: SyncEvent): SyncEvent => {
-    if (event.type === 'session.created') return { ...event, properties: { info: overlay(event.properties.info, owned(event.properties.info.id)) } };
+    if (event.type === 'session.created') return { ...event, properties: { info: overlay(event.properties.info, creationFields(event.properties.info.id)) } };
     if (event.type !== 'session.patched') return event;
     const { sessionID, patch } = event.properties;
     const fields = owned(sessionID);
@@ -75,6 +82,13 @@ export function createConversationIndex(db: SqliteConnection) {
   };
   return {
     get, save, project,
+    async createDelegated(id: string, delegation: NonNullable<Owned['delegation']>, create: () => Promise<Session>) {
+      pendingDelegations.set(id, delegation);
+      try { return await create(); }
+      finally { pendingDelegations.delete(id); }
+    },
+    delegation: (id: string) => owned(id).delegation,
+    childIDs: (id: string) => db.all('SELECT id FROM conversations WHERE parent_id = ? ORDER BY id', [id]).map(row => z.string().parse(row.id)),
     directoryReferences: (backendID?: BackendID): Array<{ id: string; directory: string }> => db.all(`SELECT id, directory FROM conversations${backendID ? ' WHERE backend_id = ?' : ''}`, backendID ? [backendID] : []).map(row => ({ id: z.string().parse(row.id), directory: z.string().parse(row.directory) })),
     owners: (): Array<[string, BackendID]> => db.all('SELECT id, backend_id FROM conversations').map(row => [z.string().parse(row.id), z.enum(['opencode', 'antigravity']).parse(row.backend_id)]),
     change(id: string, session: Session, fields: Owned): Session {

@@ -145,7 +145,7 @@ Use the direct MCP tool `openchamber_commands_clock_sleep` for a deliberate time
 
 Use the direct MCP tool `request_user_input_async` to collect necessary user decisions. Continue independent work while answers are pending; use the answer before proceeding with work that depends on it.
 
-Use `subagent` when the user or applicable project/skill instructions authorize delegation, and supply the context needed to complete its task.
+Use `openchamber_spawn_agent` when the user or applicable project/skill instructions authorize delegation, and supply the context needed to complete its task.
 
 Use configured skills, integrations, and OpenChamber features through their provided tools and instructions. Follow the project's navigation and network rules.
 

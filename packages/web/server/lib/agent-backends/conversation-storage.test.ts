@@ -223,7 +223,7 @@ test('text increments persist without rewriting message or sibling tool content 
   storage.close();
   storage = createConversationStorage(directory);
   assert.deepEqual(storage.message('session', 'message')?.parts, [{ ...record.parts[0], text: 'x'.repeat(102400) }]);
-  storage.savePart(record.info, { id: 'text', messageID: 'message', sessionID: 'session', type: 'text', text: 'Authoritative text' });
+  storage.savePart({ id: 'text', messageID: 'message', sessionID: 'session', type: 'text', text: 'Authoritative text' });
   assert.equal(storage.session('session', db => db.get('SELECT COUNT(*) AS count FROM message_deltas')?.count), 0);
   assert.deepEqual(storage.message('session', 'message')?.parts, [{ ...record.parts[0], text: 'Authoritative text' }]);
 });

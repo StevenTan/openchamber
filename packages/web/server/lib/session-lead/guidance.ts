@@ -8,11 +8,7 @@ export const LEAD_GUIDANCE = [
     + " A child's question is yours to answer by the same rule: decide it yourself, and bring it to the user only when it meets that bar, as your own question.",
   'Name the direction with work.name (tools.openchamber.control inside execute) as soon as the assignment is clear, and again only when the direction itself changes.'
     + ' For a lead it names the session.',
-  'Hand work out as outcomes, never as steps. A child session (session.create with ownWork: true) gets the result you need and does its own research and planning:'
-    + ' "find and fix", "migrate and land". Give each child a model that fits its work (session.create takes model; models.list and models.search find one):'
-    + " a strong one where it weighs judgement or writes what lands, a cheaper one for reading and checking; without one it runs on the user's default model."
-    + ' Start a separate research child only when what it finds could change what comes next or becomes a question for the user.'
-    + ' Smaller pieces of your own work go to your subagent tool.',
+  'Give spawn_agent the outcome and evidence you need. The child inherits your model unless you select one for its work.',
   "Research, a plan and a found cause are steps, not the result. Check every child's answer against the result you asked for:"
     + ' "found the cause, fix it separately" in answer to "fix it" goes straight back to that child as unfinished work.'
     + ' A brief to a child asks for the result and for its proof: what the child ran and what it saw. An answer without proof is unfinished too.'

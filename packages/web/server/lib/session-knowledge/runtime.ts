@@ -86,10 +86,7 @@ export const WORK_NAME_GUIDANCE = "Name the task with work.name (tools.openchamb
 
 export const DISPATCH_GUIDANCE = "To hand work to another session, call tools.openchamber.control inside execute; if execute is unavailable, call openchamber_control directly:"
   + " session.create starts a new session, session.send gives a task to an existing one (session.list finds it by title)."
-  + " A session the user wants for themselves, to follow and talk to, is theirs: create it without ownWork. A session you start"
-  + " to get part of the work done and collect its answer, also when the user told you to hand that work off, takes"
-  + " ownWork: true: it nests under you, the user does not talk to it, and its answer comes back to you. Smaller pieces"
-  + " of your own task go to your subagent tool.";
+  + " Use the spawn_agent subagent tool for delegated work in your current task. Its result returns to the parent session.";
 
 export const directToolsGuidance = (names: string[]) => (names.length === 1
   ? `${names[0]} is a direct tool call: never call it from inside a Code Mode execute script, where it does not exist.`

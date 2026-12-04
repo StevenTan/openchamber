@@ -13,6 +13,11 @@ mobile clients use the host routes; the VS Code extension uses OpenCode.
 
 ## Contracts
 
+Antigravity batch deletion uses the catalog's parent and linked-chat relationships
+to remove selected descendants before their ancestors. A failed child keeps its
+ancestors while other branches proceed. Removing a resident session closes its
+worker; removing a released session uses the stored record directly.
+
 - `/api/conversations` and `/api/conversation-catalog` expose shared conversation,
   message, part and catalog records. The registry selects the recorded session
   owner before dispatch. OpenCode requests pass through its readiness, workspace
@@ -139,6 +144,9 @@ mobile clients use the host routes; the VS Code extension uses OpenCode.
   uses the host dispatcher and `steer` admits it immediately. Staged entries are
   consumed after successful dispatch. Active-session events update the common
   runtime before notifying queue idleness and stream subscribers.
+  Antigravity concatenates ACP text blocks. When a prompt carries staged agent
+  messages, the adapter frames each sender ID and message body as one JSON record
+  and labels the current input. Stored messages retain their original text.
 - `ConversationInput.deliver` sends prepared prompts, slash commands and synthetic
   context through the owning conversation adapter. Chat, composer queues,
   scheduled tasks and asynchronous answers share this entry. Model and agent
@@ -183,8 +191,9 @@ mobile clients use the host routes; the VS Code extension uses OpenCode.
   request numbers are scoped to individual connections. Managed OpenCode preserves
   its native call IDs.
   Managed OpenCode calls carry their original message and part IDs through MCP.
-  The host recorder updates that same part and marks its result ownership in
-  metadata. Subsequent native tool events cannot replace that recorded result.
+  The host recorder writes activity under those IDs even when the native message
+  header arrives later. It marks result ownership in the part metadata.
+  Subsequent native tool events cannot replace that recorded result.
   Transcript reads preserve host parts by exact identity. External OpenCode tools retain
   their normalized backend events. Code Mode child calls have independent part
   IDs and retain the outer call's owning message and turn. The host binds these
@@ -264,7 +273,12 @@ Loading restores the host's selected model and thinking level before running
 the requested operation.
 
 Subagent management and OpenCode-specific configuration stay in their backend
-adapters. The application conversation client includes forks and side
+adapters. OpenChamber prefixes the first delegated task with the child and parent
+paths, the scope of inherited history when forking, and any nesting restriction.
+This guidance travels with the task so the parent's tool definitions stay stable.
+Managed spawns use the instance's maximum subagent depth at dispatch time.
+The main session is depth zero. The default maximum depth is one for both backends.
+The application conversation client includes forks and side
 conversations. The ACP wire types have a separate `@openchamber/sdk/agent-backends`
 entry point, independent of guest panel APIs.
 

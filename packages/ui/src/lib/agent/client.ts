@@ -50,6 +50,7 @@ export interface ConversationClient {
   getSessionUnscoped(id: string): Promise<Session>;
   captureSessionCleanup(directory: string | null | undefined, runtimeKey: string, backendID?: string): Promise<(sessionID: string) => Promise<void>>;
   deleteSession(id: string, directory?: string | null): Promise<boolean>;
+  deleteSessionBatch?(ids: string[], blocked: string[]): Promise<{ deletedIds: string[]; failedIds: string[]; errors: Record<string, string> }>;
   renameSession(id: string, title: string, directory?: string | null): Promise<void>;
   getSessionMessages(id: string, options?: { limit?: number; cursor?: string; order?: 'asc' | 'desc'; partShells?: boolean }, directory?: string | null): Promise<MessagePage>;
   getSessionMessage(id: string, messageID: string, directory?: string | null): Promise<{ info: Message; parts: Part[] }>;

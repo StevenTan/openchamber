@@ -224,6 +224,7 @@ export const SETTINGS_REGISTRY = {
     parse: fromSchema(z.enum(['ask', 'safety', 'auto'])),
     ui: uiStore('permissionDefaultMode', (v) => useUIStore.getState().setPermissionDefaultMode(v)),
   }),
+  subagentMaxDepth: field({ scope: 'instance', surfaces: ['web', 'desktop', 'mobile'], parse: fromSchema(z.number().int().nonnegative().nullable()) }),
   messageSearchEnabled: field({
     scope: 'instance',
     surfaces: ['web', 'desktop', 'mobile'],

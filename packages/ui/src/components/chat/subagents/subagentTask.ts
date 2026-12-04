@@ -3,7 +3,7 @@ import { z } from 'zod';
 import type { Message, Part } from '@/lib/opencode/model';
 import { isSubagentTool, subagentSessionId } from '@/lib/opencode/tools';
 
-const subagentCallInputSchema = z.object({ prompt: z.string().trim().min(1) });
+const subagentCallInputSchema = z.union([z.object({ prompt: z.string().trim().min(1) }).transform(input => input.prompt), z.object({ message: z.string().trim().min(1) }).transform(input => input.message)]);
 
 export const findSubagentTask = (
   parentMessages: readonly Message[] | undefined,
@@ -17,7 +17,7 @@ export const findSubagentTask = (
       if (part.type !== 'tool' || !isSubagentTool(part.tool) || part.state.status === 'pending') continue;
       if (subagentSessionId(part.state.metadata) !== childId) continue;
       const call = subagentCallInputSchema.safeParse(part.state.input);
-      if (call.success) return call.data.prompt;
+      if (call.success) return call.data;
     }
   }
   const first = childMessages?.find((message) => message.role === 'user');

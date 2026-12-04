@@ -14,7 +14,7 @@ import { createConversationCatalog } from './conversation-catalog.js';
 import { projectSession } from '@openchamber/sdk/conversations/opencode';
 import type { SyncEvent } from '@openchamber/sdk/conversations/events';
 
-test('side chat forks publish their temporary metadata before becoming visible', async t => {
+for (const kind of ['side chat', 'subagent'] as const) test(`${kind} forks publish their session relationship before becoming visible`, async t => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'opencode-side-chat-'));
   t.after(() => fs.rm(directory, { recursive: true }));
   const storage = createConversationStorage(directory);
@@ -22,7 +22,7 @@ test('side chat forks publish their temporary metadata before becoming visible',
   t.after(() => history.close());
   const parent = { id: 'parent', projectID: 'project', title: 'Parent', location: { directory }, agent: 'build', model: { providerID: 'test', id: 'test' }, cost: 0, tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } }, time: { created: 1, updated: 1 } };
   storage.catalog.save(projectSession(parent), 'opencode');
-  const metadata = { openchamber: { sideChat: { temporary: true, parentSessionID: parent.id, boundary: null } } };
+  const metadata = kind === 'side chat' ? { openchamber: { sideChat: { temporary: true, parentSessionID: parent.id, boundary: null } } } : undefined;
   const event: SyncEvent = { type: 'session.forked', properties: { sessionID: 'child', parentID: parent.id } };
   const published: SyncEvent[] = [];
   const client = OpenCode.make({ baseUrl: 'http://127.0.0.1', fetch: async request => {
@@ -33,14 +33,19 @@ test('side chat forks publish their temporary metadata before becoming visible',
       assert.equal(published.length, 0);
       return Response.json({ data: { ...parent, id: 'child' } });
     }
+    if (kind === 'subagent') assert.equal(storage.catalog.get('child')?.parentID, parent.id);
     return Response.json({ location: { directory }, data: [], cursor: {} });
   } });
   const adapter = createOpenCodeAdapter(history, () => client);
   const catalog = createConversationCatalog(storage.catalog, { opencode: adapter, antigravity: { ...adapter, id: 'antigravity' } }, events => {
     assert.deepEqual(storage.catalog.get('child')?.metadata, metadata);
+    if (kind === 'subagent') assert.deepEqual(storage.catalog.list({ parentID: parent.id }).sessions.map(s => s.title), ['worker']);
     published.push(...events);
   });
-  const child = await catalog.adapters.opencode.conversations({ directory }).fork(parent.id, undefined, metadata);
+  const api = catalog.adapters.opencode.conversations({ directory });
+  const child = await api.fork(parent.id, undefined, metadata, kind === 'subagent' ? session => storage.catalog.change(session.id, session, {
+    delegation: { parentID: parent.id, name: 'worker' }, title: 'worker',
+  }) : undefined);
   assert.deepEqual(child.metadata, metadata);
   assert.deepEqual(published, [event]);
   assert.equal(catalog.project(event, 'live'), event);

@@ -8,7 +8,8 @@ const emptyUsage = () => ({ input: 0, output: 0, reasoning: 0, cache: { read: 0,
 export function acpSession(session: AcpConversation): Session {
   const model = session.config.find(option => option.category === 'model' && option.type === 'select');
   const thought = session.config.find(option => option.category === 'thought_level' && option.type === 'select');
-  return { id: session.id, backendID: 'antigravity', projectID: session.directory, directory: session.directory,
+  const outcome = session.turns.at(-1)?.outcome;
+  return { id: session.id, ...outcome && { outcome }, backendID: 'antigravity', projectID: session.directory, directory: session.directory,
     title: session.title, agent: 'antigravity', cost: 0, tokens: session.tokens ?? emptyUsage(), metadata: session.metadata ? z.record(z.string(), z.json()).parse(session.metadata) : undefined,
     ...model?.type === 'select' && { model: { id: model.currentValue, providerID: 'antigravity', ...thought?.type === 'select' && { variant: thought.currentValue } } },
     time: { created: session.created, updated: session.updated, ...session.archived != null && { archived: session.archived } },

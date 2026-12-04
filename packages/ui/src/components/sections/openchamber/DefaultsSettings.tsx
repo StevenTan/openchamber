@@ -1,12 +1,18 @@
 import React from 'react';
 import { ModelSelector } from '@/components/sections/agents/ModelSelector';
 import { AgentSelector } from '@/components/sections/commands/AgentSelector';
+import { NumberInput } from '@/components/ui/number-input';
+import { Button } from '@/components/ui/button';
+import { Icon } from '@/components/icon/Icon';
 import {
   SettingsSection,
   SettingsFieldRow,
   SettingsCheckboxRow,
   SETTINGS_CUSTOM_TRIGGER_CLASS,
   SETTINGS_HELPER_CLASS,
+  SETTINGS_NUMBER_INPUT_CLASS,
+  SETTINGS_NUMBER_STEPPER_ROW_CLASS,
+  SETTINGS_ICON_BUTTON_CLASS,
 } from '@/components/sections/shared/SettingsSection';
 import { CompactionSettings } from './CompactionSettings';
 import { SessionWarmingCheckbox } from './SessionWarmingCheckbox';
@@ -104,6 +110,11 @@ export const DefaultsSettings: React.FC = () => {
   const [chatsAgent, setChatsAgent] = React.useState<string | undefined>();
   const chatsProviders = useConfigStore((state) => selectProvidersForDirectory(state, chatsRoot));
   const [isLoading, setIsLoading] = React.useState(true);
+  const [subagentMaxDepth, setSubagentMaxDepth] = React.useState<number | null>(null);
+  const saveSubagentMaxDepth = (depth: number | null) => {
+    setSubagentMaxDepth(depth);
+    void updateDesktopSettings({ subagentMaxDepth: depth });
+  };
 
   const parsedModel = React.useMemo(() => getDisplayModel(defaultModel), [defaultModel]);
   const defaultModelMissing = useConfigStore((state) => (
@@ -138,6 +149,7 @@ export const DefaultsSettings: React.FC = () => {
           if (model !== undefined) setDefaultModel(model);
           if (variant !== undefined) setDefaultVariant(variant);
           if (agent !== undefined) setDefaultAgent(agent);
+          setSubagentMaxDepth(data.subagentMaxDepth ?? null);
           setChatsModel(data.chatsDefaultModel?.trim() || undefined);
           setChatsVariant(data.chatsDefaultVariant?.trim() || undefined);
           setChatsAgent(data.chatsDefaultAgent?.trim() || undefined);
@@ -461,6 +473,36 @@ export const DefaultsSettings: React.FC = () => {
           {isVSCode ? null : <PermissionDefaultModeField agentName={defaultAgent} />}
         </div>
       </SettingsSection>
+
+      {!isVSCode && (
+        <SettingsSection title={t('chat.workStatus.section.subagents')}>
+          <SettingsFieldRow
+            settingsItem="sessions.subagent-max-depth"
+            label={t('settings.openchamber.defaults.field.subagentMaxDepth')}
+            info={t('settings.openchamber.defaults.field.subagentMaxDepthInfo')}
+          >
+            <div className={SETTINGS_NUMBER_STEPPER_ROW_CLASS}>
+              <NumberInput
+                value={subagentMaxDepth ?? 1}
+                min={0}
+                max={Number.MAX_SAFE_INTEGER}
+                step={1}
+                aria-label={t('settings.openchamber.defaults.field.subagentMaxDepth')}
+                className={SETTINGS_NUMBER_INPUT_CLASS}
+                onValueChange={value => saveSubagentMaxDepth(Math.trunc(value))}
+                onBlur={event => {
+                  if (!event.currentTarget.value.trim() && subagentMaxDepth !== null) saveSubagentMaxDepth(null);
+                }}
+              />
+              <Button size="sm" type="button" variant="ghost" className={SETTINGS_ICON_BUTTON_CLASS}
+                disabled={subagentMaxDepth === null} onClick={() => saveSubagentMaxDepth(null)}
+                aria-label={t('settings.common.actions.reset')} title={t('settings.common.actions.reset')}>
+                <Icon name="restart" className="h-3.5 w-3.5" />
+              </Button>
+            </div>
+          </SettingsFieldRow>
+        </SettingsSection>
+      )}
 
       {isVSCode || !chatsRoot ? null : (
         <SettingsSection

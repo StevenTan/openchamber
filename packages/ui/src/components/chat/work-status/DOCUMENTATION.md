@@ -28,7 +28,8 @@ own data fetching and reconciliation; the layout's right slot owns column width.
   stay observed even when its sidebar row is absent.
 - Context-source headings prioritize attached threads and pinned knowledge over
   ambient counts, because these identify the session's chosen material. MCP
-  counts include only connected servers, which contribute context.
+  switches cover servers configured by the user or project for the selected
+  directory. The context count includes connected servers from that list.
 - Linked rows use kind icons so agent-created links without avatars remain
   distinguishable as issues or change requests. Identifiers and states keep their
   space while titles truncate.

@@ -6,7 +6,7 @@ import { TooltipProvider } from '@/components/ui/tooltip';
 import { opencodeClient } from '@/lib/opencode/client';
 import { I18nProvider } from '@/lib/i18n';
 import { useDirectoryStore } from '@/stores/useDirectoryStore';
-import { useMcpConfigStore } from '@/stores/useMcpConfigStore';
+import { useMcpConfigStore, type selectMcpServersForDirectory } from '@/stores/useMcpConfigStore';
 import { useMcpStore } from '@/stores/useMcpStore';
 import { useSessionUIStore } from '@/sync/session-ui-store';
 
@@ -28,7 +28,7 @@ type McpDirectoryHarness = {
  * so the tests spy on the status read itself and assert which directory it
  * reaches.
  */
-export const setupMcpDirectoryHarness = () => {
+export const setupMcpDirectoryHarness = (configs: ReturnType<typeof selectMcpServersForDirectory> = []) => {
   const noServers: typeof opencodeClient.listMcpServers = async () => [];
   let listSpy: ListSpy | null = null;
   const harness: McpDirectoryHarness = {
@@ -42,10 +42,12 @@ export const setupMcpDirectoryHarness = () => {
     configRequests: [],
   };
   const initialSessionState = useSessionUIStore.getState();
+  const initialConfigs = useMcpConfigStore.getState().serversByDirectory;
   let restoreGlobals = () => {};
   let originalLoadMcpConfigs: LoadMcpConfigs;
   const loadMcpConfigs = mock(async (options?: Parameters<LoadMcpConfigs>[0]) => {
     harness.configRequests.push(options);
+    if (options?.directory) useMcpConfigStore.setState({ serversByDirectory: { [options.directory]: configs } });
     return true;
   });
 
@@ -103,7 +105,7 @@ export const setupMcpDirectoryHarness = () => {
     }
     listSpy?.mockRestore();
     listSpy = null;
-    useMcpConfigStore.setState({ loadMcpConfigs: originalLoadMcpConfigs });
+    useMcpConfigStore.setState({ loadMcpConfigs: originalLoadMcpConfigs, serversByDirectory: initialConfigs });
     for (const spy of harness.extraSpies.splice(0)) spy.mockRestore();
     useSessionUIStore.setState(initialSessionState);
     restoreGlobals();

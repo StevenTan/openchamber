@@ -11,6 +11,7 @@ import { createAntigravityAdapter } from './antigravity-adapter.js';
 import { createOpenCodeAdapter } from './opencode-adapter.js';
 import { createBackendRegistry } from './registry.js';
 import { registerConversationRoutes } from './conversation-routes.js';
+import { registerAgentBackendRoutes } from './routes.js';
 import { createTurnDiffRuntime } from '../turn-diffs/runtime.js';
 import { createToolPermissions } from '../agent-tool/permissions.js';
 import { registerToolPermissionRoutes } from '../agent-tool/permission-routes.js';
@@ -442,4 +443,66 @@ test('conversation HTTP normalizes both backends and adopts the prepared native 
   assert.equal((await failure.json()).tag, 'SessionNotFoundError');
   await request(`${root}/${created.id}`, 'DELETE');
   assert.equal((await fetch(`${base}${root}/${created.id}`)).status, 404);
+});
+
+test('Antigravity batch deletion publishes children first and preserves a failed branch', async t => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'agy-delete-tree-'));
+  t.after(() => fs.rm(directory, { recursive: true, force: true }));
+  const storage = createConversationStorage(directory);
+  const diffs = createTurnDiffRuntime(directory, storage);
+  let failID;
+  const events = [];
+  const native = createAntigravityBackend({
+    dataDir: directory, storage, runtime: createConversationRuntime(storage),
+    environment: () => process.env, mcpServers: () => [], readInstructions: async () => [],
+    initializeSession: async () => {}, reassignSession: () => {}, publishForm: () => {},
+    publish: event => { if (event.type === 'deleted') events.push(event.sessionID); },
+    turnDiffs: { ...diffs, async remove(id) {
+      if (id === failID) throw new Error('Could not remove turn diffs');
+      await diffs.remove(id);
+    } },
+  });
+  t.after(async () => { await native.close(); await diffs.close(); storage.close(); });
+  const executable = path.join(directory, 'agy');
+  const fixture = fileURLToPath(new URL('./antigravity.fixture.mjs', import.meta.url));
+  await fs.writeFile(executable, `#!/bin/sh\nexec "${process.execPath}" "${fixture}" "$@"\n`, { mode: 0o700 });
+  await native.configure({ binary: executable });
+  const app = express();
+  registerAgentBackendRoutes(app, express, native);
+  const server = app.listen(0, '127.0.0.1');
+  await new Promise(resolve => server.once('listening', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const created = await native.create(directory, 'Root');
+  const branch = await native.create(directory, 'Branch');
+  const leaf = await native.create(directory, 'Leaf');
+  const sibling = await native.create(directory, 'Sibling');
+  for (const [id, parentID] of [[branch.id, created.id], [leaf.id, branch.id], [sibling.id, created.id]]) {
+    storage.catalog.change(id, storage.catalog.get(id), { delegation: { parentID, name: id } });
+  }
+  const ids = [created.id, leaf.id, sibling.id, branch.id];
+  const listed = { ...storage.catalog.get(sibling.id), id: 'ses_ag_catalog_only' };
+  const deleteBatch = async ids => {
+    const response = await fetch(`http://127.0.0.1:${server.address().port}/api/agent/antigravity/sessions/delete`, {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ids, blocked: [] }),
+    });
+    assert.equal(response.status, 200);
+    return response.json();
+  };
+  failID = leaf.id;
+  const partial = await deleteBatch(ids);
+  assert.deepEqual(partial.deletedIds, [sibling.id]);
+  assert.deepEqual(partial.errors, { [leaf.id]: 'Could not remove turn diffs' });
+  assert.deepEqual(new Set(partial.failedIds), new Set([leaf.id, branch.id, created.id]));
+  assert.equal(storage.catalog.get(leaf.id).parentID, branch.id);
+  assert.equal(storage.catalog.get(branch.id).parentID, created.id);
+  assert.deepEqual(events, [sibling.id]);
+  failID = undefined;
+  assert.deepEqual(await deleteBatch([created.id, leaf.id, branch.id]), {
+    deletedIds: [leaf.id, branch.id, created.id], failedIds: [], errors: {},
+  });
+  assert.deepEqual(events, [sibling.id, leaf.id, branch.id, created.id]);
+  storage.catalog.save(listed, 'antigravity');
+  assert.deepEqual(await deleteBatch([listed.id]), { deletedIds: [listed.id], failedIds: [], errors: {} });
+  assert.equal(storage.catalog.get(listed.id), undefined);
+  assert.equal(events.at(-1), listed.id);
 });

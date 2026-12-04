@@ -72,6 +72,7 @@ const inputSchema = z
     file_path: optionalText,
     command: optionalText,
     description: optionalText,
+    task_name: optionalText,
     agent: optionalText,
     name: optionalText,
     id: optionalText,
@@ -533,7 +534,8 @@ export function subagentAgent(input: ToolInput | undefined): string | undefined 
 }
 
 export function subagentDescription(input: ToolInput | undefined): string | undefined {
-  return readInput(input).description
+  const parsed = readInput(input)
+  return parsed.description ?? parsed.task_name
 }
 
 export function subagentSessionId(metadata: Metadata | undefined): string | undefined {

@@ -4,7 +4,8 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { useI18n } from '@/lib/i18n';
 import { Icon } from '@/components/icon/Icon';
 import { selectAvailableSkillsForDirectory, selectSkillsForDirectory, useSkillsStore } from '@/stores/useSkillsStore';
-import { useMcpStore } from '@/stores/useMcpStore';
+import { useMcpDirectory } from '@/components/mcp/useMcpDirectory';
+import { useWorkStatusMcp } from '@/hooks/useWorkStatusMcp';
 import { useSession, useSessionMessagesSelector } from '@/sync/sync-context';
 import type { State } from '@/sync/types';
 import type { Message } from '@/lib/opencode/model';
@@ -93,9 +94,8 @@ export const WorkStatusContextSection: React.FC<Props> = ({ sessionId, directory
   const skills = useSkillsStore((state) => selectAvailableSkillsForDirectory(state));
   const installedSkills = useSkillsStore((state) => selectSkillsForDirectory(state, directory));
   const loadedSkills = useSessionMessagesSelector(sessionId ?? '', directory ?? undefined, selectSessionLoadedSkills, sameLoadedSkills, true);
-  const mcpStatus = useMcpStore(
-    React.useCallback((state) => state.getStatusForDirectory(directory), [directory]),
-  );
+  const mcpDirectory = useMcpDirectory(false, { sessionId, directory });
+  const { connected: mcpCount } = useWorkStatusMcp(mcpDirectory);
 
   const loadSkills = useSkillsStore((state) => state.loadSkills);
   const isConnected = useConfigStore((state) => state.isConnected);
@@ -294,10 +294,6 @@ export const WorkStatusContextSection: React.FC<Props> = ({ sessionId, directory
   const openTrackerItem = useOpenTrackerItem();
   const copyLink = useCopyReferenceLink();
   const trackerDescriptors = useTrackerDescriptors();
-  const mcpCount = React.useMemo(
-    () => Object.values(mcpStatus ?? {}).filter((entry) => entry?.status.status === 'connected').length,
-    [mcpStatus],
-  );
 
   useReportWorkStatusPresence(
     'context-sources',

@@ -294,6 +294,7 @@ export type SanitizedSettings = Partial<Record<BooleanSettingsKey, boolean>>
     desktopWindowControlsStyle?: 'classic' | 'traffic-lights';
     permissionAutoAccept?: { sessions: Record<string, PermissionMode | boolean>; revision: number };
     permissionDefaultMode?: PermissionMode;
+    subagentMaxDepth?: number | null;
     projects?: NonNullable<ReturnType<Normalization['sanitizeProjects']>>;
     sidebarSections?: SidebarSection[];
     sidebarPinLists?: { id: string; name: string }[];
@@ -622,6 +623,9 @@ export const createSettingsHelpers = (dependencies: SettingsHelpersDependencies)
     }
     if (isPermissionMode(candidate.permissionDefaultMode)) {
       result.permissionDefaultMode = candidate.permissionDefaultMode;
+    }
+    if (candidate.subagentMaxDepth === null || (isSafeInteger(candidate.subagentMaxDepth) && candidate.subagentMaxDepth >= 0)) {
+      result.subagentMaxDepth = candidate.subagentMaxDepth;
     }
     if (isBoolean(candidate.messageSearchEnabled)) {
       result.messageSearchEnabled = candidate.messageSearchEnabled;

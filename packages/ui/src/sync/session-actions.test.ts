@@ -1056,6 +1056,23 @@ describe("confirmed session removal", () => {
     parentID,
   })
 
+  test("deletes an Antigravity subtree in one request and cleans its shared directory once", async () => {
+    const parent = chatSession("ses_ag_parent")
+    const child = chatSession("ses_ag_child", parent.id)
+    const source = createStore({}, { session: [parent, child] })
+    globalActiveSessions = [parent, child]
+    const { deleteSessions, setActionRefs } = await import("./session-actions")
+    setActionRefs(createChildStores([[chatDirectory, source]]), () => chatDirectory)
+    const result = { deletedIds: [child.id, parent.id], failedIds: [] }
+    archiveBatchResponse = { status: 200, body: { ...result, errors: {} } }
+    expect(await deleteSessions([parent.id, child.id])).toEqual(result)
+    expect(openchamberRouteRequests.filter(call => call.path.endsWith('/sessions/delete'))).toEqual([{
+      path: '/api/agent/antigravity/sessions/delete', body: { ids: [parent.id, child.id], blocked: [] },
+    }])
+    expect(source.getState().session).toEqual([])
+    expect(deletedChatDirectories).toEqual([chatDirectory])
+  })
+
   test("requests server cleanup after each deletion in a shared chat directory", async () => {
     const root = chatSession("chat-root")
     const fork = chatSession("chat-fork")

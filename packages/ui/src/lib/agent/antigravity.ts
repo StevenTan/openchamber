@@ -4,12 +4,13 @@ import { runtimeFetch } from '../runtime-fetch';
 import type { AgentBackend } from './backend';
 import { createConversationHttpClient } from './http-client';
 import type { AgentRuntime, DirectoryAvailability } from './runtime';
+import { z } from 'zod';
 
 const base = '/api/agent/antigravity';
 class BackendApiError extends Error {
   constructor(message: string, readonly status: number) { super(message); }
 }
-type BackendRequestBody = { binary: string } | { code: string };
+type BackendRequestBody = { binary: string } | { code: string } | { ids: string[]; blocked: string[] };
 export async function antigravityRequest<T>(route: string, method = 'GET', body?: BackendRequestBody, signal?: AbortSignal): Promise<T> {
   const response = await runtimeFetch(`${base}${route}`, { method, headers: { 'Content-Type': 'application/json' }, ...body && { body: JSON.stringify(body) }, ...signal && { signal } });
   if (!response.ok) throw new BackendApiError(await response.text(), response.status);
@@ -42,5 +43,11 @@ export function createAntigravityAdapter(events = createConversationEventSource(
     getInitializationError: async message => message,
   };
   const client = createConversationHttpClient('antigravity', runtime);
-  return { id: 'antigravity', client, runtime, events };
+  return { id: 'antigravity', client: {
+    ...client,
+    async deleteSessionBatch(ids, blocked) {
+      const result = await antigravityRequest<unknown>('/sessions/delete', 'POST', { ids, blocked });
+      return z.object({ deletedIds: z.array(z.string()), failedIds: z.array(z.string()), errors: z.record(z.string(), z.string()) }).parse(result);
+    },
+  }, runtime, events };
 }

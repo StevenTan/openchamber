@@ -13,7 +13,9 @@ const servers = (connected: boolean): McpServerStatus[] => [{
 }];
 
 describe('WorkStatusMcpSection', () => {
-  const { harness, renderNode, openChatDraft, prepareFixture } = setupMcpDirectoryHarness();
+  const { harness, renderNode, openChatDraft, prepareFixture } = setupMcpDirectoryHarness([
+    { name: 'fixture', type: 'local', command: ['fixture'] },
+  ]);
   const initialExpanded = useUIStore.getState().workStatusExpandedSections;
   beforeEach(() => {
     useUIStore.setState({ workStatusExpandedSections: { ...initialExpanded, mcp: true } });

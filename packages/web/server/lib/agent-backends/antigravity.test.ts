@@ -401,6 +401,10 @@ test('Antigravity keeps five recent idle workers and retains running sessions un
   assert.deepEqual(calls.at(-1), { method: 'close', sessionId: first.nativeID });
   assert.equal(Object.keys(backend.statuses()).length, 5);
   assert.equal((await backend.get(first.id)).turns.length, 1);
+  const beforeDelete = await lifecycle();
+  await backend.remove(first.id);
+  assert.deepEqual(await lifecycle(), beforeDelete);
+  assert.equal(backend.lookup(first.id), undefined);
 });
 
 test('MCP headers and nested Code Mode metadata resolve the same host session', () => {

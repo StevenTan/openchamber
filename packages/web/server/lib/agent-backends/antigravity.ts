@@ -8,9 +8,11 @@ import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { ClientSideConnection, ndJsonStream, PROTOCOL_VERSION, type McpServer, type SessionNotification, type RequestPermissionRequest } from '@agentclientprotocol/sdk';
 import { z } from 'zod';
+import { isString } from '../shared/object-guards.js';
 import type { AcpConversation, AcpConversationEvent, AcpSend, AcpTurn, AcpPrompt } from '@openchamber/sdk/agent-backends';
 import type { QuestionSessionApi } from '../agent-question/src/runtime.js';
 import { createMessageId } from '../dispatch-results/runtime.js';
+import { deleteSessionBatch } from './session-deletion.js';
 import { isEnterpriseMode } from '../enterprise-mode.js';
 import { resolveAntigravityExecutable, installAntigravityExecutable, AntigravityNotInstalledError } from './antigravity-executable.js';
 import { createAntigravityAuthentication } from './antigravity-auth.js';
@@ -196,11 +198,11 @@ export function createAntigravityBackend(options: Options) {
       await releaseIdleSessions(acp, session.id);
     }
   };
-  const prepare = async (directory: string) => {
+  const prepare = async (directory: string, useDraft = true, requestedID?: string) => {
     await ready;
-    const draft = [...conversations.values()].find(item => item.draft && item.directory === directory);
+    const draft = useDraft && [...conversations.values()].find(item => item.draft && item.directory === directory);
     if (draft) return withSession(draft, async () => draft);
-    const id = `ses_ag_${randomUUID().replaceAll('-', '')}`;
+    const id = requestedID ?? `ses_ag_${randomUUID().replaceAll('-', '')}`;
     const acp = await connect();
     const native = await acp.newSession({ cwd: directory, mcpServers: options.mcpServers(id) });
     const now = Date.now();
@@ -237,12 +239,15 @@ export function createAntigravityBackend(options: Options) {
     options.publish({ type: 'session', session });
     return notice;
   };
-  const send = async (sessionID: string, input: AcpSend, source: InputOrigin = 'user') => {
+  const send = async (sessionID: string, input: AcpSend, source: InputOrigin = 'user', steerOnly = false) => {
+    const stage = () => { options.runtime.stageContext(sessionID, { ...input, origin: source }); return input.id; };
+    if (steerOnly && !active.has(sessionID)) return stage();
     input = { ...input, origin: source };
     const restoredNotice = await commitRevert(sessionID);
     if (restoredNotice) input = { ...input, context: [restoredNotice, ...input.context] };
     const session = await get(sessionID);
     return withSession(session, async (acp, resident) => {
+      if (steerOnly && !active.has(sessionID)) return stage();
       if (!active.has(sessionID)) {
         const instructions = (await options.readInstructions(sessionID)).map(item => item.text).join('\n\n');
         if (resident.instructions !== instructions) {
@@ -272,8 +277,15 @@ export function createAntigravityBackend(options: Options) {
       if (restoredNotice) options.runtime.consumedContext(sessionID, [restoredNotice]);
       options.runtime.startReply({ id: accepted.assistantID, sessionID, role: 'assistant', agent: 'antigravity', providerID: 'antigravity', ...selection, time: { created } }, turn.id, turn.created, session.directory);
       publishTurn(session, turn);
-      const prompt: AcpPrompt = input.context.map(item => ({ type: 'text' as const, text: item.text }));
-      prompt.push({ type: 'text', text: input.text });
+      let hasAgentMail = false;
+      const prompt: AcpPrompt = input.context.map(({ origin, metadata, text }) => {
+        if (origin === 'agent' && isString(metadata?.senderID)) {
+          hasAgentMail = true;
+          text = `\nAgent message: ${JSON.stringify({ from: metadata.senderID, text })}\n`;
+        }
+        return { type: 'text', text };
+      });
+      prompt.push({ type: 'text', text: hasAgentMail ? `\nCurrent input:\n${input.text}` : input.text });
       for (const file of input.files) {
         const data = /^data:([^;,]+);base64,(.*)$/s.exec(file.url);
         if (file.mime.startsWith('image/') && data) prompt.push({ type: 'image', mimeType: file.mime, data: z.string().parse(data[2]) });
@@ -336,9 +348,29 @@ export function createAntigravityBackend(options: Options) {
       await disconnect();
     },
   });
+  async function remove(id: string) {
+    await ready;
+    const session = options.storage.catalog.get(id);
+    if (session?.backendID !== 'antigravity') throw Object.assign(new Error('Conversation not found'), { status: 404 });
+    const resident = loaded.get(id);
+    if (resident) {
+      const acp = await connect();
+      const pending = prompts.get(id);
+      if (pending) {
+        await acp.cancel({ sessionId: resident.nativeID });
+        await pending;
+      }
+      if (loaded.has(id)) await acp.closeSession({ sessionId: resident.nativeID });
+      loaded.delete(id);
+    }
+    await options.turnDiffs.remove(id);
+    history().remove(id);
+    conversations.delete(id);
+    options.publish({ type: 'deleted', sessionID: id, directory: session.directory });
+  }
   return {
     get, prepare, send, ready,
-    async fork(id: string, before?: string, metadata?: AcpConversation['metadata']) {
+    async fork(id: string, before?: string, metadata?: AcpConversation['metadata'], register?: (child: ReturnType<typeof acpSession>) => void) {
       const source = await get(id);
       flushActive(source);
       const nativeID = randomUUID();
@@ -354,6 +386,7 @@ export function createAntigravityBackend(options: Options) {
       session.turns = history().summaries(session.id);
       const usage = readAntigravityUsage(nativePath);
       if (usage) session.tokens = usage.sessionTokens;
+      register?.(acpSession(session));
       await save(session);
       conversations.set(session.id, session);
       options.registerSession?.(session.id);
@@ -389,8 +422,8 @@ export function createAntigravityBackend(options: Options) {
     },
     lookup: (id: string) => conversations.get(id),
     async list(directory?: string) { await ready; return [...conversations.values()].filter(item => !item.draft && (!directory || item.directory === directory)).map(history().metadata); },
-    async create(directory: string, title?: string, id?: string, metadata?: AcpConversation['metadata']) {
-      const session = await prepare(directory);
+    async create(directory: string, title?: string, id?: string, metadata?: AcpConversation['metadata'], parentID?: string) {
+      const session = await prepare(directory, !parentID, parentID ? id : undefined);
       if (id && id !== session.id) {
         const previous = session.id;
         options.reassignSession(previous, id);
@@ -406,7 +439,7 @@ export function createAntigravityBackend(options: Options) {
       if (title) session.title = title;
       if (metadata) session.metadata = metadata;
       await save(session);
-      await options.initializeSession(session.id, session.directory);
+      await options.initializeSession(session.id, session.directory, parentID ? { id: parentID, directory } : undefined);
       options.publish({ type: 'session', session, created: true });
       return session;
     },
@@ -428,16 +461,10 @@ export function createAntigravityBackend(options: Options) {
       },
       async readArchivedAt(id: string) { return (await get(id)).archived ?? null; },
     },
-    async remove(id: string) {
-      const session = await get(id);
-      return withSession(session, async acp => {
-        await acp.closeSession({ sessionId: session.nativeID });
-        history().remove(id);
-        await options.turnDiffs.remove(id);
-        conversations.delete(id);
-        loaded.delete(id);
-        options.publish({ type: 'deleted', sessionID: id, directory: session.directory });
-      });
+    remove,
+    async removeBatch(ids: string[], blocked: string[]) {
+      await ready;
+      return deleteSessionBatch(ids, new Set(blocked), id => options.storage.catalog.get(id), remove);
     },
     async model(id: string, modelID: string, variant?: string | null) {
       const session = await get(id);

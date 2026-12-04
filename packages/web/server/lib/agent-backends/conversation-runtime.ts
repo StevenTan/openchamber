@@ -15,12 +15,13 @@ import { createMessageId } from '../dispatch-results/runtime.js';
 import type { ConversationContext } from './conversation-delivery.js';
 import { conversationContext } from './prompt-schema.js';
 
-export function createConversationRuntime(store: ConversationStorage, notify: (events: SyncEvent[], directory: string) => void = () => {}, statusChanged: (id: string, status: SessionStatus) => void = () => {}, userInput: (id: string, directory: string) => void = () => {}) {
+export function createConversationRuntime(store: ConversationStorage, notify: (events: SyncEvent[], directory: string) => void = () => {}, statusChanged: (id: string, status: SessionStatus) => void = () => {}, userInput: (id: string, directory: string) => void = () => {}, observe?: (event: SyncEvent, owner?: string) => void) {
   const activity = new Map<string, SessionStatus>();
   const owners = new Map<string, { messageID?: string; turnID?: string }>();
   const record = (event: SyncEvent) => {
     const id = syncEventSessionID(event);
     if (!id) return;
+    observe?.(event, owners.get(id)?.messageID);
     if (event.type === 'session.status') {
       if (event.properties.turnStart?.id) owners.set(id, { ...owners.get(id), turnID: event.properties.turnStart.id });
       if (event.properties.status.type === 'idle') activity.delete(id);
@@ -97,11 +98,9 @@ export function createConversationRuntime(store: ConversationStorage, notify: (e
       return values;
     },
     tool(sessionID: string, call: AgentToolCall & { messageID: string }, directory: string) {
-      const info = store.messageInfo(sessionID, call.messageID);
-      if (!info) throw new Error('Tool activity has no assistant message');
       const recorded = store.toolPart(sessionID, call.messageID, call.callID, `${call.namespace}_${call.name}`);
       const partID = recorded?.id ?? call.partID ?? `host_tool_${call.id}`;
-      const base = { sessionID, messageID: info.id };
+      const base = { sessionID, messageID: call.messageID };
       const output = call.result?.content.filter(item => item.type === 'text').map(item => item.text).join('\n') ?? '';
       const metadata = z.record(z.string(), z.json()).parse({ ...recorded?.type === 'tool' && recorded.state.status !== 'pending' && recorded.state.metadata, ...call.result?._meta, ...call.metadata, openchamberActivityID: call.id });
       const fetchCall = z.object({ id: z.string(), input: z.record(z.string(), z.json()), status: z.enum(['running', 'completed', 'error']), time: z.object({ start: z.number(), end: z.number().optional() }) }).optional().parse(metadata.fetchCall);

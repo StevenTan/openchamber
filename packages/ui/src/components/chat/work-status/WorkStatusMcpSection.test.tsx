@@ -14,7 +14,11 @@ Object.assign(globalThis, {
   requestAnimationFrame: browser.requestAnimationFrame.bind(browser),
   cancelAnimationFrame: browser.cancelAnimationFrame.bind(browser), IS_REACT_ACT_ENVIRONMENT: true,
 });
-const fetchSpy = spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({ home: '/proj-a' }));
+const fetchSpy = spyOn(globalThis, 'fetch').mockImplementation(async (input) => Response.json(
+  String(input).includes('/api/config/mcp')
+    ? ['docs', 'tracker'].map((name) => ({ name, type: 'remote', url: `https://${name}.test` }))
+    : { home: '/proj-a' },
+));
 const { act } = await import('react');
 const { createRoot } = await import('react-dom/client');
 const { toast } = await import('sonner');
@@ -117,6 +121,19 @@ const press = async (element: HTMLElement) => {
   await act(async () => element.click());
   await settle();
 };
+
+test('only configured MCP servers contribute switches and connection counts', async () => {
+  const file = { name: 'file', status: { status: 'connected' as const } };
+  const docs = { name: 'docs', status: { status: 'disabled' as const } };
+  const tracker = { name: 'tracker', status: { status: 'connected' as const } };
+  useMcpStore.setState({ byDirectory: { '/proj-a': { file }, '/proj-b': { file, docs, tracker } } });
+  await render();
+  expect(container.textContent).toBe('');
+  await render('/proj-b');
+  expect([...container.querySelectorAll('[role="switch"]')].map((el) => el.getAttribute('aria-label')))
+    .toEqual(['Toggle docs', 'Toggle tracker']);
+  expect(container.textContent).toContain('1/2');
+});
 
 test('the Sign in pill starts the server sign-in instead of pointing at Settings', async () => {
   await render();

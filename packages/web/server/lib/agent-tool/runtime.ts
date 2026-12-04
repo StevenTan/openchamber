@@ -111,6 +111,7 @@ export interface ToolOptions {
 }
 
 export interface AgentToolDependencies {
+  collaborate?: import('./collaboration-tools.js').Collaborate;
   crypto: Pick<typeof import('node:crypto'), 'randomBytes' | 'timingSafeEqual'>;
   getActivePort: () => number | null;
   getActiveHost?: () => string | null | undefined;
@@ -379,7 +380,7 @@ const TERMINAL_PARAMETER_PROPERTIES = {
 };
 
 const CONTROL_TOOL_DESCRIPTION = "OpenChamber projects, sessions and worktrees. One action per call; projectId or directory scope it, default this session's directory. "
-  + "Create, send to or fork a separate session when the user explicitly asks; the user follows and talks to it. Use subagent for all delegation within your current task, regardless of task size; collaboration tools manage those agents, including their list, messages, follow-ups, waits and interruption. A dispatch returns at once; returnResult brings its final answer back here as a message. session.send always starts a new prompt. "
+  + "Create, send to or fork a separate session when the user explicitly asks; the user follows and talks to it. Use spawn_agent for delegation within your current task, regardless of task size; collaboration tools manage those agents, including their list, messages, follow-ups, waits and interruption. A dispatch returns at once; returnResult brings its final answer back here as a message. session.send always starts a new prompt. "
   + "session.moveToWorktree moves this session into a new worktree on a new branch from the default branch, taking the changed files you name in carry. It can help when the checkout looks busy: someone's pull request branch, uncommitted changes, another session here, a branch changed between your messages. Whether that fits depends on how the user works: ask, unless the request already calls for separate work, such as a pull request of its own. Unlike git worktree add, the session moves along and the branch starts from the default branch. "
   + "This tool cannot delete sessions or worktrees.";
 
@@ -440,7 +441,7 @@ const DISPATCH_ACTIONS = new Set(['session.create', 'session.send', 'session.for
 
 const agentOnlyUsageError = (action: string, input: AgentToolInput) => {
   if (!action.startsWith('session.')) return null;
-  if (input.ownWork !== undefined) return 'Use subagent to delegate your current task. session.create opens a separate session for the user.';
+  if (input.ownWork !== undefined) return 'Use the spawn_agent subagent tool to delegate your current task. session.create opens a separate session for the user.';
   if (input.wait === true || input.timeout !== undefined) {
     return action === 'session.messages'
       ? 'session.messages does not wait: it returns the current messages and sessionStatus. To get a session\'s answer when it finishes, dispatch the prompt with returnResult'
@@ -662,7 +663,7 @@ export const createAgentToolRuntime = (dependencies: AgentToolDependencies) => {
   }, execute, trackInflight, resolveMcpContext, permissions);
   const questionMcp = createQuestionMcpRuntime(questionRuntime, resolveMcpContext, permissions);
   const fileMcp = createFileMcpRuntime(permissions, resolveMcpContext, dependencies.turnDiffs);
-  const controlMcp = createControlMcpRuntime(() => controlTools, execute, resolveMcpContext, trackInflight, { ...TOOL_OUTPUT_SCHEMA, type: 'object' }, permissions);
+  const controlMcp = createControlMcpRuntime(() => controlTools, execute, resolveMcpContext, trackInflight, { ...TOOL_OUTPUT_SCHEMA, type: 'object' }, permissions, dependencies.collaborate);
   const mcpServices = createAgentMcpServices({ openchamber_commands: commandToolRuntime.mcp, file: fileMcp, browser: browserMcp, request: questionMcp, openchamber: controlMcp }, { resolveContext: resolveMcpContext, permissions, browserEnabled: () => webEnabled, authorize: authorizeMcp });
 
   return {

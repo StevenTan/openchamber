@@ -19,7 +19,7 @@ export interface ConversationForms {
 }
 
 export interface ConversationApi extends ConversationDeliveryApi {
-  create(input: CreateConversation): Promise<Session>;
+  create(input: CreateConversation & { parentID?: string; permissions?: Session['permissions'] }): Promise<Session>;
   list(input: SessionListOptions): Promise<SessionPage>;
   get(id: string, options?: { signal: AbortSignal }): Promise<Session>;
   remove(id: string): Promise<void>;
@@ -42,6 +42,6 @@ export interface ConversationApi extends ConversationDeliveryApi {
   stageRevert(id: string, messageID: string): Promise<NonNullable<Session['revert']>>;
   clearRevert(id: string): Promise<void>;
   commitRevert(id: string): Promise<void>;
-  fork(id: string, before?: string, metadata?: Session['metadata']): Promise<Session>;
+  fork(id: string, before?: string, metadata?: Session['metadata'], register?: (child: Session) => void): Promise<Session>;
   form: ConversationForms;
 }

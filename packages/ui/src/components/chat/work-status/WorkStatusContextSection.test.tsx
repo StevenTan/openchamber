@@ -17,6 +17,7 @@ import type { RuntimeAPIs } from '@/lib/api/types';
 import type { Part } from '@/lib/opencode/model';
 import { useSkillsStore } from '@/stores/useSkillsStore';
 import { useProjectsStore } from '@/stores/useProjectsStore';
+import { useMcpStore } from '@/stores/useMcpStore';
 
 let outsideRepository: string | null = null;
 mock.module('@/components/sourceBoard/useOutsideRepository', () => ({ useOutsideRepository: () => outsideRepository }));
@@ -92,6 +93,7 @@ describe('agent-linked threads in the context section', () => {
       if (target.includes('/event')) return new Response(new ReadableStream(), { headers: { 'content-type': 'text/event-stream' } });
       if (target.includes('/session-knowledge/summary')) return Response.json({ notes: [], plans: [], memory: { global: 0, project: 0 } });
       if (target.includes('/config/skills')) return Response.json({ skills: skillsFor(target) });
+      if (target.includes('/config/mcp')) return Response.json([{ name: 'docs', type: 'remote', url: 'https://docs.test' }]);
       return Response.json({ data: [], cursor: {} });
     });
     ({ WorkStatusContextSection } = await import('./WorkStatusContextSection'));
@@ -108,6 +110,24 @@ describe('agent-linked threads in the context section', () => {
     fetchSpy.mockRestore();
     await win.happyDOM.close();
     restoreGlobals();
+  });
+
+  test('context sources count connected user-configured MCP servers', async () => {
+    await publish([]);
+    const previous = useMcpStore.getState().byDirectory;
+    const status = { status: 'connected' as const };
+    try {
+      await act(async () => useMcpStore.setState({ byDirectory: {
+        [directory]: { file: { name: 'file', status } },
+      } }));
+      expect(container.textContent).toBe('');
+      await act(async () => useMcpStore.setState({ byDirectory: {
+        [directory]: { file: { name: 'file', status }, docs: { name: 'docs', status } },
+      } }));
+      expect(container.textContent).toContain('1 MCP');
+    } finally {
+      await act(async () => useMcpStore.setState({ byDirectory: previous }));
+    }
   });
 
   test('offers a remove control on every linked row that unlinks the thread', async () => {

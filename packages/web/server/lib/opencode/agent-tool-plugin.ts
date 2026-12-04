@@ -39,11 +39,11 @@ const AGENT_TOOL_ACTION_TITLES = Object.fromEntries(
   ].map(({ action, title }) => [action, title]),
 );
 
-const createPluginSource = ({ includeControl, includeSchedule, includeWeb, includeMemory, includeKnowledge, includeNotify, includeRender, includeImage, includeSecret, includeUsage, includeTerminal }: Required<ToolOptions>) => {
+const createPluginSource = ({ includeControl, includeSchedule, includeWeb, includeMemory, includeKnowledge, includeNotify, includeRender, includeImage, includeSecret, includeUsage, includeTerminal }: Required<ToolOptions>, collaboration: boolean) => {
   if (!includeControl && !includeSchedule && !includeWeb && !includeMemory && !includeKnowledge && !includeNotify && !includeRender && !includeImage && !includeSecret && !includeUsage && !includeTerminal) {
     throw new Error('At least one OpenChamber managed tool must be enabled to inject the plugin');
   }
-  const entries = [];
+  const entries = collaboration ? ["    tools.remove('subagent')\n"] : [];
   if (includeControl) {
     entries.push(`    for (const id of ${JSON.stringify(OPENCODE_TOOLS_REPLACED_BY_CONTROL)}) tools.remove(id)
 `);
@@ -64,7 +64,7 @@ export default {
   setup: async (ctx) => {
     exemptCallbackFromProxy()
     await ctx.tool.transform((tools) => {
-${entries.join('')}    })${includeWeb ? browserMcpSetup(AGENT_TOOL_ACTION_TITLES) : ''}${includeMemory || includeKnowledge || includeUsage || includeNotify || includeControl || includeSchedule || includeTerminal || includeRender || includeImage || includeSecret ? controlMcpSetup(AGENT_TOOL_ACTION_TITLES) : ''}${includeControl ? LEAD_COMPACTION_HOOK : ''}
+${entries.join('')}    })${includeWeb ? browserMcpSetup(AGENT_TOOL_ACTION_TITLES) : ''}${collaboration || includeMemory || includeKnowledge || includeUsage || includeNotify || includeControl || includeSchedule || includeTerminal || includeRender || includeImage || includeSecret ? controlMcpSetup(AGENT_TOOL_ACTION_TITLES) : ''}${includeControl ? LEAD_COMPACTION_HOOK : ''}
   },
 }
 `;
@@ -78,8 +78,8 @@ const PLUGIN_PACKAGE_JSON = `${JSON.stringify({
   exports: { '.': './index.js' },
 }, null, 2)}\n`;
 
-export async function materializeAgentToolPlugin(instanceDir: string, options: Required<ToolOptions>) {
-  const source = createPluginSource(options);
+export async function materializeAgentToolPlugin(instanceDir: string, options: Required<ToolOptions>, collaboration = false) {
+  const source = createPluginSource(options, collaboration);
   const directory = path.join(instanceDir, 'agent-tool', PLUGIN_ID);
   await fs.mkdir(directory, { recursive: true });
   await fs.writeFile(path.join(directory, 'package.json'), PLUGIN_PACKAGE_JSON, { mode: 0o600 });

@@ -4,22 +4,21 @@ import { cn } from '@/lib/utils';
 import { Switch } from '@/components/ui/switch';
 import { useMcpStore } from '@/stores/useMcpStore';
 import { useConfigStore } from '@/stores/useConfigStore';
+import { runBackgroundNetworkTask } from '@/lib/background-network';
 import { useUIStore } from '@/stores/useUIStore';
 import { McpIcon } from '@/components/icons/McpIcon';
-import { runBackgroundNetworkTask } from '@/lib/background-network';
 import { toast } from 'sonner';
 import { WorkStatusCollapsibleSection, WorkStatusRow, WorkStatusRowAction } from './WorkStatusPrimitives';
 import { useReportWorkStatusPresence } from './presenceContext';
 import { WorkStatusTouchContext } from './touchContext';
 import { useMcpDirectory } from '@/components/mcp/useMcpDirectory';
 import { McpOAuthSignIn } from '@/components/sections/mcp/McpOAuthSignIn';
+import { useWorkStatusMcp } from '@/hooks/useWorkStatusMcp';
 
 type Props = {
   sessionId: string | null;
   directory: string | null;
 };
-
-const MCP_STATUS_MAX_AGE_MS = 60_000;
 
 type SignInRequest = { server: string; directory: string; run: number };
 
@@ -28,29 +27,17 @@ export const WorkStatusMcpSection: React.FC<Props> = ({ sessionId, directory: se
   const { t } = useI18n();
   const directory = useMcpDirectory(true, { sessionId, directory: selectedDirectory });
 
-  const mcpStatus = useMcpStore(
-    React.useCallback((state) => directory ? state.getStatusForDirectory(directory) : null, [directory]),
-  );
+  const { servers: mcpServers, connected: mcpConnected } = useWorkStatusMcp(directory);
   const ensureMcpFresh = useMcpStore((state) => state.ensureFresh);
+  const isConnected = useConfigStore((state) => state.isConnected);
+  React.useEffect(() => {
+    if (!directory) return;
+    void runBackgroundNetworkTask(() => ensureMcpFresh({ directory, silent: true, maxAgeMs: 60_000 }));
+  }, [directory, ensureMcpFresh, isConnected]);
   const setEnabled = useMcpStore((state) => state.setEnabled);
   const connect = useMcpStore((state) => state.connect);
   const expanded = useUIStore((state) => state.workStatusExpandedSections.mcp === true);
-  const isConnected = useConfigStore((state) => state.isConnected);
   const [busyServer, setBusyServer] = React.useState<string | null>(null);
-
-  React.useEffect(() => {
-    if (!directory) return;
-    void runBackgroundNetworkTask(() => ensureMcpFresh({ directory, silent: true, maxAgeMs: MCP_STATUS_MAX_AGE_MS }));
-  }, [directory, ensureMcpFresh, isConnected]);
-
-  const mcpServers = React.useMemo(
-    () => Object.entries(mcpStatus ?? {}).sort(([left], [right]) => left.localeCompare(right)),
-    [mcpStatus],
-  );
-  const mcpConnected = React.useMemo(
-    () => mcpServers.filter(([, entry]) => entry?.status.status === 'connected').length,
-    [mcpServers],
-  );
 
   const [signIn, setSignIn] = React.useState<SignInRequest | null>(null);
   const signInRunRef = React.useRef(0);
@@ -70,7 +57,7 @@ export const WorkStatusMcpSection: React.FC<Props> = ({ sessionId, directory: se
   const liveSignIn = signIn
     && expanded
     && signIn.directory === directory
-    && (activeSignInRun === signIn.run || mcpStatus?.[signIn.server]?.status.status === 'needs_auth')
+    && (activeSignInRun === signIn.run || mcpServers.some((entry) => entry.name === signIn.server && entry.status.status === 'needs_auth'))
     ? signIn
     : null;
   React.useEffect(() => {
@@ -94,10 +81,9 @@ export const WorkStatusMcpSection: React.FC<Props> = ({ sessionId, directory: se
     toast.message(t('chat.workStatus.mcp.needsAuthHint'));
   }, [t]);
 
-  const handleToggle = React.useCallback(async (name: string, next: boolean) => {
+  const handleToggle = React.useCallback(async (name: string, next: boolean, needsAuth: boolean) => {
     if (!directory) return;
-    const status = (mcpStatus ?? {})[name]?.status.status;
-    if (next && status === 'needs_auth') {
+    if (next && needsAuth) {
       startSignIn(name);
       return;
     }
@@ -110,7 +96,7 @@ export const WorkStatusMcpSection: React.FC<Props> = ({ sessionId, directory: se
     } finally {
       setBusyServer((current) => (current === name ? null : current));
     }
-  }, [directory, mcpStatus, setEnabled, startSignIn, t]);
+  }, [directory, setEnabled, startSignIn, t]);
 
   useReportWorkStatusPresence('mcp', mcpServers.length > 0);
 
@@ -123,7 +109,8 @@ export const WorkStatusMcpSection: React.FC<Props> = ({ sessionId, directory: se
       iconNode={<McpIcon className="size-[13px] shrink-0 text-muted-foreground" />}
       summary={`${mcpConnected}/${mcpServers.length}`}
     >
-      {mcpServers.map(([name, entry]) => {
+      {mcpServers.map((entry) => {
+        const { name } = entry;
         const connected = entry?.status.status === 'connected';
         const busy = busyServer === name;
         const needsAuth = entry?.status.status === 'needs_auth';
@@ -135,7 +122,7 @@ export const WorkStatusMcpSection: React.FC<Props> = ({ sessionId, directory: se
             loading={busy}
             className={cn('disabled:opacity-100 data-[checked]:bg-status-info', !touch && 'scale-75')}
             aria-label={t('chat.workStatus.mcp.toggle', { name })}
-            onCheckedChange={(checked) => { void handleToggle(name, checked); }}
+            onCheckedChange={(checked) => { void handleToggle(name, checked, needsAuth); }}
           />
         );
         const stateAction = needsAuth ? (
@@ -150,7 +137,7 @@ export const WorkStatusMcpSection: React.FC<Props> = ({ sessionId, directory: se
           <WorkStatusRowAction
             tone="error"
             disabled={busy}
-            onClick={() => { void handleToggle(name, true); }}
+            onClick={() => { void handleToggle(name, true, needsAuth); }}
           >
             {t('chat.workStatus.mcp.failed')}
           </WorkStatusRowAction>

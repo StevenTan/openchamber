@@ -1,3 +1,4 @@
+import { collaborationRequest, collaborationTools, type Collaborate } from './collaboration-tools.js';
 import { AGENT_MCP_SERVERS } from './catalog.js';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { CallToolRequestSchema, ListToolsRequestSchema, type Tool } from '@modelcontextprotocol/sdk/types.js';
@@ -12,7 +13,7 @@ import { secretRunCommand, secretRunCommandLine } from '../openchamber-control/s
 
 export const CONTROL_MCP_TOOLS = ['openchamber_memory', 'openchamber_knowledge', 'openchamber_usage', 'openchamber_notify', 'openchamber_control', 'openchamber_schedule', 'openchamber_terminal', 'openchamber_render', 'openchamber_image', 'openchamber_secret'];
 export const DIRECT_CONTROL_MCP_TOOLS = ['render', 'image', 'secret'];
-export const controlMcpPermission = (name: string) => name === 'control' ? 'openchamber' : `openchamber_${name}`;
+export const controlMcpPermission = (name: string) => name === 'spawn_agent' ? 'subagent' : name === 'control' ? 'openchamber' : `openchamber_${name}`;
 export interface ControlMcpTool {
   name: string;
   description: string;
@@ -48,10 +49,11 @@ export function createControlMcpRuntime(
   trackInflight: (sessionID: string, controller: AbortController) => () => void,
   outputSchema: NonNullable<Tool['outputSchema']>,
   permissions: ToolPermissions,
+  collaborate?: Collaborate,
 ) {
   return createMcpRuntime(() => {
     const server = new Server({ name: 'openchamber', version: '1.0.0' }, { capabilities: { tools: {} } });
-    server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: getTools().map(tool => ({
+    server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: [...getTools().map(tool => ({
       name: tool.name, description: tool.description,
       inputSchema: {
         type: 'object' as const,
@@ -63,10 +65,22 @@ export function createControlMcpRuntime(
         required: tool.definitions.length > 1 ? ['action'] : [], additionalProperties: true,
       },
       outputSchema,
-    })) }));
+    })), ...collaborate ? collaborationTools : []] }));
     server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
       const context = resolveContext(extra);
       return recordMcpCall(context, 'openchamber', request.params.name, request.params.arguments ?? {}, async () => {
+        const operation = collaborate && collaborationRequest(request.params.name, request.params.arguments ?? {});
+        if (collaborate && operation) {
+          const controller = new AbortController();
+          const untrack = trackInflight(context.sessionID, controller);
+          const signal = AbortSignal.any([context.signal, controller.signal]);
+          try {
+            const policy = await permissions.session(context.sessionID);
+            if (operation.name !== 'spawn_agent') await policy.assert({ action: controlMcpPermission(operation.name), resources: ['*'], save: ['*'] }, signal);
+            const result = await collaborate(context.sessionID, operation, policy, signal);
+            return { structuredContent: result, content: [{ type: 'text', text: JSON.stringify(result) }] };
+          } finally { untrack(); }
+        }
         const tool = getTools().find(tool => tool.name === request.params.name);
         if (!tool) throw new Error(`Unknown OpenChamber tool: ${request.params.name}`);
         const args = controlMcpInput(request.params.arguments, tool.definitions.length === 1 ? tool.definitions[0]?.action : undefined);

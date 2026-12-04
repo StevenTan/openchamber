@@ -334,8 +334,13 @@ default and when to set it. Field names and JSON types carry the rest.
   model sent it as a JSON string beside the action, where the schema gives it
   no type. No other field is revived, so prompts and titles that happen to look
   like JSON stay text.
-- Internal delegation uses OpenCode's native `subagent` tool for every task
-  size. Native `collaboration` tools list and coordinate that agent tree.
+- Managed OpenCode and Antigravity sessions delegate through the OpenChamber
+  MCP tools `spawn_agent`, `send_message`, `followup_task`, `list_agents`,
+  `wait_agent`, and `interrupt_agent`. The default fork inherits the active
+  history and model. A child created with `fork_turns: "none"` starts with its
+  assignment and may select a model and reasoning variant. Messages to idle
+  agents await their next turn. A follow-up starts or steers the child's turn.
+  Each child's terminal outcome produces a report in its parent session.
   `session.*` creates, sends to or forks a separate session when the user
   explicitly asks for one they will follow and talk to. The model-facing schema
   omits `ownWork`, and the agent callback refuses that parameter before dispatch.
