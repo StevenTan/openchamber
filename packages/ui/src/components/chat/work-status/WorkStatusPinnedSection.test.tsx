@@ -9,7 +9,7 @@ import type { State } from '@/sync/types';
 import { I18nProvider } from '@/lib/i18n';
 import { SyncProvider } from '@/sync/sync-context';
 import { getSyncChildStores } from '@/sync/sync-refs';
-import { opencodeClient } from '@/lib/opencode/client';
+import { conversationClient } from '@/lib/agent/active';
 import { useGlobalSessionsStore } from '@/stores/useGlobalSessionsStore';
 
 let WorkStatusPinnedSection: typeof import('./WorkStatusPinnedSection').WorkStatusPinnedSection;
@@ -90,7 +90,7 @@ describe('pinned messages stay scoped to the displayed session', () => {
   afterEach(async () => {
     await act(async () => root.unmount());
     fetchSpy.mockRestore();
-    spyOn(opencodeClient, 'getSessionMessage').mockRestore();
+    spyOn(conversationClient, 'getSessionMessage').mockRestore();
     await win.happyDOM.close();
     restoreGlobals();
   });
@@ -112,7 +112,7 @@ describe('pinned messages stay scoped to the displayed session', () => {
     const session = sessionWith('ses_top', 1, [{ id: 'msg_pending', createdAt: 10 }]);
     let resolveMessage!: (value: { info: never; parts: Part[] }) => void;
     const pending = new Promise<{ info: never; parts: Part[] }>((resolve) => { resolveMessage = resolve; });
-    spyOn(opencodeClient, 'getSessionMessage').mockReturnValue(pending);
+    spyOn(conversationClient, 'getSessionMessage').mockReturnValue(pending);
     await render(session.id);
     await publish({ session: [session], part: {} });
 
@@ -126,7 +126,7 @@ describe('pinned messages stay scoped to the displayed session', () => {
 
   test('a missing own message keeps the neutral label and is read only from the displayed session', async () => {
     const session = sessionWith('ses_top', 1, [{ id: 'msg_gone', createdAt: 10 }]);
-    const messageSpy = spyOn(opencodeClient, 'getSessionMessage').mockRejectedValue(new Error('not found'));
+    const messageSpy = spyOn(conversationClient, 'getSessionMessage').mockRejectedValue(new Error('not found'));
     await render(session.id);
     await publish({ session: [session], part: {} });
 
@@ -138,7 +138,7 @@ describe('pinned messages stay scoped to the displayed session', () => {
 
   test('a fetched result whose text part belongs to another session or message is not shown', async () => {
     const session = sessionWith('ses_top', 1, [{ id: 'msg_own', createdAt: 10 }]);
-    spyOn(opencodeClient, 'getSessionMessage').mockResolvedValue({
+    spyOn(conversationClient, 'getSessionMessage').mockResolvedValue({
       info: {} as never,
       parts: [...textPart('ses_parent', 'msg_own', 'Parent text'), ...textPart(session.id, 'msg_other', 'Other message text')],
     });
@@ -163,7 +163,7 @@ describe('pinned messages stay scoped to the displayed session', () => {
 
   test('the global session record covers a directory snapshot that has not arrived', async () => {
     const session = sessionWith('ses_top', 1, [{ id: 'msg_global', createdAt: 10 }]);
-    spyOn(opencodeClient, 'getSessionMessage').mockResolvedValue({
+    spyOn(conversationClient, 'getSessionMessage').mockResolvedValue({
       info: {} as never,
       parts: textPart(session.id, 'msg_global', 'Global pin text'),
     });

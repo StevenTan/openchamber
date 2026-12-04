@@ -638,7 +638,7 @@ explicitly owned pins. It accepts a legacy ownerless pin only when its message
 was created strictly after the child; missing session ids and incomplete child
 timestamps fail closed. Root sessions, including user forks, keep inherited pins.
 A pin that is not loaded reads its one
-message from OpenCode (`opencodeClient.getSessionMessage`) for the row's text.
+message through `conversationClient.getSessionMessage` for the row's text.
 That read targets only the displayed session and never walks to a parent, and the
 row keeps only a text part whose session and message ids match the pin, so a
 parent's text cannot supply the label. No session is materialised for it, a loaded pin
