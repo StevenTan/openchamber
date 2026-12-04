@@ -15,6 +15,17 @@ import sharp from 'sharp';
 import { z } from 'zod';
 import { turnContext } from '../turn-diffs/runtime.js';
 
+const MAX_IMAGE_DIMENSION = 2048;
+
+function isAnimatedPng(bytes: Buffer): boolean {
+  for (let offset = 8; offset + 12 <= bytes.length; offset += 12 + bytes.readUInt32BE(offset)) {
+    const type = bytes.toString('ascii', offset + 4, offset + 8);
+    if (type === 'acTL') return true;
+    if (type === 'IDAT') break;
+  }
+  return false;
+}
+
 const contains = (directory: string, file: string) => {
   const relative = path.relative(directory, file);
   return relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
@@ -52,11 +63,19 @@ export function createFileMcpRuntime(permissions: ToolPermissions, resolveContex
             : undefined;
           if (!mime) throw new Error('Expected a PNG, JPEG, GIF or WebP image. Read text with shell commands and use the pdf skill for PDFs.');
           try {
-            await sharp(bytes, { animated: true, failOn: 'error' }).raw().toBuffer();
+            const image = sharp(bytes, { animated: true, failOn: 'error' });
+            const { width, height, pageHeight, orientation } = await image.metadata();
+            let attachment: Buffer = bytes;
+            if (Math.max(width, pageHeight ?? height) > MAX_IMAGE_DIMENSION && !(mime === 'image/png' && isAnimatedPng(bytes))) {
+              if (orientation && orientation !== 1) image.withMetadata({ orientation });
+              attachment = await image.resize(MAX_IMAGE_DIMENSION, MAX_IMAGE_DIMENSION, { fit: 'inside' }).toBuffer();
+            } else {
+              await image.raw().toBuffer();
+            }
+            return { structuredContent: { path, mime }, content: [{ type: 'image', mimeType: mime, data: attachment.toString('base64') }] };
           } catch {
             return { isError: true, content: [{ type: 'text', text: `Cannot decode image: ${path}. The file is corrupt or cannot be decoded. Create or export a valid image and try again.` }] };
           }
-          return { structuredContent: { path, mime }, content: [{ type: 'image', mimeType: mime, data: bytes.toString('base64') }] };
         }
         const operation = Effect.tryPromise({ try: async () => {
           const changes = await prepareFileMutation(call, directory);

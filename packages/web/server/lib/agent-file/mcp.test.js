@@ -195,6 +195,10 @@ it('attaches decoded image bytes through MCP and reports corrupt images without 
     expect(attached.content).toEqual([{ type: 'image', mimeType: `image/${format}`, data: bytes.toString('base64') }]);
   }
   const corrupt = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAAEklEQVR4nGP8z4AD/GckQhgAAP//AwB5AwH/7QAAAABJRU5ErkJggg==', 'base64');
+  const wide = await sharp({ create: { ...pixels.create, width: 4096, height: 512 } }).png().toBuffer();
+  await fs.writeFile(path.join(f.directory, 'wide.png'), wide);
+  const resized = await f.invoke('view_image', { path: 'wide.png' });
+  expect(await sharp(Buffer.from(resized.content[0].data, 'base64')).metadata()).toMatchObject({ width: 2048, height: 256 });
   await fs.writeFile(path.join(f.directory, 'corrupt.png'), corrupt);
   const failed = await f.client.callTool({ name: 'view_image', arguments: { path: 'corrupt.png' }, _meta: { 'ai.opencode/sessionID': 'session' } });
   expect(failed.isError).toBe(true);

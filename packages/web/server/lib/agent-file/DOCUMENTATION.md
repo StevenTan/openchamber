@@ -39,8 +39,9 @@ own plugins.
   approval and transcript display; model results contain the summary only.
   Image results contain the resolved path and
   MIME type, with PNG, JPEG, GIF or WebP bytes carried as MCP image content.
-  Sharp decodes all image frames before attachment. Valid images retain their
-  original bytes; decoding failures return a text-only MCP tool error.
+  Images with a frame edge longer than 2048 pixels are scaled proportionally.
+  Animated PNGs retain their original bytes to preserve playback, as do images
+  within the size limit. Decoding failures return a text-only MCP tool error.
 
 ## Decisions
 

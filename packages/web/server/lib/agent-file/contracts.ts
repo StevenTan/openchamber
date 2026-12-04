@@ -38,7 +38,7 @@ Example patchText:
 +print("Hello, world!")
 *** Delete File: obsolete.txt
 \`\`\``,
-  view_image: 'View a local PNG, JPEG, GIF or WebP image. Attaches the image to the model and returns its path and MIME type. Read text files and directories with shell commands; use the pdf skill for PDF extraction and rendering.',
+  view_image: 'View a local PNG, JPEG, GIF or WebP image. Attaches the image and returns its path and MIME type. Large images are scaled to a 2048-pixel long edge; animated PNGs keep their original size. Read text files and directories with shell commands; use the pdf skill for PDF extraction and rendering.',
 };
 export const fileTools = (['write', 'edit', 'patch', 'view_image'] as const).map(name => ({
   name, description: descriptions[name],

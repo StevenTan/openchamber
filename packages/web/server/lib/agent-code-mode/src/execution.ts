@@ -64,7 +64,7 @@ export function scriptRuntime(tools: readonly ScriptTool[], progress: (update: {
 }
 
 export function scriptOutput(result: CodeMode.Result) {
-  const output = result.ok ? Predicate.isString(result.value) ? result.value : JSON.stringify(result.value, null, 2)
+  const output = result.ok ? Predicate.isString(result.value) ? result.value : JSON.stringify(result.value)
     : [result.error.message, ...result.error.suggestions ?? []].join("\n");
   const warnings = result.ok && result.warnings?.length ? `Warnings:\n${result.warnings.map(item => `- [${item.kind}] ${item.message}`).join("\n")}` : undefined;
   const logs = result.logs?.length ? `Logs:\n${result.logs.join("\n")}` : undefined;
