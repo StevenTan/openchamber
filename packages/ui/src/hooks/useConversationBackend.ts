@@ -32,8 +32,9 @@ export function useConversationBackend() {
   const catalogKey = `${getRuntimeKey()}:${catalogSessionId ?? key}:${folder}`;
   const catalog = useNativeCatalogs(state => state.catalogs[catalogKey]);
   const error = useNativeCatalogs(state => state.errors[catalogKey]);
-  const picked = useSelectionStore(state => state.getSessionModelSelection(key));
-  const modelID = picked?.modelId ?? session?.model?.id ?? catalog?.default?.id ?? '';
+  const pickedModelID = useSelectionStore(state => state.getSessionModelSelection(key)?.modelId);
+  const unavailablePick = backendID === 'antigravity' && catalog && !catalog.models.some(item => item.id === pickedModelID);
+  const modelID = (unavailablePick ? undefined : pickedModelID) ?? session?.model?.id ?? catalog?.default?.id ?? '';
   const model = catalog?.models.find(item => item.id === modelID);
   const variant = useSelectionStore(state => state.getAgentModelVariantForSession(key, 'antigravity', 'antigravity', modelID))
     ?? session?.model?.variant ?? catalog?.default?.variant ?? undefined;

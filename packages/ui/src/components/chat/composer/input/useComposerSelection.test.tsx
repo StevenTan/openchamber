@@ -25,7 +25,12 @@ afterEach(() => {
   useSelectionStore.setState(originalSelections, true);
 });
 
-test('Antigravity BTW sends the model and effort shown by its native controls', async () => {
+const modelSelections = [
+  { pickedModel: 'gemini-neon', pickedVariant: 'low', expectedModel: 'gemini-neon', expectedVariant: 'low' },
+  { pickedModel: 'gemini-retired', pickedVariant: 'low', expectedModel: 'gemini-hydrogen', expectedVariant: 'high' },
+];
+
+const checkNativeSelection = async ({ pickedModel, pickedVariant, expectedModel, expectedVariant }: (typeof modelSelections)[number]) => {
   const dom = new Window({ url: 'http://127.0.0.1:7878' });
   const globals = { window: dom, document: dom.document, IS_REACT_ACT_ENVIRONMENT: true };
   const originals = new Map(Object.keys(globals).map(name => [name, Object.getOwnPropertyDescriptor(globalThis, name)]));
@@ -41,7 +46,10 @@ test('Antigravity BTW sends the model and effort shown by its native controls', 
   const container = document.createElement('div');
   const root = createRoot(container);
   const originalFetch = globalThis.fetch;
-  globalThis.fetch = async () => Response.json({ providers: [], models: [] });
+  globalThis.fetch = async () => Response.json({
+    providers: [],
+    models: [{ id: 'gemini-hydrogen', name: 'Hydrogen' }, { id: 'gemini-neon', name: 'Neon' }],
+  });
   childStores.ensureChild('/repo', { bootstrap: false }).setState({ session: [{
     id: 'ses_ag_parent', backendID: 'antigravity', projectID: 'project', directory: '/repo', title: 'Parent',
     agent: 'antigravity', model: { providerID: 'antigravity', id: 'gemini-hydrogen', variant: 'high' },
@@ -53,8 +61,8 @@ test('Antigravity BTW sends the model and effort shown by its native controls', 
     agents: [{ id: 'build', name: 'build', displayName: 'Build', mode: 'primary', hidden: false, request: { settings: {}, headers: {}, body: {} }, permissions: [] }],
   });
   const key = 'ses_ag_parent';
-  useSelectionStore.getState().saveSessionModelSelection(key, 'antigravity', 'gemini-hydrogen');
-  useSelectionStore.getState().saveAgentModelVariantForSession(key, 'antigravity', 'antigravity', 'gemini-hydrogen', 'high');
+  useSelectionStore.getState().saveSessionModelSelection(key, 'antigravity', pickedModel);
+  useSelectionStore.getState().saveAgentModelVariantForSession(key, 'antigravity', 'antigravity', pickedModel, pickedVariant);
   const Probe = () => {
     const selection = useComposerSelection({
       column: { columnPinned: false },
@@ -65,7 +73,7 @@ test('Antigravity BTW sends the model and effort shown by its native controls', 
         btwAgentSelection: 'build', btwModelSelection: { providerId: 'openai', modelId: 'gpt' },
       },
     });
-    return <output>{JSON.stringify(selection.effectiveBtwSelection)}</output>;
+    return <output data-model={selection.currentModelMetadata?.name}>{JSON.stringify(selection.effectiveBtwSelection)}</output>;
   };
   try {
     await act(async () => root.render(<RuntimeAPIContext.Provider value={createWebAPIs()}>
@@ -73,8 +81,9 @@ test('Antigravity BTW sends the model and effort shown by its native controls', 
         <ChatColumnSessionContext.Provider value={{ sessionId: key, directory: '/repo' }}><Probe /></ChatColumnSessionContext.Provider>
       </SyncRuntimeContext.Provider>
     </RuntimeAPIContext.Provider>));
+    expect(container.querySelector('output')?.dataset.model).toBe(expectedModel === 'gemini-hydrogen' ? 'Hydrogen' : 'Neon');
     expect(JSON.parse(container.textContent ?? 'null')).toEqual({
-      agent: 'antigravity', model: { providerId: 'antigravity', modelId: 'gemini-hydrogen' }, variant: 'high',
+      agent: 'antigravity', model: { providerId: 'antigravity', modelId: expectedModel }, variant: expectedVariant,
     });
   } finally {
     act(() => root.unmount());
@@ -86,4 +95,8 @@ test('Antigravity BTW sends the model and effort shown by its native controls', 
       else Reflect.deleteProperty(globalThis, name);
     }
   }
-});
+};
+
+for (const selection of modelSelections) {
+  test(`Antigravity BTW resolves the model to send with a remembered ${selection.pickedModel}`, () => checkNativeSelection(selection));
+}
