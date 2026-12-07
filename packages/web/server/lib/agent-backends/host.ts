@@ -48,7 +48,7 @@ interface Options {
   readInstructions(sessionID: string): Promise<Array<{ key: string; text: string }>>;
   onUserInput(sessionID: string, directory: string): void;
   processForwardedEventPayload?: ForwardEventPayload;
-  skillDirectories?(): readonly string[];
+  managedSkills?(): { skillDirectories(): readonly string[]; opencodeSkillFile(): string | undefined } | null;
   readSubagentMaxDepth?(): Promise<number | undefined>;
   queue: ReturnType<typeof createMessageQueueRuntime>;
   onSessionEvent?(event: SyncEvent): void;
@@ -71,6 +71,7 @@ export function createAgentBackendHost(options: Options) {
   const identity = createBackendMcpIdentity();
   const owners = new Map<string, BackendID>(storage.catalog.owners());
   const turnDiffs = createTurnDiffRuntime(options.dataDir, storage);
+  const skillDirectories = () => options.managedSkills?.()?.skillDirectories() ?? [];
   const backend = createAntigravityBackend({
     ...options,
     onUserInput,
@@ -78,7 +79,8 @@ export function createAgentBackendHost(options: Options) {
     runtime: history,
     readInstructions: async sessionID => {
       const session = await backend.get(sessionID);
-      const skills = await listConversationSkills(session.directory, options.skillDirectories?.());
+      const managed = options.managedSkills?.();
+      const skills = await listConversationSkills(session.directory, managed?.skillDirectories(), managed?.opencodeSkillFile());
       return [...await options.readInstructions(sessionID), ...await readProjectRules(session.directory), { key: 'skills', text: conversationSkillGuidance(skills) }];
     },
     turnDiffs,
@@ -136,12 +138,12 @@ export function createAgentBackendHost(options: Options) {
     const directory = applicationDirectory(sessionID);
     return directory ? { directory, projectDirectory: directory, rules: [] } : undefined;
   };
-  const conversations = { registry, abortTools: (id: string) => options.tools().abortSession(id), permissions: { list: (directory?: string) => options.tools().permissions.list(directory) }, skillDirectories: () => options.skillDirectories?.() ?? [], input };
+  const conversations = { registry, abortTools: (id: string) => options.tools().abortSession(id), permissions: { list: (directory?: string) => options.tools().permissions.list(directory) }, skillDirectories, input };
   return {
     backend, registry, stream, input,
     async directoryReferences(backendID?: BackendID) { await backend.ready; return storage.catalog.directoryReferences(backendID); },
     registerRoutes(app: Application) {
-      registerSkillCatalogRoute(app, express, { authorize: req => options.tools().authorizeRequest(req), directories: () => options.skillDirectories?.() ?? [] });
+      registerSkillCatalogRoute(app, express, { authorize: req => options.tools().authorizeRequest(req), directories: skillDirectories });
       stream.registerRoutes(app);
       registerAgentBackendRoutes(app, express, backend);
       registerConversationRoutes(app, express, { ...conversations, phase: 'native' });

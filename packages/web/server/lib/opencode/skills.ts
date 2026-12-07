@@ -13,8 +13,7 @@ import {
 import { parseMdFile, parseMdFileAsync, writeMdFile } from './markdown-files.js';
 import { isString } from '../shared/guards.js';
 import { configuredSkillPaths } from './skill-config.js';
-import type { MarkdownDocument } from './markdown-files.js';
-import type { DiscoveredSkill, SkillSupportingFile } from './skill-files.js';
+import type { DiscoveredSkill, ParsedSkillFiles, SkillDiscoveryOptions, SkillSupportingFile } from './skill-files.js';
 import {
   walkSkillMdFiles,
   addSkillFromMdFile,
@@ -31,7 +30,7 @@ type Scope = DiscoveredSkill['scope'];
 type Source = DiscoveredSkill['source'];
 type Directory = string | null;
 export interface ListedSkill extends DiscoveredSkill { id?: string; content?: string }
-export type ParsedSkillFiles = Map<string, MarkdownDocument | null>;
+export type { ParsedSkillFiles };
 interface SkillLocation { scope: Scope; source: Source }
 interface SkillSelection { scope: Scope | null; path: string | null; source: Source | null }
 type MarkdownFields = { name?: unknown; description?: unknown; metadata?: unknown; 'disable-model-invocation'?: unknown };
@@ -177,7 +176,7 @@ async function getSkillScope(skillName: string, workingDirectory: Directory): Pr
   return { scope: null, path: null, source: null };
 }
 
-async function discoverSkills(workingDirectory: Directory, { parsedFiles = new Map(), additionalDirectories = [] }: Pick<SkillSourceOptions, 'parsedFiles'> & { additionalDirectories?: readonly string[] } = {}) {
+async function discoverSkills(workingDirectory: Directory, { parsedFiles = new Map(), additionalDirectories = [], excludedFile }: SkillDiscoveryOptions = {}) {
   const skills = new Map<string, ListedSkill>();
 
   const walkedRoots = new Map<string, ReturnType<typeof walkSkillMdFiles>>();
@@ -185,7 +184,7 @@ async function discoverSkills(workingDirectory: Directory, { parsedFiles = new M
     const key = path.resolve(root);
     const walked = walkedRoots.get(key);
     if (walked) return walked;
-    const files = walkSkillMdFiles(root);
+    const files = walkSkillMdFiles(root, excludedFile);
     walkedRoots.set(key, files);
     return files;
   };

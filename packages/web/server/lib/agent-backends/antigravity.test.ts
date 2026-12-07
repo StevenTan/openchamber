@@ -285,10 +285,13 @@ test('ACP sessions retain streamed history and admit an async answer during a ru
   cleanups.push(() => new Promise<void>((resolve, reject) => listener.close(error => error ? reject(error) : resolve())));
   const queue = createMessageQueueRuntime({ dataDir: directory, globalEventHub: { subscribeEvent: () => () => {}, subscribeStatus: () => () => {} }, buildOpenCodeUrl: route => `http://127.0.0.1${route}`, getOpenCodeAuthHeaders: () => ({}), deliver: async (...args) => { await host.input.deliver(...args); } });
   cleanups.push(async () => { queue.stop(); await queue.flush(); });
+  const managedSkills = path.join(directory, 'managed-skills');
+  const opencodeSkillFile = path.join(managedSkills, 'opencode', 'SKILL.md');
   const host = createAgentBackendHost({
     queue,
     dataDir: directory, initializeSession: async () => {},
     onUserInput: () => {}, readInstructions: async () => [], environment: () => process.env, server: () => listener,
+    managedSkills: () => ({ skillDirectories: () => [managedSkills], opencodeSkillFile: () => opencodeSkillFile }),
     tools: () => { throw new Error('Tool runtime is unused'); }, publish: event => { assert.equal(event.properties.type, 'control'); },
     hub: { injectEvent: () => {}, subscribeEvent: () => () => {}, subscribeStatus: () => () => {}, flushPending: () => {}, cursor: () => 'start', replayAfter: () => [] },
     openCodeClient: () => createOpenCodeClient({ baseUrl: 'http://127.0.0.1', headers: {}, fetch: async (url, init) => {
@@ -305,6 +308,16 @@ test('ACP sessions retain streamed history and admit an async answer during a ru
   await fs.writeFile(globalRule, 'GLOBAL_RULE_FIRST');
   await fs.mkdir(path.dirname(skillFile), { recursive: true });
   await fs.writeFile(skillFile, '---\nname: native-host-skill\ndescription: NATIVE_HOST_SKILL\n---\nNative skill body');
+  const projectOpenCodeSkill = path.join(directory, '.agents', 'skills', 'opencode', 'SKILL.md');
+  const bundledSkill = path.join(managedSkills, 'bundled', 'SKILL.md');
+  for (const [file, name, description] of [
+    [projectOpenCodeSkill, 'OpenCode', 'PROJECT_OPENCODE_SKILL'],
+    [bundledSkill, 'bundled', 'SHARED_BUNDLED_SKILL'],
+    [opencodeSkillFile, 'OpenCode', 'MANAGED_OPENCODE_SKILL'],
+  ] as const) {
+    await fs.mkdir(path.dirname(file), { recursive: true });
+    await fs.writeFile(file, `---\nname: ${name}\ndescription: ${description}\n---\nSkill body`);
+  }
   await host.archive.setArchived(session.id, true);
   const archivedAt = await host.archive.readArchivedAt(session.id);
   assert.ok(Number.isInteger(archivedAt));
@@ -330,6 +343,9 @@ test('ACP sessions retain streamed history and admit an async answer during a ru
   const skillText = catalogRecords.at(-2)?.prompt[0].text;
   assert.ok(skillText?.includes(skillFile));
   assert.ok(skillText?.includes('NATIVE_HOST_SKILL'));
+  assert.ok(!skillText?.includes('MANAGED_OPENCODE_SKILL'));
+  assert.ok(skillText?.includes('PROJECT_OPENCODE_SKILL'));
+  assert.ok(skillText?.includes('SHARED_BUNDLED_SKILL'));
   assert.ok(skillText?.includes('GLOBAL_RULE_FIRST'));
   await fs.writeFile(globalRule, 'GLOBAL_RULE_UPDATED');
   await fs.writeFile(path.join(directory, 'AGENTS.md'), 'NATIVE_HOST_AGENT_RULE');

@@ -70,6 +70,7 @@ export const createManagedConfigRuntime = ({
 }: ManagedConfigDependencies) => {
   const filePath = path.join(instanceDir, MANAGED_CONFIG_FILE_NAME);
   let skillDirectories: string[] = [];
+  let opencodeSkillFile: string | undefined;
 
   const ownsConfigFile = () => (env.OPENCODE_CONFIG ?? '').trim().length === 0;
 
@@ -129,9 +130,10 @@ export const createManagedConfigRuntime = ({
       ...(agentToolRuntime && includeSchedule ? [BUILTIN_AUTOMATION_PLUGIN] : []),
     ];
     const authoring = await materializeAuthoringSkill({ fsPromises, instanceDir, openchamberVersion });
-    const opencodeSkill = path.join(authoring.skillsRoot, 'opencode');
-    await fsPromises.mkdir(opencodeSkill, { recursive: true });
-    await fsPromises.copyFile(new URL('./opencode-skill.txt', import.meta.url), path.join(opencodeSkill, 'SKILL.md'));
+    const skillFile = path.join(authoring.skillsRoot, 'opencode', 'SKILL.md');
+    await fsPromises.mkdir(path.dirname(skillFile), { recursive: true });
+    await fsPromises.copyFile(new URL('./opencode-skill.txt', import.meta.url), skillFile);
+    opencodeSkillFile = skillFile;
     const skills = [authoring.skillsRoot, workspace.skillsRoot, ...await listExtensionSkillDirectories()];
     skillDirectories = skills;
     const extensionPlugins = await listExtensionPluginDirectories();
@@ -185,5 +187,6 @@ export const createManagedConfigRuntime = ({
     buildManagedChildEnv,
     refreshManagedConfigFile,
     skillDirectories: () => skillDirectories,
+    opencodeSkillFile: () => opencodeSkillFile,
   };
 };

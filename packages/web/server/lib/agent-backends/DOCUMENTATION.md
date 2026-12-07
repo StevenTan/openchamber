@@ -252,7 +252,9 @@ worker; removing a released session uses the stored record directly.
   switches and automatic-invocation settings filter that catalog. Explicit skill
   selections attach the file content and directory as conversation context.
   Antigravity uses an empty native skill list with default customizations
-  disabled; the OpenCode hook supplies the shared catalog in its system context.
+  disabled. Its automatic catalog skips the managed OpenCode help file before
+  resolving skills by name, so a project skill with the same name stays visible.
+  The OpenCode hook supplies the full catalog in its system context.
   The hook reads `/api/openchamber/skills` with the managed tool credential, so
   filesystem discovery and generated skill directories stay in the host process.
 

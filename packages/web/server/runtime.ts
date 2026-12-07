@@ -1653,7 +1653,7 @@ const agentBackendHost = createManagedAgentBackendHost({
     return isNumber(subagentMaxDepth) ? subagentMaxDepth : undefined;
   },
   syncKnowledge: sessionKnowledgeRuntime.sync,
-  readInstructions: sessionInstructions.read, skillDirectories: () => managedConfigRuntime?.skillDirectories() ?? [],
+  readInstructions: sessionInstructions.read, managedSkills: () => managedConfigRuntime,
   onUserInput: createNativeWorkInput(sessionID => openChamberControlService.userInput(sessionID), event => agentToolRuntime?.observeCommandEvent(event), sessionWorkRuntime.onUserMessage),
   onSessionEvent: event => { void chatDirectoryCleanupRuntime.processPayload(event); },
 });

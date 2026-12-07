@@ -17,6 +17,12 @@ export interface SkillSupportingFile {
   path: string;
   fullPath: string;
 }
+export type ParsedSkillFiles = Map<string, MarkdownDocument | null>;
+export interface SkillDiscoveryOptions {
+  parsedFiles?: ParsedSkillFiles;
+  additionalDirectories?: readonly string[];
+  excludedFile?: string | undefined;
+}
 const hasSkillFields = (value: unknown): value is { name?: unknown; description?: unknown } => value != null;
 const isWritableView = (value: unknown): value is NodeJS.ArrayBufferView => ArrayBuffer.isView(value);
 
@@ -31,7 +37,7 @@ async function pathExists(target: string) {
 
 const SKILL_WALK_CONCURRENCY = 8;
 
-async function walkSkillMdFiles(rootDir: string) {
+async function walkSkillMdFiles(rootDir: string, excludedFile?: string) {
   if (!rootDir || !(await pathExists(rootDir))) return [];
 
   let active = 0;
@@ -91,7 +97,7 @@ async function walkSkillMdFiles(rootDir: string) {
         if (holdsSkill || entry.name === 'node_modules' || entry.name.startsWith('.')) return [];
         return walk(fullPath, childAncestors);
       }
-      return isFileEntry && entry.name === 'SKILL.md' ? [fullPath] : [];
+      return isFileEntry && entry.name === 'SKILL.md' && fullPath !== excludedFile ? [fullPath] : [];
     }));
     return found.flat();
   };

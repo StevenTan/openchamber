@@ -10,9 +10,9 @@ import { OpenChamberControlError } from '../openchamber-control/error.js';
 import { z } from 'zod';
 import type { Application, ExpressFactory, Request, NextFunction, Response } from '../shared/http-contracts.js';
 
-export async function listConversationSkills(directory: string, additionalDirectories: readonly string[] = []) {
+export async function listConversationSkills(directory: string, additionalDirectories: readonly string[] = [], excludedFile?: string) {
   const parsedFiles: ParsedSkillFiles = new Map();
-  const skills = await discoverSkills(directory, { parsedFiles, additionalDirectories });
+  const skills = await discoverSkills(directory, { parsedFiles, additionalDirectories, excludedFile });
   const config = readConfig(directory);
   const rules = [...readGlobalPermissionRules(config),
     ...normalizePermissionRules(isRecord(config.experimental) ? config.experimental.policies : undefined),
