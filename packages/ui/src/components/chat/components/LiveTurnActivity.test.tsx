@@ -67,9 +67,9 @@ const sdk = OpenCode.make({ baseUrl: 'http://localhost', fetch: async () => new 
 const changedFilesToggle = () => document.querySelector<HTMLButtonElement>('[data-fixture-message="final"] button[aria-expanded]:not([aria-haspopup])');
 let MessageBody: typeof import('../message/MessageBody').default;
 
-function assistant(id: string, parts: Part[], finish?: AssistantMessage['finish']): ChatMessageEntry {
+function assistant(id: string, parts: Part[], finish?: AssistantMessage['finish'], completedAt = 3): ChatMessageEntry {
     const info: AssistantMessage = {
-        id, sessionID: 'session', role: 'assistant', time: { created: 2, completed: finish ? 3 : undefined },
+        id, sessionID: 'session', role: 'assistant', time: { created: 2, completed: finish ? completedAt : undefined },
         modelID: 'model', providerID: 'provider', agent: 'build',
         cost: 0, tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } }, finish,
     };
@@ -82,15 +82,16 @@ const readPart: Part = {
     type: 'tool', tool: 'read', id: 'read', callID: 'read', sessionID: 'session', messageID: 'progress',
     state: { status: 'completed', input: { filePath: '/project/source.ts' }, output: 'code', metadata: {}, time: { start: 1, end: 2 } },
 };
-function turn(messages: ChatMessageEntry[]): TurnRecord {
+function turn(messages: ChatMessageEntry[], startedAt = 1): TurnRecord {
     return projectTurnRecords([{
-        info: { id: 'user', sessionID: 'session', role: 'user', time: { created: 1 } },
+        info: { id: 'user', sessionID: 'session', role: 'user', time: { created: startedAt } },
         parts: [text('request', 'Request')],
     }, ...messages]).turns[0];
 }
 
-function Harness({ record, retired = false, changedFiles, isLatestTurn = true, onCopyMessage, onCopyTurn }: {
+function Harness({ record, working = false, retired = false, changedFiles, isLatestTurn = true, onCopyMessage, onCopyTurn }: {
     record: TurnRecord;
+    working?: boolean;
     retired?: boolean;
     changedFiles?: TurnChangedFile[];
     isLatestTurn?: boolean;
@@ -125,7 +126,7 @@ function Harness({ record, retired = false, changedFiles, isLatestTurn = true, o
             <SyncProvider backend={createOpenCodeBackend(sdk)} directory="/project">
                 <I18nProvider>
                     {rows.map(row => {
-                        if (row.kind === 'turn-activity') return <TurnActivityHeader key={row.key} expanded={row.expanded} onToggle={() => setExpanded(new Map(expanded).set(row.key, !row.expanded))} />;
+                        if (row.kind === 'turn-activity') return <TurnActivityHeader key={row.key} turn={record} working={working} expanded={row.expanded} onToggle={() => setExpanded(new Map(expanded).set(row.key, !row.expanded))} />;
                         if (row.kind === 'turn-fold') return <ActivityGroup key={row.key} row={row} onToggle={(key, value) => setExpanded(new Map(expanded).set(key, value))} />;
                         if (row.kind !== 'turn-message') return null;
                         const message = record.assistantMessages.find(item => item.info.id === row.messageId)!;
@@ -182,12 +183,21 @@ describe('live Activity with the real message body', () => {
     });
 
     test('streams prose between independently collapsible tool runs and keeps it mounted at completion', async () => {
-        const parts = [readPart, text('first', 'First update'), { ...readPart, id: 'second', callID: 'second' }, text('last', 'Final answer')];
-        await act(async () => root.render(<Harness record={turn([assistant('reply', parts)])} />));
+        const startedAt = Date.now() - 82_000;
+        const input = { cmd: 'bun run build', description: 'build and install the APK' };
+        const command: Part = {
+            ...readPart, id: 'second', callID: 'second', tool: 'openchamber_commands_exec_command',
+            state: { status: 'running', input, time: { start: startedAt + 1_000 } },
+        };
+        const progress = text('first', 'First update');
+        const answer = text('last', 'Final answer');
+        await act(async () => root.render(<Harness record={turn([assistant('reply', [readPart, progress, command, answer])], startedAt)} working />));
         const buttons = container.querySelectorAll<HTMLButtonElement>('button[aria-expanded="false"]');
         expect(buttons.length).toBe(2);
         const answers = () => [...container.querySelectorAll('[data-message-text-export-source]')];
-        const header = [...container.querySelectorAll('button')].find(el => el.textContent === 'Activity')!;
+        const header = container.querySelector<HTMLButtonElement>('[data-turn-activity]')!;
+        expect(header.textContent).toContain('Running build and install the APK');
+        expect(header.textContent).toContain('1m');
         const original = answers();
         await act(async () => header.click());
         expect(answers()).toEqual([original[1]]);
@@ -198,7 +208,14 @@ describe('live Activity with the real message body', () => {
         await act(async () => reopened[0].click());
         expect(reopened[0].getAttribute('aria-expanded')).toBe('true');
         expect(reopened[1].getAttribute('aria-expanded')).toBe('false');
-        await act(async () => root.render(<Harness record={turn([assistant('reply', parts, 'stop')])} />));
+        const earlier = assistant('earlier', [], 'tool-calls', startedAt + 1_000);
+        const waiting = turn([earlier, assistant('reply', [readPart, progress, command, answer])], startedAt);
+        await act(async () => root.render(<Harness record={waiting} />));
+        expect(header.textContent).toBe('Activity');
+        const settled: Part = { ...command, state: { status: 'completed', input, output: 'OK', time: { start: startedAt + 1_000, end: startedAt + 11_000 } } };
+        const completed = assistant('reply', [readPart, progress, settled, answer], 'stop', startedAt + 12_000);
+        await act(async () => root.render(<Harness record={turn([completed], startedAt)} />));
+        expect(header.textContent).toBe('Worked for 12s');
         expect(answers()[0].textContent).toBe('First update');
         expect(answers()[1]).toBe(original[1]);
     });

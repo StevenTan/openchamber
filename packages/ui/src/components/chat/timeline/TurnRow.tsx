@@ -32,7 +32,8 @@ export const TurnRow = React.memo(({
 
     let content: React.ReactNode = null;
     if (row.kind === 'turn-activity') {
-        content = <TurnActivityHeader expanded={row.expanded} onToggle={() => onToggleTurnActivity(row.key, !row.expanded)} />;
+        content = <TurnActivityHeader turn={turn} working={entry.isLastTurn && rendererInput.sessionIsWorking}
+            expanded={row.expanded} onToggle={() => onToggleTurnActivity(row.key, !row.expanded)} />;
     } else if (row.kind === 'turn-fold') {
         content = <ActivityGroup row={row} onToggle={onToggleTurnActivity} />;
     } else if (row.kind === 'turn-message') {

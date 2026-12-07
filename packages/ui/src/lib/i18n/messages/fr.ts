@@ -123,6 +123,8 @@ export const dict = {
   'commitComparison.noCommits': 'Aucun commit trouvé',
   'commitComparison.emptyDiff': 'Aucune modification dans ce commit',
   'chat.liveActivity.title': 'Activité',
+  'chat.liveActivity.runningCommand': 'Exécution de',
+  'chat.liveActivity.worked': 'A travaillé pendant {duration}',
   'chat.liveActivity.moreRows': '+{count} de plus',
   'chat.liveActivity.changedFile': '{count} fichier modifié',
   'chat.liveActivity.changedFiles': '{count} fichiers modifiés',

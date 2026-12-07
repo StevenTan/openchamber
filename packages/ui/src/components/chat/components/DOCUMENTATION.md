@@ -7,6 +7,7 @@ This module owns turn headers, activity-fold presentation and motion, prompt nav
 ## Invariants
 
 - The prompt header owns the sticky row. Each activity disclosure names the tools in its run and toggles just that run. Prose and interactive cards stay mounted when a neighboring group opens or closes.
+- The turn-wide activity disclosure uses the live assistant step for its current action and the turn timestamps for elapsed time. Only a working turn subscribes to the shared ticker. The whole row toggles the fold, with the title truncating before the timer and arrow.
 - The sticky header's fade stays inside the user row's reserved gap so it cannot wash over following assistant content. The page and header background tokens agree; the desktop fade fits the 44 px reply gap and leaves 8 px of solid background below the bubble, while the mobile fade clears the always-visible actions.
 - Mobile sticky-header spacing lets taps reach content underneath the gap. Header data variants restyle the user row so changing the sticky setting rerenders turns without rerendering every message.
 - Pinned navigators leave the main chat's shortcut state unchanged. An open navigator retains browsing history because loading earlier prompts can otherwise trigger trimming while the reader uses the list.

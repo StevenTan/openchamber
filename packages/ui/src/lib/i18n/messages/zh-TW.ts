@@ -123,6 +123,8 @@ export const dict: Record<I18nKey, string> = {
   'commitComparison.noCommits': '找不到提交',
   'commitComparison.emptyDiff': '此提交沒有變更',
   'chat.liveActivity.title': '活動',
+  'chat.liveActivity.runningCommand': '正在執行',
+  'chat.liveActivity.worked': '已工作 {duration}',
   'chat.liveActivity.moreRows': '還有 {count} 項',
   'chat.liveActivity.changedFile': '變更了 {count} 個檔案',
   'chat.liveActivity.changedFiles': '變更了 {count} 個檔案',
