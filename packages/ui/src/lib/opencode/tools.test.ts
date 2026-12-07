@@ -125,6 +125,10 @@ describe("tool row description", () => {
       kind: "text",
       value: "git status",
     })
+    expect(toolDescription("openchamber_commands_exec_command", { cmd: "git status\ngit log" }, undefined)).toEqual({
+      kind: "text",
+      value: "git status",
+    })
   })
 
   test("subagent shows the 3-5 word label the model wrote", () => {

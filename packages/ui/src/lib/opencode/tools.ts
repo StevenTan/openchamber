@@ -5,6 +5,7 @@ import type { JsonValue, Metadata, ToolInput, ToolState } from "./model"
 import { opencodeNamespaceTool } from "./opencode-namespace-tools"
 import { normalizeToolName, type ToolName } from "./tool-name"
 import { booleanish, optionalCount, optionalText } from "./toolInputSchemas"
+import { commandDescription, MAX_COMMAND_LENGTH } from "./tool-command-description"
 
 export { normalizeToolName, opencodeNamespaceTool, type ToolName }
 
@@ -70,7 +71,6 @@ const inputSchema = z
     path: optionalText,
     filePath: optionalText,
     file_path: optionalText,
-    command: optionalText,
     description: optionalText,
     task_name: optionalText,
     agent: optionalText,
@@ -550,7 +550,6 @@ export type ToolDescription =
   | { kind: "files"; count: number; files: string[] }
   | { kind: "tools"; calls: Array<{ name: string; count: number; completed: boolean; actions: Array<{ action: string; count: number }> }>; overflow: number }
 
-const MAX_COMMAND_LENGTH = 100
 const MAX_DESCRIBED_TOOL_CALLS = 4
 const MAX_TEXT_LENGTH = 120
 
@@ -755,12 +754,11 @@ export function toolDescription(
   metadata: Metadata | undefined,
 ): ToolDescription | null {
   const name = normalizeToolName(toolName)
+  if (name === OPENCODE_TOOLS.shell) return commandDescription(input, "command")
+  if (name === "openchamber_commands_exec_command") return commandDescription(input, "cmd")
   const parsed = readInput(input)
 
   switch (name) {
-    case OPENCODE_TOOLS.shell:
-      return parsed.command ? { kind: "text", value: parsed.command.split("\n")[0].slice(0, MAX_COMMAND_LENGTH) } : null
-
     case OPENCODE_TOOLS.execute:
       return describeExecute(executeToolCalls(metadata), parsed.code)
 
