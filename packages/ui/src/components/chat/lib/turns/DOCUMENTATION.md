@@ -45,32 +45,13 @@ height estimates.
   retry notices retain fallback or synthetic notices. The display copy retains
   its parts and leaves the stored error alone; previous and unmatched errors
   remain terminal.
-- A turn containing only subagent calls or session notices keeps those rows
-  visible without an Activity fold. Pages, proposed workflow runs and earlier
-  text containing a UI block remain visible in chronological order; the final
-  answer's text remains the answer. An `openui-lang literal` fence stays a code
-  sample.
-- Answered forms normally fold like completed steps, but a form after retained
-  text keeps its answered-summary line so the question still separates that
-  passage from the reply. Settled secret cards have no such summary and fold.
+- Collapsed activity groups consecutive tool and visible reasoning parts across assistant records in the same turn. Visible prose, standalone calls, attachments and interactive cards end a group. Groups are keyed by their first part and expand independently. Prose streams at its recorded position and remains there at completion.
 - Tool metadata parsing accepts only fields with meanings established by the
   edit and patch renderers, including older MCP and plugin field names.
   Malformed fields cannot discard unrelated valid calls. Tool paths are already
   resolved and assistant messages supply no working directory; a write without
   a result diff still obtains its path from the input. Renames preserve an
   already touched file's identity and first-touch order.
-- Activity holds its fold open and stops moving its row window while the
-  reader acts on its text: a shown selection menu or an open inline comment
-  editor holds it, and the last release returns it to the turn's current state.
-  A turn that settles under an open comment keeps the step it quotes mounted,
-  steps below a shown page stay outside the collapse instead of joining it, and
-  no row leaves the seven-row live window between the selection and its
-  release. The hold holds on the phone too, where the comment is written in the
-  composer. When the answer lands, the page moves to the answer row and steps
-  below it shift up without a scroll; the fold's hold context reports that
-  (`pagesShown`) so an open menu remeasures its position and quote highlight.
-  When the quoted step itself becomes the final answer it moves to its own
-  row, and the comment moves with it (message module).
 - Answer chunk offsets are valid only when parsed Markdown blocks reconstruct
   the source exactly. Row cutting and size estimation agree with the parts
   MessageBody actually renders, including hoisted pages and settled forms, so

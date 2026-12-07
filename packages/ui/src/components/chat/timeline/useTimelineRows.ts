@@ -1,11 +1,11 @@
 import React from 'react';
 
 import { turnHeaderCanStick } from '../lib/turns/stickyPrompt';
-import { getShownPages, getTurnsWithLaterAssistant, hasLiveActivity } from '../lib/turns/liveActivity';
+import { getTurnsWithLaterAssistant } from '../lib/turns/liveActivity';
 import type { ChatMessageEntry } from '../lib/turns/types';
 import { useTurnRecords } from '../hooks/useTurnRecords';
 import { buildHistoryEntries, findFirstVisibleMessageId } from '../lib/turns/timelineEntries';
-import { buildTimelineRows } from '../lib/turns/timelineRows';
+import { buildTimelineRows, livePartLayout } from '../lib/turns/timelineRows';
 import { streamPerfCount, streamPerfMeasure } from '@/stores/utils/streamDebug';
 import { EMPTY_STATIC_ENTRY_MESSAGES, EMPTY_UNGROUPED_MESSAGE_IDS } from './emptyCollections';
 import type { RenderEntry, RenderRow } from './types';
@@ -95,28 +95,24 @@ export const useTimelineRows = (
         return trailingStreamingEntry ? [...historyEntries, trailingStreamingEntry] : historyEntries;
     }, [historyEntries, trailingStreamingEntry]);
 
-    const liveActivityTurnId = React.useSyncExternalStore(liveTail.subscribe, () => {
-        const entry = liveTail.get();
-        return entry?.key === trailingStreamingEntry?.key && entry?.kind === 'turn' && hasLiveActivity(entry.turn, showReasoningTraces)
-            ? entry.turn.turnId : undefined;
-    });
-    const livePageMessageId = React.useSyncExternalStore(liveTail.subscribe, () => {
-        const entry = liveTail.get();
-        return entry?.key === trailingStreamingEntry?.key && entry?.kind === 'turn'
-            ? getShownPages(entry.turn.assistantMessages).at(-1)?.messageID : undefined;
+    const layout = React.useSyncExternalStore(liveTail.subscribe, () => {
+        const entry = liveTail.get(trailingStreamingEntry);
+        return !defaultActivityExpanded && entry?.key === trailingStreamingEntry?.key && entry?.kind === 'turn'
+            ? livePartLayout(entry.turn.assistantMessages, showReasoningTraces) : '';
     });
     const previousRowsRef = React.useRef<RenderRow[]>([]);
     const rows = React.useMemo(() => streamPerfMeasure('ui.message_list.render_rows_ms', () => {
-        const next = buildTimelineRows(allEntries, {
+        const live = layout && liveTail.get(trailingStreamingEntry);
+        const entries = live && live.key === trailingStreamingEntry?.key
+            ? [...historyEntries, live] : allEntries;
+        const next = buildTimelineRows(entries, {
             collapsedActivity: !defaultActivityExpanded,
             expandedTurns: turnExpansion,
             showReasoningTraces,
-            liveActivityTurnId,
-            livePageMessageId,
         }, previousRowsRef.current);
         previousRowsRef.current = next;
         return next;
-    }), [allEntries, defaultActivityExpanded, showReasoningTraces, turnExpansion, liveActivityTurnId, livePageMessageId]);
+    }), [layout, liveTail, trailingStreamingEntry, historyEntries, allEntries, defaultActivityExpanded, showReasoningTraces, turnExpansion]);
 
     const stickyRowIndices = React.useMemo(() => {
         if (!stickyUserHeader) return undefined;

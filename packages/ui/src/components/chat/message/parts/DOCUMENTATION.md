@@ -543,58 +543,7 @@ tokens that React renders as rows. Streamdown reads only `getThemes` and
 
 ### Optional history disclosure
 
-The chat has one render mode: parts stream in and stay in the order they ran.
-The Sorted mode, which folded a turn's work into one block above its answers,
-was removed; a stored `chatRenderMode: 'sorted'` reads as Collapsed Activity
-(`lib/settings/parsers.ts`, `parseActivityRenderMode`). Expanded preserves the
-timeline without a turn disclosure. Collapsed adds one Activity header after
-completion or interruption while preserving the original rows, their order, and
-their individual controls. It adds no tool subgroups, side line, height cap, or
-inner scroller. Subagent calls alone do not make a turn collapsible.
-
-The active turn has its Activity header from the first step. Folded, it shows
-only the latest 7 rows (a text, a reasoning block or a tool call each;
-`lib/turns/activityRows.ts`); the header counts the earlier ones ("+N more")
-and opens them all. `LiveTurnActivity` leaves out the messages entirely above
-the cut and tells the message it cuts into, through
-`ActivityRowSkipContext`, how many of its first rows `MessageBody` skips; both
-count with the same rule. When the cut moves down, `useActivityRowGlide`
-replays the jump as a 220 ms glide of the rows (FLIP, `transform` only, skipped
-with reduced motion). While the turn works what stays in view (the rows
-above and below its pages) never shrinks (`useLiveRowsFloor`): it keeps the
-tallest height it has had, its rows right under the header and the space it
-keeps below the newest row, where the next step lands (kept above the rows, it
-read as a hole under the header). Rows differ in height (a one-line text, a tool row), so a step that
-pushed a tall row out for a short one shrank the window, and a reader following
-the end glided down for one step and was pulled back up by the next. A change of
-width is no step: the rows re-wrap and the floor takes their new height, or a
-chat narrowed and widened again (a panel opened and closed) kept the narrow
-height as empty space above the rows until the fold was opened. Nor is a big row
-leaving the window: the floor holds at most 96 px, or a long reply among the
-latest rows (one with a table, before the reader's answer to its question)
-left hundreds of pixels of empty space under the steps that followed. The trim
-stays while the settled fold closes and lifts when the reader opens it.
-
-A long turn, in either mode, is several list rows: a row per step once the
-fold is open, a step that ran dozens of calls cut every 24 parts, and a long
-answer cut between its blocks (`lib/turns/timelineRows.ts`). The list mounts
-only the rows near the view.
-
-A final assistant message with `finish: stop`
-collapses the earlier messages and the final message's non-text parts, keeping
-the answer and its existing footer outside. Intermediate-text summary fallback
-and compaction summaries never become final answers. An older turn without a
-final answer collapses once a later visible turn has an assistant response;
-a queued user message alone is not enough. Hidden user continuations retain
-the visible-turn mapping established by `projectTurnRecords`. A notice the
-timeline skips that separates a `stop` answer from the next assistant message
-opens a turn there (`createNoticeTurnSplitter`), so each answer keeps its own
-Activity and stays outside it; a notice between steps of one run does not.
-
-Manual expansion survives later metadata updates and timeline virtualization
-within the session. The disclosure opens and closes at once and delegates end
-pinning to the existing timeline. It never calls scroll-to-bottom. Collapsed
-history does not mount its hidden message bodies.
+Expanded shows the transcript in source order. Collapsed gives each consecutive run of tool calls and visible reasoning an independent disclosure. Ordinary assistant text and interactive cards stay in source order outside these groups during streaming and after completion. A run can span assistant records. A single record can contain several runs. Opening a run uses the original message and part IDs for its virtual rows and controls.
 
 ### Why the fold opens and closes without a height animation
 

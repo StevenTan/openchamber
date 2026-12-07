@@ -1,18 +1,20 @@
 import type { RenderEntry } from './types';
 
 export type LiveTailStore = {
-    get: () => RenderEntry | null;
-    set: (entry: RenderEntry | null) => void;
+    get: (source?: RenderEntry) => RenderEntry | null;
+    set: (entry: RenderEntry | null, source?: RenderEntry) => void;
     notify: () => void;
     subscribe: (listener: () => void) => () => void;
 };
 
 export const createLiveTailStore = (): LiveTailStore => {
     let current: RenderEntry | null = null;
+    let sourceEntry: RenderEntry | undefined;
     const listeners = new Set<() => void>();
     return {
-        get: () => current,
-        set: (entry) => {
+        get: (source) => source && source !== sourceEntry ? null : current,
+        set: (entry, source) => {
+            sourceEntry = source;
             current = entry;
         },
         notify: () => {

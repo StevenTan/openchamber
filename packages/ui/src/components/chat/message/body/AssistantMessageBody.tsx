@@ -117,6 +117,12 @@ export const AssistantMessageBody = React.memo(({
     const timeFormatPreference = useUIStore((state) => state.timeFormatPreference);
     const slice = React.useContext(MessageSliceContext);
     const isSliceEnd = !slice?.to;
+    const sliceFiles = React.useMemo(() => {
+        if (slice?.onlyMessageEnd) return [];
+        const from = slice?.from ? parts.findIndex(part => part.id === slice.from?.partId) : 0;
+        const to = slice?.to ? parts.findIndex(part => part.id === slice.to?.partId) : parts.length;
+        return parts.slice(from, to).filter(part => part.type === 'file');
+    }, [parts, slice]);
     const isLastAssistantInTurn = turnGroupingContext?.isLastAssistantInTurn ?? false;
     const hasStopFinish = messageFinish === 'stop';
     const effectiveStreamPhase: StreamPhase = hasStopFinish ? 'completed' : streamPhase;
@@ -156,7 +162,7 @@ export const AssistantMessageBody = React.memo(({
 
     const showErrorMessage = Boolean(errorMessage) && isSliceEnd;
     const isPeekSurface = chatSurfaceMode === 'peek';
-    const shouldShowMessageActions = hasCopyableText && !isPeekSurface && isSliceEnd;
+    const shouldShowMessageActions = hasCopyableText && !isPeekSurface && !(slice?.to?.offset);
     const shouldShowTurnFooter = isLastAssistantInTurn && hasTextContent && (hasStopFinish || Boolean(errorMessage)) && !isPeekSurface && isSliceEnd;
     const shouldShowStandaloneMessageActions = showSplitAssistantMessageActions && shouldShowMessageActions && !shouldShowTurnFooter;
 
@@ -363,7 +369,7 @@ export const AssistantMessageBody = React.memo(({
                         </FadeInOnReveal>
                     )}
                 </div>
-                {isSliceEnd ? <MessageFilesDisplay files={parts} onShowPopup={onShowPopup} /> : null}
+                {sliceFiles.length > 0 && <MessageFilesDisplay files={sliceFiles} onShowPopup={onShowPopup} />}
                 {shouldRenderStandaloneActionsAfterContent && (
                     <div className={INLINE_MESSAGE_ACTIONS_CLASS_NAME} data-message-actions="true">
                         <div className="flex items-center gap-1.5" data-message-action-group="true">

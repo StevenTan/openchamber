@@ -68,6 +68,7 @@ export const useAssistantRenderedParts = ({
     const slice = React.useContext(MessageSliceContext);
 
     return React.useMemo(() => {
+        if (slice?.onlyMessageEnd) return [];
         const answerRendered: React.ReactNode[] = [];
         const activityRendered: React.ReactNode[] = [];
         let rendered = answerRendered;

@@ -1,48 +1,46 @@
 import React from 'react';
 
-import type { RenderEntry, RenderRow } from './types';
+import type { RenderRow } from './types';
 
-export const useTimelineRowIndexes = (rows: RenderRow[], allEntries: RenderEntry[]) => {
-    return React.useMemo(() => {
-        const messageIndexes = new Map<string, number>();
-        const turnIndexes = new Map<string, number>();
-        const rowIndexes = new Map<string, number>();
-        const collapsible = new Map<string, string>();
-        const all = new Map<string, string>();
-        const foldIndexes = new Map<string, number>();
-        rows.forEach((row, index) => {
-            rowIndexes.set(row.key, index);
-            if (row.kind === 'ungrouped') {
-                messageIndexes.set(row.entry.message.info.id, index);
-                return;
+export const useTimelineRowIndexes = (rows: RenderRow[]) => React.useMemo(() => {
+    const messageIndexes = new Map<string, number>();
+    const visibleMessages = new Set<string>();
+    const pageIndexes = new Map<string, number>();
+    const turnIndexes = new Map<string, number>();
+    const rowIndexes = new Map<string, number>();
+    const hiddenGroups = new Map<string, string[]>();
+    const reasoningGroups = new Map<string, string[]>();
+    for (const [index, row] of rows.entries()) {
+        rowIndexes.set(row.key, index);
+        if (row.kind === 'ungrouped') {
+            messageIndexes.set(row.entry.message.info.id, index);
+        } else if (row.kind === 'turn-head') {
+            turnIndexes.set(row.entry.turn.turnId, index);
+            messageIndexes.set(row.entry.turn.userMessage.info.id, index);
+        } else if (row.kind === 'turn-activity' || row.kind === 'turn-fold') {
+            const parent = row.kind === 'turn-activity' ? [row.key] : [];
+            for (const child of row.kind === 'turn-activity' ? row.hidden : [row]) {
+                if (child.kind === 'turn-message') {
+                    if (!messageIndexes.has(child.messageId)) messageIndexes.set(child.messageId, index);
+                    hiddenGroups.set(child.messageId, parent);
+                    hiddenGroups.set(child.key, parent);
+                }
+                if (child.kind !== 'turn-fold') continue;
+                const groups = child.expanded ? parent : [...parent, child.key];
+                if (!groups.length) continue;
+                for (const [id, message] of child.messages) {
+                    if (!messageIndexes.has(id)) messageIndexes.set(id, index);
+                    if (!hiddenGroups.has(id)) hiddenGroups.set(id, groups);
+                    if (message.parts.some(part => part.type === 'reasoning')) reasoningGroups.set(id, groups);
+                    for (const part of message.parts) hiddenGroups.set(`step:${id}:${part.id}:0`, groups);
+                }
             }
-            const { turnId } = row.entry.turn;
-            if (row.kind === 'turn-head') {
-                turnIndexes.set(turnId, index);
-                messageIndexes.set(row.entry.turn.userMessage.info.id, index);
-            } else if (row.kind === 'turn-fold') {
-                foldIndexes.set(turnId, index);
-            } else if (row.kind === 'turn-message' && !row.slice?.from) {
-                messageIndexes.set(row.messageId, index);
-            }
-        });
-        for (const entry of allEntries) {
-            if (entry.kind !== 'turn') continue;
-            const { turnId, assistantMessages } = entry.turn;
-            const fallback = foldIndexes.get(turnId) ?? turnIndexes.get(turnId);
-            assistantMessages.forEach((message, assistantIndex) => {
-                const messageId = message.info.id;
-                if (!messageIndexes.has(messageId) && fallback !== undefined) messageIndexes.set(messageId, fallback);
-                all.set(messageId, turnId);
-                if (assistantIndex < assistantMessages.length - 1) collapsible.set(messageId, turnId);
-            });
+        } else if (row.kind === 'turn-message') {
+            if (!visibleMessages.has(row.messageId)) messageIndexes.set(row.messageId, index);
+            visibleMessages.add(row.messageId);
+            for (const id of row.pageIds) pageIndexes.set(`${row.messageId}:${id}`, index);
         }
-        return {
-            messageIndexMap: messageIndexes,
-            turnIndexMap: turnIndexes,
-            rowIndexByKey: rowIndexes,
-            collapsibleTurnByMessageId: collapsible,
-            turnByAssistantMessageId: all,
-        };
-    }, [allEntries, rows]);
-};
+    }
+    for (const id of visibleMessages) hiddenGroups.delete(id);
+    return { pageIndexes, messageIndexMap: messageIndexes, turnIndexMap: turnIndexes, rowIndexByKey: rowIndexes, hiddenGroups, reasoningGroups };
+}, [rows]);

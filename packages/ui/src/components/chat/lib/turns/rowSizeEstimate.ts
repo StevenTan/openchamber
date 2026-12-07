@@ -1,7 +1,6 @@
 import type { Part } from '@/lib/opencode/model';
 import { isShownInPlace } from '@/lib/opencode/tools';
 import { filterVisibleParts, isEmptyTextPart } from '../../message/partUtils';
-import { getShownPages, isSettledAsk, type ShownPart } from './liveActivity';
 import type { TimelineRow } from './timelineRows';
 import type { ChatMessageEntry } from './types';
 
@@ -89,38 +88,21 @@ const rowParts = (message: ChatMessageEntry, row: Extract<TimelineRow, { kind: '
 
 type TurnRowOf<K extends TimelineRow['kind']> = Extract<TimelineRow, { kind: K }>;
 
-const hoistedPages = (row: TurnRowOf<'turn-message' | 'turn-pages'>) => {
-    if (!row.underFold) return [];
-    const finalMessage = row.finalMessageId ? row.entry.turn.assistantMessages.find((message) => message.info.id === row.finalMessageId) : undefined;
-    return getShownPages(row.entry.turn.assistantMessages, finalMessage);
-};
-
-const hoistedHeight = (pages: ShownPart[], metrics: RowSizeMetrics): number => pages.reduce(
-    (height, page) => height + (page.type === 'tool' && isSettledAsk(page) ? metrics.lineHeight : SHOWN_PAGE_PX),
-    0,
-);
-
 const messageRowHeight = (row: TurnRowOf<'turn-message'>, metrics: RowSizeMetrics): number | undefined => {
     const message = row.entry.turn.assistantMessages.find((candidate) => candidate.info.id === row.messageId);
-    if (!message) return undefined;
-    const hoisted = hoistedPages(row);
+    if (!message || row.slice?.onlyMessageEnd) return undefined;
     const parts = rowParts(message, row, metrics);
-    const firstText = row.final ? parts.find((part) => part.type === 'text') : undefined;
-    const answerStartsHere = firstText !== undefined
-        && message.parts.find((part) => part.type === 'text' && !isEmptyTextPart(part))?.id === firstText.id
-        && !(row.slice?.from?.partId === firstText.id && row.slice.from.offset > 0);
-    let height = answerStartsHere ? hoistedHeight(hoisted, metrics) : 0;
+    let height = 0;
     let hasText = false;
     for (const part of parts) {
         if (part.type === 'text') {
-            if (hoisted.some((page) => page.id === part.id)) continue;
             hasText = true;
             height += markdownHeight(sliceText(part, row), metrics.columnWidth);
         } else if (part.type === 'reasoning') {
             if (!part.text.trim()) continue;
             height += metrics.collapsibleThinkingBlocks ? metrics.lineHeight : markdownHeight(part.text, metrics.columnWidth);
         } else if (part.type === 'tool' && isShownInPlace(part.tool, part.state)) {
-            if (!hoisted.some((page) => page.id === part.id)) height += SHOWN_PAGE_PX;
+            height += SHOWN_PAGE_PX;
         } else if (part.type === 'tool') {
             height += toolHeight(part, metrics);
         } else {
@@ -146,8 +128,8 @@ export const estimateTimelineRowSize = (row: TimelineRow, metrics: RowSizeMetric
     switch (row.kind) {
         case 'ungrouped': return UNGROUPED_PX;
         case 'turn-head': height = promptHeight(row.entry.turn.userMessage, metrics); break;
+        case 'turn-activity':
         case 'turn-fold': height = FOLD_HEADER_PX; break;
-        case 'turn-pages': height = hoistedHeight(hoistedPages(row), metrics); break;
         case 'turn-message': {
             const message = messageRowHeight(row, metrics);
             return message === undefined ? undefined : Math.round(message);

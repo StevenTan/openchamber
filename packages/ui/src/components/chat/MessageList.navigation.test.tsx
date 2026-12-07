@@ -21,7 +21,7 @@ import type { RuntimeAPIs } from '@/lib/api/types';
 const { default: MessageList } = await import('./MessageList');
 const { MarkdownContent } = await import('./MarkdownRendererImpl');
 
-test('quote reveal opens real folded Activity, including a source prepended from history', async () => {
+test('quote reveal finds prose between activity groups, including a source prepended from history', async () => {
     const dom = new Window({ url: 'https://app.test' });
     const frames = new Map<number, FrameRequestCallback>();
     let nextFrame = 0;
@@ -142,7 +142,7 @@ test('quote reveal opens real folded Activity, including a source prepended from
     try {
         await render();
         for (let index = 0; index < 5; index += 1) await flush();
-        expect(host.querySelector('[data-message-id="recent-source"]')).toBeNull();
+        expect(host.querySelector('[data-message-id="recent-source"]')).not.toBeNull();
         await reveal('recent');
         await expectHighlight('recent');
         highlights.clear();
@@ -151,7 +151,7 @@ test('quote reveal opens real folded Activity, including a source prepended from
         messages = [...older, ...recent];
         await render();
         for (let index = 0; index < 5; index += 1) await flush();
-        expect(host.querySelector('[data-message-id="older-source"]')).toBeNull();
+        expect(host.querySelector('[data-message-id="older-source"]')).not.toBeNull();
         await act(async () => finishLoad?.(true));
         await expectHighlight('older');
     } finally {

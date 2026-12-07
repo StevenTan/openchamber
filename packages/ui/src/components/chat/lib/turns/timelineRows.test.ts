@@ -111,14 +111,21 @@ describe('buildTimelineRows', () => {
             assistant('answer', [textPart('final', 'Done')], 'stop'),
         ]);
         const rows = buildTimelineRows([entry], collapsed, []);
-        expect(rows.map((row) => row.key)).toEqual(['turn:user', 'fold:user', 'step:answer']);
-        expect(rows.every((row) => row.kind === 'ungrouped' || row.underFold)).toBe(true);
-        // The fold leaves out the answer these rows name, not one it finds on its own.
-        expect(rows.every((row) => row.kind === 'ungrouped' || row.finalMessageId === 'answer')).toBe(true);
-        expect(rows.at(-1)?.kind === 'turn-message' && rows.at(-1)).toMatchObject({ final: true });
+        expect(rows.map((row) => row.key)).toEqual(['turn:user', 'activity:user', 'fold:step:read', 'step:answer']);
+        const opened = buildTimelineRows([entry], { ...collapsed, expandedTurns: new Map([['fold:step:read', true]]) }, []);
+        expect(opened.map((row) => row.key)).toEqual(['turn:user', 'activity:user', 'fold:step:read', 'step:step', 'step:answer']);
+    });
 
-        const opened = buildTimelineRows([entry], { ...collapsed, expandedTurns: new Map([['user', true]]) }, []);
-        expect(opened.map((row) => row.key)).toEqual(['turn:user', 'fold:user', 'step:step', 'step:answer']);
+    test('joins calls across records until prose and keeps the next run independent', () => {
+        const entry = turnEntry([
+            assistant('step', [readPart], 'tool-calls'),
+            assistant('next', [{ ...readPart, id: 'second' }, textPart('note', 'Progress'), { ...readPart, id: 'third' }]),
+        ]);
+        const closed = buildTimelineRows([entry], collapsed, []);
+        const folds = closed.filter(row => row.kind === 'turn-fold');
+        expect(folds.map(row => row.tools.get('read'))).toEqual([2, 1]);
+        const open = buildTimelineRows([entry], { ...collapsed, expandedTurns: new Map([[folds[0].key, true]]) }, closed);
+        expect(open.map(row => row.key)).toEqual(['turn:user', 'activity:user', 'fold:step:read', 'step:step', 'step:next', 'step:next:note:0', 'fold:next:third']);
     });
 
     test('keeps the row objects that did not change', () => {

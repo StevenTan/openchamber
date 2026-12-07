@@ -19,8 +19,6 @@ import { useUIStore } from '@/stores/useUIStore';
 import { useDirectoryStore } from '@/stores/useDirectoryStore';
 import { projectTurnRecords } from '../lib/turns/projectTurnRecords';
 import type { ChatMessageEntry, TurnChangedFile, TurnRecord } from '../lib/turns/types';
-import { useTurnFoldContexts } from './useTurnFold';
-import { LiveFinalActivityContext, LiveTurnHoistedPagesContext, LiveActivityInteractionContext } from './liveActivityContext';
 import { buildTimelineRows } from '../lib/turns/timelineRows';
 import { MessageSliceContext } from '../message/messageSliceContext';
 
@@ -41,7 +39,7 @@ plugin({
 
 // Loaded after the plugin: its imports reach the logo glob that Bun cannot
 // expand on its own.
-const { TurnFold, TurnPagesRow } = await import('./LiveTurnActivity');
+const { ActivityGroup, TurnActivityHeader } = await import('./LiveTurnActivity');
 
 const unavailable = (): never => { throw new Error('Activity rendering must not call runtime APIs'); };
 const runtimeApis: RuntimeAPIs = {
@@ -91,61 +89,20 @@ function turn(messages: ChatMessageEntry[]): TurnRecord {
     }, ...messages]).turns[0];
 }
 
-// The rows a turn under a fold becomes in the list, drawn the way MessageList draws them.
-function TurnRows({ record, retired, expanded, onToggle, renderMessage }: {
-    record: TurnRecord;
-    retired: boolean;
-    expanded: boolean | undefined;
-    onToggle: (expanded: boolean) => void;
-    renderMessage: (message: ChatMessageEntry) => React.ReactNode;
-}) {
-    const rows = buildTimelineRows([{ kind: 'turn', key: 'turn', turn: record, isLastTurn: true, hasLaterAssistant: retired }], {
-        collapsedActivity: true, expandedTurns: expanded === undefined ? new Map() : new Map([[record.turnId, expanded]]), showReasoningTraces: true,
-    }, []);
-    const finalMessageId = rows.find((row) => row.kind === 'turn-fold')?.finalMessageId;
-    const { hoistedPages, finalContext } = useTurnFoldContexts(record, retired, expanded, finalMessageId);
-    return <LiveTurnHoistedPagesContext.Provider value={hoistedPages}>
-        {rows.map((row) => {
-            if (row.kind === 'turn-fold') {
-                return <TurnFold key={row.key} turn={record} hasLaterAssistant={retired} expanded={expanded}
-                    finalMessageId={row.finalMessageId} onToggle={onToggle} renderMessage={renderMessage} />;
-            }
-            if (row.kind === 'turn-pages') return <TurnPagesRow key={row.key} turn={record} />;
-            if (row.kind !== 'turn-message') return null;
-            const message = record.assistantMessages.find((candidate) => candidate.info.id === row.messageId);
-            if (!message) return null;
-            return <MessageSliceContext.Provider key={row.key} value={row.slice}>
-                {row.final ? <LiveFinalActivityContext.Provider value={finalContext}>{renderMessage(message)}</LiveFinalActivityContext.Provider> : renderMessage(message)}
-            </MessageSliceContext.Provider>;
-        })}
-    </LiveTurnHoistedPagesContext.Provider>;
-}
-
-// Stands in for the selection menu's hold: Activity content that reports itself
-// as being acted on must keep the fold open and its window where it was.
-function ActivityHoldProbe() {
-    const interaction = React.useContext(LiveActivityInteractionContext);
-    React.useEffect(() => {
-        if (!interaction) return;
-        interaction.hold();
-        return interaction.release;
-    }, [interaction]);
-    return null;
-}
-
-function Harness({ record, retired = false, changedFiles, isLatestTurn = true, holdingMessageId, onCopyMessage, onCopyTurn }: {
+function Harness({ record, retired = false, changedFiles, isLatestTurn = true, onCopyMessage, onCopyTurn }: {
     record: TurnRecord;
     retired?: boolean;
     changedFiles?: TurnChangedFile[];
     isLatestTurn?: boolean;
-    holdingMessageId?: string;
     onCopyMessage?: (messageId: string) => boolean;
     onCopyTurn?: () => Promise<boolean>;
 }) {
-    const [expanded, setExpanded] = React.useState<boolean | undefined>(undefined);
+    const [expanded, setExpanded] = React.useState(new Map<string, boolean>());
+    const rows = buildTimelineRows([{ kind: 'turn', key: 'turn', turn: record, isLastTurn: true, hasLaterAssistant: retired }], {
+        collapsedActivity: true, expandedTurns: expanded, showReasoningTraces: true,
+    }, []);
     const renderMessage = (message: ChatMessageEntry) => (
         <div key={message.info.id} data-fixture-message={message.info.id}>
-            {message.info.id === holdingMessageId ? <ActivityHoldProbe /> : null}
             <MessageBody
                 messageId={message.info.id} parts={message.parts} isUser={false}
                 isMessageCompleted={message.info.role === 'assistant' && Boolean(message.info.finish)}
@@ -167,8 +124,13 @@ function Harness({ record, retired = false, changedFiles, isLatestTurn = true, h
         <ThemeSystemContext.Provider value={themeContext}>
             <SyncProvider backend={createOpenCodeBackend(sdk)} directory="/project">
                 <I18nProvider>
-                    <TurnRows record={record} retired={retired} expanded={expanded}
-                        onToggle={setExpanded} renderMessage={renderMessage} />
+                    {rows.map(row => {
+                        if (row.kind === 'turn-activity') return <TurnActivityHeader key={row.key} expanded={row.expanded} onToggle={() => setExpanded(new Map(expanded).set(row.key, !row.expanded))} />;
+                        if (row.kind === 'turn-fold') return <ActivityGroup key={row.key} row={row} onToggle={(key, value) => setExpanded(new Map(expanded).set(key, value))} />;
+                        if (row.kind !== 'turn-message') return null;
+                        const message = record.assistantMessages.find(item => item.info.id === row.messageId)!;
+                        return <MessageSliceContext.Provider key={row.key} value={row.slice}>{renderMessage(message)}</MessageSliceContext.Provider>;
+                    })}
                 </I18nProvider>
             </SyncProvider>
         </ThemeSystemContext.Provider>
@@ -219,93 +181,26 @@ describe('live Activity with the real message body', () => {
         restore();
     });
 
-    test('keeps active prose and tools visible; stop folds history but leaves the answer', async () => {
-        const progress = assistant('progress', [text('progress-text', 'Checking the source'), readPart], 'tool-calls');
-        await act(async () => root.render(<Harness record={turn([progress])} />));
-        expect(container.textContent).toContain('Checking the source');
-        // The header shows from the first step, folded to the latest rows.
-        expect(container.querySelector('button[aria-controls]')?.getAttribute('aria-expanded')).toBe('true');
-        expect(container.textContent).toContain('Activity');
-        const runningHeader = container.querySelector<HTMLButtonElement>('button[aria-controls]');
-        await act(async () => runningHeader?.click());
-        expect(runningHeader?.getAttribute('aria-expanded')).toBe('false');
-        expect(container.textContent).not.toContain('Checking the source');
-        await act(async () => root.render(<Harness record={turn([{ ...progress, parts: [...progress.parts, text('more', 'Still checking')] }])} />));
-        expect(container.textContent).not.toContain('Still checking');
-        const final = assistant('final', [text('final-text', 'The final answer')], 'stop');
-        await act(async () => root.render(<Harness record={turn([progress, final])} />));
-        expect(container.textContent).toContain('The final answer');
-        expect(container.textContent).not.toContain('Checking the source');
-        const header = container.querySelector<HTMLButtonElement>('button[aria-controls]');
-        expect(header?.getAttribute('aria-expanded')).toBe('false');
-        expect(header?.textContent).toContain('Explored codebase');
-        await act(async () => header?.click());
-        expect(header?.textContent).toContain('Explored codebase');
-        expect(container.textContent).toContain('Checking the source');
-        expect(container.textContent).toContain('The final answer');
-        await act(async () => root.render(<Harness record={turn([progress, { ...final, parts: [...final.parts] }])} />));
-        expect(header?.getAttribute('aria-expanded')).toBe('true');
-    });
-
-    test('keeps Activity open when the turn settles while a comment is being written in it', async () => {
-        const progress = assistant('progress', [text('progress-text', 'Checking the source'), readPart], 'tool-calls');
-        const final = assistant('final', [text('final-text', 'The final answer')], 'stop');
-        await act(async () => root.render(<Harness record={turn([progress])} holdingMessageId="progress" />));
-        expect(container.textContent).toContain('Checking the source');
-        // The turn finishes under the open comment: the step it quotes stays.
-        await act(async () => root.render(<Harness record={turn([progress, final])} holdingMessageId="progress" />));
-        expect(container.textContent).toContain('The final answer');
-        expect(container.textContent).toContain('Checking the source');
-        // Sending or cancelling the comment hands Activity back to the fold.
-        await act(async () => root.render(<Harness record={turn([progress, final])} />));
-        expect(container.textContent).not.toContain('Checking the source');
-    });
-
-    test('holds the live window still while Activity is being commented on', async () => {
-        const readStep = (suffix: string): Part => ({
-            type: 'tool', tool: 'read', id: `read-${suffix}`, callID: `read-${suffix}`, sessionID: 'session', messageID: `step-${suffix}`,
-            state: { status: 'completed', input: { filePath: '/project/source.ts' }, output: 'code', metadata: {}, time: { start: 1, end: 2 } },
-        });
-        const steps = (count: number) => Array.from({ length: count }, (_, index) => assistant(`step-${index}`, [
-            text(`step-text-${index}`, `Step ${index}`), readStep(String(index)),
-        ], 'tool-calls'));
-        // Two rows a step: eight steps leave four and part of a fifth out of the
-        // seven-row window.
-        await act(async () => root.render(<Harness record={turn(steps(8))} holdingMessageId="step-4" />));
-        expect(container.textContent).toContain('+9 more');
-        expect(container.querySelector('[data-fixture-message="step-4"]')).not.toBeNull();
-        // A ninth step arrives while the comment is open: the window stays put.
-        await act(async () => root.render(<Harness record={turn(steps(9))} holdingMessageId="step-4" />));
-        expect(container.textContent).toContain('+9 more');
-        expect(container.querySelector('[data-fixture-message="step-4"]')).not.toBeNull();
-        // Released, the window moves on as it would have.
-        await act(async () => root.render(<Harness record={turn(steps(9))} />));
-        expect(container.textContent).toContain('+11 more');
-        expect(container.querySelector('[data-fixture-message="step-4"]')).toBeNull();
-    });
-
-    test('keeps a step below a shown page mounted when the answer arrives while it is being commented on', async () => {
-        const page: Part = {
-            type: 'tool', tool: 'openchamber_render', id: 'page', callID: 'page', sessionID: 'session', messageID: 'drawing',
-            state: {
-                status: 'completed', input: { action: 'render.page', parameters: { html: '<p>chart</p>', title: 'Drawn page' } },
-                output: '{}', metadata: { openchamber: { ok: true } }, time: { start: 1, end: 2 },
-            },
-        };
-        const drawing = assistant('drawing', [text('drawing-text', 'Drawing'), page], 'tool-calls');
-        const after = assistant('after', [text('after-text', 'Checking the page'), readPart], 'tool-calls');
-        const final = assistant('final', [text('final-text', 'Here it is')], 'stop');
-        await act(async () => root.render(<Harness record={turn([drawing, after])} holdingMessageId="after" />));
-        const step = container.querySelector('[data-fixture-message="after"]');
-        expect(step).not.toBeNull();
-        // The answer lands under the open comment: the quoted step is the same
-        // element, so the editor inside it and its draft are still there.
-        await act(async () => root.render(<Harness record={turn([drawing, after, final])} holdingMessageId="after" />));
-        expect(container.querySelector('[data-fixture-message="after"]')).toBe(step);
-        expect(container.textContent).toContain('Here it is');
-        // Released, Activity folds as it would have.
-        await act(async () => root.render(<Harness record={turn([drawing, after, final])} />));
-        expect(container.textContent).not.toContain('Checking the page');
+    test('streams prose between independently collapsible tool runs and keeps it mounted at completion', async () => {
+        const parts = [readPart, text('first', 'First update'), { ...readPart, id: 'second', callID: 'second' }, text('last', 'Final answer')];
+        await act(async () => root.render(<Harness record={turn([assistant('reply', parts)])} />));
+        const buttons = container.querySelectorAll<HTMLButtonElement>('button[aria-expanded="false"]');
+        expect(buttons.length).toBe(2);
+        const answers = () => [...container.querySelectorAll('[data-message-text-export-source]')];
+        const header = [...container.querySelectorAll('button')].find(el => el.textContent === 'Activity')!;
+        const original = answers();
+        await act(async () => header.click());
+        expect(answers()).toEqual([original[1]]);
+        expect(container.querySelector('[data-activity-group]')).toBeNull();
+        await act(async () => header.click());
+        expect(original.map(el => el.textContent)).toEqual(['First update', 'Final answer']);
+        const reopened = container.querySelectorAll<HTMLButtonElement>('[data-activity-group]');
+        await act(async () => reopened[0].click());
+        expect(reopened[0].getAttribute('aria-expanded')).toBe('true');
+        expect(reopened[1].getAttribute('aria-expanded')).toBe('false');
+        await act(async () => root.render(<Harness record={turn([assistant('reply', parts, 'stop')])} />));
+        expect(answers()[0].textContent).toBe('First update');
+        expect(answers()[1]).toBe(original[1]);
     });
 
     test('draws a page the agent showed above the answer, outside the folded Activity', async () => {
@@ -320,14 +215,13 @@ describe('live Activity with the real message body', () => {
         const final = assistant('final', [pagePart('late', 'final', true), text('final-text', 'Here it is')], 'stop');
         await act(async () => root.render(<Harness record={turn([progress, final])} />));
         const frames = () => [...container.querySelectorAll('iframe')].map((frame) => frame.getAttribute('title'));
-        // Both accepted pages sit with the answer, in the order they ran; the refused one does not.
         expect(frames()).toEqual(['Page early', 'Page late']);
-        const finalMessage = container.querySelector('[data-fixture-message="final"]');
-        expect(finalMessage?.textContent?.indexOf('Here it is')).toBeGreaterThan(-1);
-        expect(finalMessage?.querySelectorAll('iframe')).toHaveLength(2);
+        const finalRows = container.querySelectorAll('[data-fixture-message="final"]');
+        expect(finalRows[0]?.querySelectorAll('iframe')).toHaveLength(1);
+        expect(finalRows[1]?.textContent).toContain('Here it is');
         expect(container.querySelector('iframe')?.getAttribute('sandbox')).toBe('allow-scripts allow-forms');
         // Opening Activity shows the steps without drawing the pages a second time.
-        await act(async () => container.querySelector<HTMLButtonElement>('button[aria-controls]')?.click());
+        await act(async () => container.querySelector<HTMLButtonElement>('button[data-activity-group]')?.click());
         expect(container.textContent).toContain('Drawing');
         expect(frames()).toEqual(['Page early', 'Page late']);
     });
@@ -343,9 +237,9 @@ describe('live Activity with the real message body', () => {
         const record = turn([assistant('progress', [text('progress-text', 'Still working'), readPart, page], 'tool-calls')]);
         await act(async () => root.render(<Harness record={record} retired />));
         // The steps fold away; the page stays below the fold, drawn once.
-        expect(container.textContent).not.toContain('Still working');
+        expect(container.textContent).toContain('Still working');
         expect([...container.querySelectorAll('iframe')].map((frame) => frame.getAttribute('title'))).toEqual(['Drawn page']);
-        await act(async () => container.querySelector<HTMLButtonElement>('button[aria-controls]')?.click());
+        await act(async () => container.querySelector<HTMLButtonElement>('button[data-activity-group]')?.click());
         expect(container.textContent).toContain('Still working');
         expect(container.querySelectorAll('iframe')).toHaveLength(1);
     });
@@ -369,9 +263,9 @@ describe('live Activity with the real message body', () => {
         expect(html.indexOf('Building layout B')).toBeGreaterThan(html.indexOf('title="Pick a layout"'));
         expect(html.indexOf('Looking around')).toBeLessThan(html.indexOf('title="Pick a layout"'));
         expect(container.querySelectorAll('iframe')).toHaveLength(1);
-        await act(async () => container.querySelector<HTMLButtonElement>('button[aria-controls]')?.click());
-        expect(container.textContent).not.toContain('Looking around');
-        expect(container.textContent).not.toContain('Building layout B');
+        await act(async () => container.querySelector<HTMLButtonElement>('button[data-activity-group]')?.click());
+        expect(container.textContent).toContain('Looking around');
+        expect(container.textContent).toContain('Building layout B');
     });
 
     test('keeps a page that waits for the user\'s answer in view while its call runs', async () => {
@@ -384,7 +278,7 @@ describe('live Activity with the real message body', () => {
         };
         const record = turn([assistant('progress', [text('progress-text', 'Asking'), readPart, page], 'tool-calls')]);
         await act(async () => root.render(<Harness record={record} retired />));
-        expect(container.textContent).not.toContain('Asking');
+        expect(container.textContent).toContain('Asking');
         expect([...container.querySelectorAll('iframe')].map((frame) => frame.getAttribute('title'))).toEqual(['Pick a layout']);
         expect(container.querySelector('[data-html-render-status="waiting"]')).not.toBeNull();
     });
@@ -395,21 +289,9 @@ describe('live Activity with the real message body', () => {
         await act(async () => root.render(<Harness record={turn([final])} />));
         expect(container.textContent).toContain('Public answer');
         expect(container.textContent).not.toContain('Private reasoning content');
-        await act(async () => container.querySelector<HTMLButtonElement>('button[aria-controls]')?.click());
+        await act(async () => container.querySelector<HTMLButtonElement>('button[data-activity-group]')?.click());
         expect(container.textContent).toContain('Private reasoning content');
         expect(container.textContent).toContain('Public answer');
-    });
-
-    test('an interrupted turn folds all prose without fabricating a final answer', async () => {
-        const record = turn([assistant('progress', [text('progress-text', 'Still working'), readPart], 'tool-calls')]);
-        await act(async () => root.render(<Harness record={record} />));
-        expect(container.textContent).toContain('Still working');
-        expect(container.textContent).toContain('Activity');
-        await act(async () => root.render(<Harness record={record} retired />));
-        expect(container.textContent).not.toContain('Still working');
-        expect(container.textContent).toContain('Activity');
-        await act(async () => container.querySelector<HTMLButtonElement>('button[aria-controls]')?.click());
-        expect(container.textContent).toContain('Still working');
     });
 
     test('the answer copies the whole turn while each earlier step copies only itself', async () => {
@@ -421,7 +303,7 @@ describe('live Activity with the real message body', () => {
         await act(async () => root.render(<Harness record={turn([progress, final])}
             onCopyMessage={(messageId) => { copiedMessages.push(messageId); return true; }}
             onCopyTurn={async () => { copiedTurns += 1; return true; }} />));
-        await act(async () => container.querySelector<HTMLButtonElement>('button[aria-controls]')?.click());
+        await act(async () => container.querySelector<HTMLButtonElement>('button[data-activity-group]')?.click());
 
         const copyButton = (messageId: string) => container.querySelector<HTMLButtonElement>(
             `[data-fixture-message="${messageId}"] button[aria-label="Copy message text"]`,
@@ -445,7 +327,7 @@ describe('live Activity with the real message body', () => {
             assistant('progress', [edit], 'tool-calls'),
             assistant('final', [text('answer', 'Done')], 'stop'),
         ])} />));
-        const header = container.querySelector<HTMLButtonElement>('button[aria-controls]');
+        const header = container.querySelector<HTMLButtonElement>('button[data-activity-group]');
         expect(header?.textContent).toContain('Changed 1 file');
         expect(header?.textContent).toContain('+2 −1');
         await act(async () => header?.click());

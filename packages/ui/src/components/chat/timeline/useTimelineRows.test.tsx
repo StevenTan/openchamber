@@ -33,23 +33,38 @@ test('adds Activity when reasoning arrives only through live parts', async () =>
         const publish = async (text: string) => act(async () => {
             liveTail.set(buildLiveStreamingEntry(entry, { showTurnChangedFiles: false, livePartsByMessageId: { assistant: [
                 { id: 'reasoning', sessionID: 'native', messageID: 'assistant', type: 'reasoning', text, time: { start: 2 } },
-            ] } }));
+            ] } }), entry);
             liveTail.notify();
         });
+        await publish('');
+        expect(timeline.rows.map(row => row.kind)).toEqual(['turn-head', 'turn-activity', 'turn-fold']);
         await publish('Thinking');
-        expect(timeline.rows.map(row => row.kind)).toEqual(['turn-head', 'turn-fold']);
+        expect(timeline.rows.map(row => row.kind)).toEqual(['turn-head', 'turn-activity', 'turn-fold']);
         const activityRenders = renders;
         await publish('Thinking more');
         expect(renders).toBe(activityRenders);
-        turnExpansion.set('user', true);
+
+        const reply = (value: string) => act(async () => {
+            liveTail.set(buildLiveStreamingEntry(entry, { showTurnChangedFiles: false, livePartsByMessageId: { assistant: [
+                { id: 'reasoning', sessionID: 'native', messageID: 'assistant', type: 'reasoning', text: 'Thinking', time: { start: 2 } },
+                { id: 'answer', sessionID: 'native', messageID: 'assistant', type: 'text', text: value },
+            ] } }), entry);
+            liveTail.notify();
+        });
+        await reply('First');
+        expect(timeline.rows.map(row => row.kind)).toEqual(['turn-head', 'turn-activity', 'turn-fold', 'turn-message']);
+        const answerRenders = renders;
+        await reply('First sentence');
+        expect(renders).toBe(answerRenders);
+
         await act(async () => {
             liveTail.set(buildLiveStreamingEntry(entry, { showTurnChangedFiles: false, livePartsByMessageId: { assistant: [{
                 id: 'page', type: 'tool', tool: 'openchamber_render', callID: 'page', sessionID: 'native', messageID: 'assistant',
                 state: { status: 'completed', input: { action: 'render.page', html: '<p>Result</p>', title: 'Result' }, output: '{}', metadata: { openchamber: { ok: true } }, time: { start: 2, end: 3 } },
-            }] } }));
+            }] } }), entry);
             liveTail.notify();
         });
-        expect(timeline.rows.map(row => row.kind)).toEqual(['turn-head', 'turn-fold', 'turn-message', 'turn-pages']);
+        expect(timeline.rows.map(row => row.kind)).toEqual(['turn-head', 'turn-message']);
     } finally {
         await act(async () => root.unmount());
         for (const [key, descriptor] of previous) {

@@ -23,7 +23,7 @@ export const LiveTailSource: React.FC<{
         showTurnChangedFiles,
         mergeHiddenUserTurns: true,
     }) : null), [entry, livePartsByMessageId, showTurnChangedFiles]);
-    store.set(liveEntry);
+    store.set(liveEntry, entry);
     React.useLayoutEffect(() => {
         store.notify();
     }, [liveEntry, store]);

@@ -48,7 +48,6 @@ export const TimelineRow = React.memo(({ row }: { row: RenderRow }) => {
             entry={entry}
             scrollToBottom={context.scrollToBottom}
             sessionIsWorking={live && context.sessionIsWorking}
-            turnExpansion={context.turnExpansion}
             onToggleTurnActivity={context.onToggleTurnActivity}
             shouldAnimateUserMessage={context.shouldAnimateUserMessage}
             onUserAnimationConsumed={context.onUserAnimationConsumed}

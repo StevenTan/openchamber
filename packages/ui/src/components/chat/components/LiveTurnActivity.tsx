@@ -1,189 +1,69 @@
-import { DisclosureChevron } from '@/components/ui/disclosure-chevron';
 import React from 'react';
 import { Icon } from '@/components/icon/Icon';
+import { DisclosureChevron } from '@/components/ui/disclosure-chevron';
 import { Button } from '@/components/ui/button';
 import { useI18n } from '@/lib/i18n';
-import { useUIStore } from '@/stores/useUIStore';
-import {
-    ActivityRowSkipContext,
-    LIVE_ACTIVITY_VISIBLE_ROWS,
-    activityRowParts,
-    planActivityTrim,
-} from '../lib/turns/activityRows';
-import type { ChatMessageEntry, TurnRecord } from '../lib/turns/types';
-import { getShownPages } from '../lib/turns/liveActivity';
-import { summarizeLiveActivity } from '../lib/turns/liveActivitySummary';
-import { LiveActivityCollapse } from './LiveActivityCollapse';
-import { ShownPartCard } from '../message/parts/ShownToolCard';
-import { useActivityRowGlide, useLiveRowsFloor } from './useActivityRowGlide';
-import { foldContentId, finalActivityContentId, useTurnFold } from './useTurnFold';
-import { LiveActivityInteractionContext } from './liveActivityContext';
+import { getToolIcon } from '../message/parts/toolPresentation';
+import { toolDisplayName } from '../message/parts/toolRow/toolDescriptions';
 import { dispatchRowExpand } from '../lib/scroll/timelineScrollIntent';
-import { renderedPage } from '@/lib/opencode/tools';
-import type { ShownPart } from '../lib/turns/liveActivity';
-import { DiffCount } from '@/components/ui/diff-count';
 import { animateActivityDisclosure } from '@/lib/motion/activityDisclosure';
+import { DiffCount } from '@/components/ui/diff-count';
+import { summarizeLiveActivity } from '../lib/turns/liveActivitySummary';
+import type { TimelineRow } from '../lib/turns/timelineRows';
+import { normalizeToolName } from '@/lib/opencode/tools';
 
-const NO_MESSAGES: ChatMessageEntry[] = [];
+const activityLabels = {
+    reasoning: 'chat.reasoningTrace.thinking',
+    read: 'chat.permissionCard.summary.read',
+    edit: 'chat.permissionCard.summary.edit',
+    patch: 'chat.permissionCard.summary.edit',
+    shell: 'chat.permissionCard.summary.shell',
+    openchamber_commands_exec_command: 'chat.permissionCard.summary.shell',
+    glob: 'chat.permissionCard.summary.glob',
+    grep: 'chat.permissionCard.summary.grep',
+    webfetch: 'chat.permissionCard.summary.webfetch',
+    websearch: 'chat.permissionCard.summary.websearch',
+    skill: 'chat.permissionCard.summary.skill',
+} as const;
 
+const hasActivityLabel = (name: string): name is keyof typeof activityLabels => Object.hasOwn(activityLabels, name);
 
-interface TurnFoldProps {
-    turn: TurnRecord;
-    hasLaterAssistant: boolean;
-    expanded: boolean | undefined;
-    finalMessageId: string | undefined;
-    onToggle: (expanded: boolean) => void;
-    renderMessage: (message: ChatMessageEntry) => React.ReactNode;
-}
-
-export function TurnFold({ turn, hasLaterAssistant, expanded, finalMessageId, onToggle, renderMessage }: TurnFoldProps) {
+export function TurnActivityHeader({ expanded, onToggle }: { expanded: boolean; onToggle: () => void }) {
     const { t } = useI18n();
-    const { finalMessage, activityMessages, settled, isExpanded: autoExpanded, pages } = useTurnFold(turn, hasLaterAssistant, expanded, finalMessageId);
-    const showReasoningTraces = useUIStore((state) => state.showReasoningTraces);
-    const [interactionHolds, setInteractionHolds] = React.useState(0);
-    const pagesShown = !finalMessage && pages.length > 0;
-    const hold = React.useCallback(() => setInteractionHolds((count) => count + 1), []);
-    const release = React.useCallback(() => setInteractionHolds((count) => Math.max(0, count - 1)), []);
-    const interaction = React.useMemo(() => ({ hold, release, pagesShown }), [hold, release, pagesShown]);
-    const held = interactionHolds > 0;
-    const isExpanded = held || autoExpanded;
-    const liveTrim = React.useMemo(() => (expanded
-        ? null
-        : planActivityTrim(
-            activityMessages.map((message) => activityRowParts(message.parts, showReasoningTraces).length),
-            LIVE_ACTIVITY_VISIBLE_ROWS,
-        )), [activityMessages, expanded, showReasoningTraces]);
-    const trimRef = React.useRef(liveTrim);
-    if (!held) trimRef.current = liveTrim;
-    const trim = held && !expanded ? trimRef.current : liveTrim;
-    const shownMessages = React.useMemo(
-        () => (trim && trim.hiddenMessages > 0 ? activityMessages.slice(trim.hiddenMessages) : activityMessages),
-        [activityMessages, trim],
-    );
-    const skippedMessageId = trim && trim.skipRows > 0 ? shownMessages[0]?.info.id : undefined;
-    const skippedRows = trim?.skipRows ?? 0;
-    const rowSkip = React.useMemo(
-        () => (skippedMessageId ? { messageId: skippedMessageId, rows: skippedRows } : null),
-        [skippedMessageId, skippedRows],
-    );
-    const hiddenRows = trim?.hiddenRows ?? 0;
-    const rowsRef = React.useRef<HTMLDivElement>(null);
-    const previewFloorRef = React.useRef<HTMLDivElement>(null);
-    const previewRef = React.useRef<HTMLDivElement>(null);
-    useActivityRowGlide(rowsRef, hiddenRows, !settled && isExpanded && !expanded);
-    useLiveRowsFloor(previewFloorRef, previewRef, !expanded && isExpanded);
-    const livePageMessageId = !finalMessage && pages.length > 0 ? pages[pages.length - 1]?.messageID : undefined;
-    const pageMessageIdRef = React.useRef(livePageMessageId);
-    if (!held) pageMessageIdRef.current = livePageMessageId;
-    const lastPageMessageId = held ? pageMessageIdRef.current : livePageMessageId;
-    const [messagesAbovePages, messagesBelowPages] = React.useMemo(() => {
-        const pageIndex = lastPageMessageId ? activityMessages.findIndex((message) => message.info.id === lastPageMessageId) : -1;
-        if (pageIndex < 0) return [shownMessages, NO_MESSAGES];
-        const split = Math.max(0, pageIndex + 1 - (activityMessages.length - shownMessages.length));
-        return [shownMessages.slice(0, split), shownMessages.slice(split)];
-    }, [activityMessages, lastPageMessageId, shownMessages]);
-    // No diff parsing at token frequency. The report is only shown once the
-    // turn settles; later authoritative tool metadata can refine it.
-    const summary = React.useMemo(() => {
-        if (!settled) return null;
-        const activity = summarizeLiveActivity(turn.assistantMessages);
-        return activity;
-    },
-        [settled, turn.assistantMessages]);
-    const fileLabel = summary && summary.files > 0
-        ? t(summary.files === 1 ? 'chat.liveActivity.changedFile' : 'chat.liveActivity.changedFiles', { count: summary.files })
-        : null;
-    const details = summary ? [
-        summary.explored ? t('chat.liveActivity.explored') : null,
-        summary.commands > 0 ? t(summary.commands === 1 ? 'chat.liveActivity.ranCommand' : 'chat.liveActivity.ranCommands', { count: summary.commands }) : null,
-        summary.researched ? t('chat.liveActivity.researched') : null,
-        summary.subagents > 0 ? t(summary.subagents === 1 ? 'chat.liveActivity.usedSubagent' : 'chat.liveActivity.usedSubagents', { count: summary.subagents }) : null,
-    ].filter(Boolean).join(' · ') : '';
-    const label = (
-        <>
-            <Icon name="stack" className="size-3.5 shrink-0 text-[var(--tools-icon)]" />
-            <span className="shrink-0 font-semibold text-[var(--tools-title)]">{t('chat.liveActivity.title')}</span>
-            <DisclosureChevron expanded={autoExpanded} className="size-3 shrink-0" />
-            {fileLabel ? (
-                <span className="flex min-w-0 items-center gap-1 typography-meta @min-[560px]:shrink-0">
-                    <span className="truncate">{fileLabel}</span>
-                    {summary?.hasCompleteDiff && (summary.additions > 0 || summary.deletions > 0) ? (
-                        <DiffCount added={summary.additions} removed={summary.deletions} />
-                    ) : null}
-                </span>
-            ) : null}
-            {details ? <span className="hidden min-w-0 flex-1 truncate text-start typography-meta @min-[560px]:inline" title={details}>{fileLabel ? '· ' : ''}{details}</span> : null}
-            {!settled && hiddenRows > 0 ? (
-                <span className="shrink-0 typography-meta">{t('chat.liveActivity.moreRows', { count: hiddenRows })}</span>
-            ) : null}
-        </>
-    );
-    const handleToggle = React.useCallback((event: React.MouseEvent<HTMLButtonElement>) => {
-        if (!autoExpanded) dispatchRowExpand(event.currentTarget);
-        animateActivityDisclosure(event.currentTarget, () => onToggle(!autoExpanded));
-    }, [autoExpanded, onToggle]);
-    const headerClass = 'w-full justify-start normal-case !ps-px !pe-2 text-[var(--tools-description)] hover:!bg-transparent active:!bg-transparent';
-    const contentId = foldContentId(turn.turnId);
-    return (
-        <div className="relative z-0" data-live-turn-activity={turn.turnId}>
-            <div className="chat-message-column @container">
-                <div className="mt-1">
-                    <Button variant="ghost" size="sm" className={headerClass} onClick={handleToggle}
-                        aria-expanded={autoExpanded} aria-controls={finalMessage ? `${contentId} ${finalActivityContentId(turn.turnId)}` : contentId}>
-                        {label}
-                    </Button>
-                </div>
-            </div>
-            {expanded ? null : (
-                <LiveActivityInteractionContext.Provider value={interaction}>
-                    <div ref={previewFloorRef}>
-                        <div ref={previewRef}>
-                            <LiveActivityCollapse expanded={isExpanded} id={contentId}>
-                                <div ref={rowsRef}>
-                                    <ActivityRowSkipContext.Provider value={rowSkip}>
-                                        {messagesAbovePages.map((message) => (
-                                            <React.Fragment key={message.info.id}>{renderMessage(message)}</React.Fragment>
-                                        ))}
-                                    </ActivityRowSkipContext.Provider>
-                                </div>
-                            </LiveActivityCollapse>
-                            {pagesShown ? <TurnPages pages={pages} /> : null}
-                            {messagesBelowPages.length > 0 ? (
-                                <LiveActivityCollapse expanded={isExpanded || expanded === undefined}>
-                                    <ActivityRowSkipContext.Provider value={rowSkip}>
-                                        {messagesBelowPages.map((message) => (
-                                            <React.Fragment key={message.info.id}>{renderMessage(message)}</React.Fragment>
-                                        ))}
-                                    </ActivityRowSkipContext.Provider>
-                                </LiveActivityCollapse>
-                            ) : null}
-                        </div>
-                    </div>
-                </LiveActivityInteractionContext.Provider>
-            )}
-        </div>
-    );
+    return <div className="chat-message-column">
+        <Button variant="ghost" size="sm" aria-expanded={expanded}
+            className="gap-1.5 !ps-px text-[var(--tools-title)]"
+            onClick={event => animateActivityDisclosure(event.currentTarget, onToggle)}>
+            <Icon name="stack" className="size-3.5" />
+            {t('chat.liveActivity.title')}
+            <DisclosureChevron expanded={expanded} className="size-3 shrink-0" />
+        </Button>
+    </div>;
 }
 
-function TurnPages({ pages }: { pages: ReturnType<typeof getShownPages> }) {
-    return (
-        <div className="chat-message-column">
-            {pages.map((part) => <TurnPage key={part.id} part={part} />)}
-        </div>
-    );
-}
-
-function TurnPage({ part }: { part: ShownPart }) {
-    const page = part.type === 'tool' ? renderedPage(part.tool, part.state) : null;
-    if (!page?.ui || page.ask.kind !== 'show') return <ShownPartCard part={part} />;
-    return (
-        <div data-ui-render-hoisted="true">
-            <ShownPartCard part={part} />
-        </div>
-    );
-}
-
-export function TurnPagesRow({ turn }: { turn: TurnRecord }) {
-    const pages = React.useMemo(() => getShownPages(turn.assistantMessages), [turn.assistantMessages]);
-    return pages.length > 0 ? <TurnPages pages={pages} /> : null;
+export function ActivityGroup({ row, onToggle }: {
+    row: Extract<TimelineRow, { kind: 'turn-fold' }>;
+    onToggle: (id: string, expanded: boolean) => void;
+}) {
+    const { t } = useI18n();
+    const summary = React.useMemo(() => summarizeLiveActivity([...row.messages.values()]), [row.messages]);
+    const names = [...row.tools].map(([name, count]) => {
+        const tool = normalizeToolName(name);
+        const label = hasActivityLabel(tool) ? t(activityLabels[tool]) : toolDisplayName(name, t);
+        return count === 1 ? label : `${label} ×${count}`;
+    });
+    return <div className="chat-message-column">
+        <Button variant="ghost" size="sm" data-activity-group="" aria-expanded={row.expanded}
+            className="max-w-full justify-start gap-1.5 !ps-px text-[var(--tools-description)]"
+            onClick={event => {
+                if (!row.expanded) dispatchRowExpand(event.currentTarget);
+                animateActivityDisclosure(event.currentTarget, () => onToggle(row.key, !row.expanded));
+            }}>
+            {getToolIcon(row.tools.keys().next().value ?? 'reasoning')}
+            <span className="truncate">{names.join(' · ')}</span>
+            {summary.files > 0 && <span>{t(summary.files === 1 ? 'chat.liveActivity.changedFile' : 'chat.liveActivity.changedFiles', { count: summary.files })}</span>}
+            {summary.hasCompleteDiff && (summary.additions > 0 || summary.deletions > 0) && <DiffCount added={summary.additions} removed={summary.deletions} />}
+            <DisclosureChevron expanded={row.expanded} className="size-3 shrink-0" />
+        </Button>
+    </div>;
 }

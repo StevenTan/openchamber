@@ -86,7 +86,7 @@ interface ChatQuoteHighlightLayerProps {
     loadHistoryUntilMessage: (messageId: string) => Promise<boolean>;
     scrollToMessage: (messageId: string, options?: { behavior?: ScrollBehavior }) => Promise<boolean>;
     resolveUiPageMessageId?: (messageId: string, partId: string) => string;
-    scrollToUiPageRow?: (messageId: string) => boolean;
+    scrollToUiPageRow?: (messageId: string, partId: string) => boolean;
 }
 
 function markAtPoint(ranges: Map<string, Range[]>, x: number, y: number): string | null {
@@ -296,7 +296,7 @@ export const ChatQuoteHighlightLayer = React.memo(function ChatQuoteHighlightLay
                 : messageId;
             const uiRoot = anchor.page && scrollNode ? findUiRenderQuoteRoot(scrollNode, messageId, anchor.page.partId) : null;
             const mounted = uiRoot !== null || (scrollNodeRef.current ? findChatQuoteRoots(scrollNodeRef.current, messageId).length > 0 : false);
-            let pageRowRequested = anchor.page?.kind === 'ui' && uiRoot === null && scrollToUiPageRowRef.current?.(messageId) === true;
+            let pageRowRequested = anchor.page?.kind === 'ui' && uiRoot === null && scrollToUiPageRowRef.current?.(messageId, anchor.page.partId) === true;
             const scrolled = uiRoot !== null || pageRowRequested
                 || await scrollToMessage(targetMessageId, { behavior: 'auto' }).catch(() => false);
             if (!isCurrent() || !scrollNode) return;
@@ -307,7 +307,7 @@ export const ChatQuoteHighlightLayer = React.memo(function ChatQuoteHighlightLay
                 if (!isCurrent()) { cancel(); return; }
                 const pageRoot = anchor.page ? findUiRenderQuoteRoot(scrollNode, messageId, anchor.page.partId) : null;
                 const roots = anchor.page ? pageRoot ? [pageRoot] : [] : findChatQuoteRoots(scrollNode, messageId);
-                if (anchor.page?.kind === 'ui' && roots.length === 0 && !pageRowRequested && scrollToUiPageRowRef.current?.(messageId)) {
+                if (anchor.page?.kind === 'ui' && roots.length === 0 && !pageRowRequested && scrollToUiPageRowRef.current?.(messageId, anchor.page.partId)) {
                     pageRowRequested = true;
                     return;
                 }

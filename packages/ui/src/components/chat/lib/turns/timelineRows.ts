@@ -1,7 +1,11 @@
+import { isInvisibleText } from '@/lib/invisibleText';
 import { isHiddenUserMessage } from '../../message/hiddenUserMessage';
 import { filterVisibleParts, isEmptyTextPart } from '../../message/partUtils';
 import { answerChunkCuts } from './answerChunks';
-import { getLiveFinalMessage, getShownPages, hasLiveActivity } from './liveActivity';
+import { isQuestionTool, isShownInPlace } from '@/lib/opencode/tools';
+import { isSessionNoticePart } from '@/lib/opencode/session-notices';
+import { isStandaloneTool } from '../../message/parts/toolRenderUtils';
+import { isToolRowShown } from './activityRows';
 import type { TimelineEntry } from './timelineEntries';
 import type { ChatMessageEntry } from './types';
 
@@ -15,25 +19,26 @@ export type MessageSlice = {
     to?: TextCut;
     index: number;
     count: number;
+    onlyMessageEnd?: boolean;
 };
 
 export type TimelineRow =
     | { kind: 'ungrouped'; key: string; entry: UngroupedEntry }
     | ({ kind: 'turn-head'; key: string } & TurnRowFields)
-    | ({ kind: 'turn-fold'; key: string } & TurnRowFields)
-    | ({ kind: 'turn-pages'; key: string } & TurnRowFields)
+    | ({ kind: 'turn-activity'; key: string; expanded: boolean; hidden: TimelineRow[] } & TurnRowFields)
+    | ({ kind: 'turn-fold'; key: string; tools: Map<string, number>; messages: Map<string, ChatMessageEntry>; expanded: boolean } & TurnRowFields)
     | ({
         kind: 'turn-message';
         key: string;
         messageId: string;
         slice: MessageSlice | null;
-        final: boolean;
+        pageIds: string[];
+        activityDetail?: boolean;
+        prose?: boolean;
     } & TurnRowFields);
 
 type TurnRowFields = {
     entry: TurnEntry;
-    underFold: boolean;
-    finalMessageId: string | undefined;
     gapBelow: boolean;
 };
 
@@ -41,8 +46,6 @@ export type TimelineRowsOptions = {
     collapsedActivity: boolean;
     expandedTurns: ReadonlyMap<string, boolean>;
     showReasoningTraces: boolean;
-    liveActivityTurnId?: string;
-    livePageMessageId?: string;
 };
 
 const isMessageCompleted = (message: ChatMessageEntry): boolean => (
@@ -51,71 +54,111 @@ const isMessageCompleted = (message: ChatMessageEntry): boolean => (
 
 const PARTS_PER_ROW = 24;
 
-const messageCuts = (message: ChatMessageEntry, showReasoningTraces: boolean): TextCut[] => {
-    const completed = isMessageCompleted(message);
-    const cuts: TextCut[] = [];
-    let partsInRow = 0;
-    for (const part of filterVisibleParts(message.parts, { includeReasoning: showReasoningTraces })) {
-        if (isEmptyTextPart(part)) continue;
-        if (partsInRow === PARTS_PER_ROW) {
-            cuts.push({ partId: part.id, offset: 0 });
-            partsInRow = 0;
-        }
-        partsInRow += 1;
-        if (!completed || part.type !== 'text' || part.time?.end === undefined) continue;
-        const textCuts = answerChunkCuts(part.text);
-        for (const offset of textCuts) cuts.push({ partId: part.id, offset });
-        if (textCuts.length > 0) partsInRow = 1;
-    }
-    return cuts;
+type Part = ChatMessageEntry['parts'][number];
+
+const activityName = (part: Part): string | undefined => {
+    if (part.type === 'reasoning') return 'reasoning';
+    if (part.type !== 'tool' || !isToolRowShown(part) || isStandaloneTool(part.tool) || isQuestionTool(part.tool)
+        || isSessionNoticePart(part) || isShownInPlace(part.tool, part.state)) return undefined;
+    return part.tool;
 };
 
-const sliceKey = (cut: TextCut) => `${cut.partId}:${cut.offset}`;
+const timelineParts = (message: ChatMessageEntry, showReasoning: boolean) =>
+    filterVisibleParts(message.parts, { includeReasoning: showReasoning }).filter(part =>
+        !(part.type === 'reasoning' && (part.time?.end !== undefined || isMessageCompleted(message)) && isInvisibleText(part.text)) && !isEmptyTextPart(part) && (part.type === 'text' || part.type === 'reasoning' || part.type === 'tool' || part.type === 'file'));
+
+export const livePartLayout = (messages: ChatMessageEntry[], showReasoning: boolean): string =>
+    JSON.stringify(messages.map(message => [message.info.id, ...timelineParts(message, showReasoning).map(part => [part.id, activityName(part), part.type === 'tool' ? part.state.status : undefined])]));
 
 const turnRows = (entry: TurnEntry, options: TimelineRowsOptions): TimelineRow[] => {
     const { turn } = entry;
-    const underFold = options.collapsedActivity && (options.liveActivityTurnId === turn.turnId || hasLiveActivity(turn, options.showReasoningTraces));
-    const finalMessage = underFold ? getLiveFinalMessage(turn.assistantMessages) : undefined;
-    const fields = { entry, underFold, finalMessageId: finalMessage?.info.id, gapBelow: false };
-    const rows: TimelineRow[] = [{ kind: 'turn-head', key: entry.key, ...fields }];
-    const addMessage = (message: ChatMessageEntry, final = false) => {
+    const fields = { entry, gapBelow: false };
+    let rows: TimelineRow[] = [{ kind: 'turn-head', key: entry.key, ...fields }];
+    let group: Extract<TimelineRow, { kind: 'turn-fold' }> | undefined;
+    for (const message of turn.assistantMessages) {
         const messageId = message.info.id;
-        const cuts = messageCuts(message, options.showReasoningTraces);
-        if (cuts.length === 0) {
-            rows.push({ kind: 'turn-message', key: `step:${messageId}`, ...fields, messageId, slice: null, final });
-            return;
+        const completed = isMessageCompleted(message);
+        const parts = timelineParts(message, options.showReasoningTraces);
+        const segments: { from?: TextCut; group?: typeof group; header?: boolean; pageIds: string[]; prose: boolean }[] = [];
+        let partsInRow = 0;
+        for (const part of parts) {
+            const name = options.collapsedActivity ? activityName(part) : undefined;
+            const beginGroup = name && !group;
+            if (name) {
+                if (!group) {
+                    const key = `fold:${messageId}:${part.id}`;
+                    group = { kind: 'turn-fold', key, ...fields, tools: new Map(), messages: new Map(),
+                        expanded: options.expandedTurns.get(key) ?? false };
+                }
+                group.tools.set(name, (group.tools.get(name) ?? 0) + 1);
+                let grouped = group.messages.get(messageId);
+                if (!grouped) {
+                    grouped = { info: message.info, parts: [] };
+                    group.messages.set(messageId, grouped);
+                }
+                grouped.parts.push(part);
+            } else {
+                group = undefined;
+            }
+            const previous = segments.at(-1);
+            if (!previous || previous.group !== group || partsInRow === PARTS_PER_ROW
+                || (options.collapsedActivity && previous.prose !== (part.type === 'text'))) {
+                segments.push({ from: segments.length ? { partId: part.id, offset: 0 } : undefined, group, header: Boolean(beginGroup), pageIds: [], prose: true });
+                partsInRow = 0;
+            }
+            if (part.type !== 'text') segments[segments.length - 1].prose = false;
+            if (part.type === 'text' || (part.type === 'tool' && isShownInPlace(part.tool, part.state))) segments[segments.length - 1].pageIds.push(part.id);
+            partsInRow++;
+            if (part.type === 'text' && completed && part.time?.end !== undefined) {
+                for (const offset of answerChunkCuts(part.text)) {
+                    segments.push({ from: { partId: part.id, offset }, pageIds: [], prose: true });
+                    partsInRow = 1;
+                }
+            }
         }
-        cuts.forEach((cut, index) => {
-            const from = index === 0 ? undefined : cuts[index - 1];
-            rows.push({
-                kind: 'turn-message',
-                key: from ? `step:${messageId}:${sliceKey(from)}` : `step:${messageId}`,
-                ...fields,
-                messageId,
-                slice: from ? { from, to: cut, index, count: cuts.length + 1 } : { to: cut, index, count: cuts.length + 1 },
-                final,
-            });
+        if (!parts.length) segments.push({ pageIds: [], prose: false });
+        segments.forEach((segment, index) => {
+            if (segment.group) {
+                if (segment.header) rows.push(segment.group);
+                if (!segment.group.expanded) {
+                    if (index === segments.length - 1 && message.info.role === 'assistant' && message.info.error) {
+                        rows.push({ kind: 'turn-message', key: `end:${messageId}`, ...fields, messageId, pageIds: [],
+                            slice: { index, count: segments.length, onlyMessageEnd: true } });
+                    }
+                    return;
+                }
+            }
+            const from = segment.from;
+            const to = segments[index + 1]?.from;
+            rows.push({ kind: 'turn-message', key: from ? `step:${messageId}:${from.partId}:${from.offset}` : `step:${messageId}`,
+                ...fields, messageId, pageIds: segment.pageIds, activityDetail: Boolean(segment.group), prose: segment.prose, slice: segments.length === 1 ? null : { from, to, index, count: segments.length } });
         });
-        const last = cuts[cuts.length - 1];
-        rows.push({ kind: 'turn-message', key: `step:${messageId}:${sliceKey(last)}`, ...fields, messageId, slice: { from: last, index: cuts.length, count: cuts.length + 1 }, final });
-    };
-
-    if (underFold) {
-        const activityMessages = finalMessage ? turn.assistantMessages.filter((message) => message !== finalMessage) : turn.assistantMessages;
-        rows.push({ kind: 'turn-fold', key: `fold:${turn.turnId}`, ...fields });
-        if (options.expandedTurns.get(turn.turnId) === true) {
-            const livePageMessageId = options.liveActivityTurnId === turn.turnId ? options.livePageMessageId : undefined;
-            const lastPageMessageId = finalMessage ? undefined : livePageMessageId ?? getShownPages(turn.assistantMessages).at(-1)?.messageID;
-            const split = lastPageMessageId ? activityMessages.findIndex((message) => message.info.id === lastPageMessageId) + 1 : 0;
-            activityMessages.slice(0, split > 0 ? split : activityMessages.length).forEach((message) => addMessage(message));
-            if (lastPageMessageId) rows.push({ kind: 'turn-pages', key: `pages:${turn.turnId}`, ...fields });
-            if (split > 0) activityMessages.slice(split).forEach((message) => addMessage(message));
-        }
-        if (finalMessage) addMessage(finalMessage, true);
-    } else {
-        turn.assistantMessages.forEach((message) => addMessage(message));
     }
 
+    let lastGroup = -1;
+    let replyMessageId: string | undefined;
+    for (let index = rows.length - 1; index > 0; index--) {
+        const row = rows[index];
+        if (row.kind === 'turn-fold') {
+            lastGroup = index;
+            break;
+        }
+        if (row.kind === 'turn-message' && row.prose) replyMessageId ??= row.messageId;
+    }
+    if (lastGroup >= 0) {
+        const key = `activity:${turn.turnId}`;
+        const expanded = options.expandedTurns.get(key) ?? true;
+        const hidden: TimelineRow[] = [];
+        if (!expanded) {
+            rows = rows.filter((row, index) => {
+                const hide = row.kind === 'turn-fold' || (row.kind === 'turn-message'
+                    && (row.activityDetail || (row.prose && (index < lastGroup || row.messageId !== replyMessageId))));
+                if (hide) hidden.push(row);
+                return !hide;
+            });
+        }
+        rows.splice(1, 0, { ...fields, kind: 'turn-activity', key, expanded, hidden });
+    }
     const last = rows[rows.length - 1];
     if (last.kind !== 'ungrouped' && !isHiddenUserMessage(entry.nextEntryFirstMessage)) rows[rows.length - 1] = { ...last, gapBelow: true };
     return rows;
@@ -130,10 +173,13 @@ const isSameSlice = (previous: MessageSlice | null, next: MessageSlice | null): 
 const isSameRow = (previous: TimelineRow, next: TimelineRow): boolean => {
     if (previous.kind !== next.kind || previous.entry !== next.entry) return false;
     if (previous.kind === 'ungrouped' || next.kind === 'ungrouped') return true;
-    if (previous.gapBelow !== next.gapBelow || previous.underFold !== next.underFold || previous.finalMessageId !== next.finalMessageId) return false;
+    if (previous.gapBelow !== next.gapBelow) return false;
     if (previous.kind === 'turn-message' && next.kind === 'turn-message') {
-        return previous.messageId === next.messageId && previous.final === next.final && isSameSlice(previous.slice, next.slice);
+        return previous.messageId === next.messageId && previous.activityDetail === next.activityDetail && isSameSlice(previous.slice, next.slice);
     }
+    if (previous.kind === 'turn-activity' && next.kind === 'turn-activity') return previous.expanded && next.expanded;
+    if (previous.kind === 'turn-fold' && next.kind === 'turn-fold') return previous.expanded === next.expanded
+        && previous.tools.get('reasoning') === next.tools.get('reasoning');
     return true;
 };
 

@@ -90,7 +90,7 @@ const MessageList = React.forwardRef<MessageListHandle, MessageListProps>(({
         retryOverlay,
     );
     const [liveTail] = React.useState(createLiveTailStore);
-    const { projection, allEntries, trailingStreamingEntry, rows, stickyRowIndices } = useTimelineRows(sessionKey, displayMessages, {
+    const { trailingStreamingEntry, rows, stickyRowIndices } = useTimelineRows(sessionKey, displayMessages, {
         showTurnChangedFiles,
         showReasoningTraces,
         stickyUserHeader,
@@ -107,20 +107,17 @@ const MessageList = React.forwardRef<MessageListHandle, MessageListProps>(({
     } = useTimelineListBinding({ registerList, onIsAtEndChange, onTimelineDataChange, onListMetricsChange });
     const { shouldAnimateUserMessage, onUserAnimationConsumed } = useUserSendAnimation(sessionKey, messages);
 
-    const indexes = useTimelineRowIndexes(rows, allEntries);
+    const indexes = useTimelineRowIndexes(rows);
     useMessageListHandle(ref, {
         sessionKey,
         listRef,
         rows,
-        projection,
-        defaultActivityExpanded,
         indexes,
         expandTurnActivity,
     });
 
     const rowContext = React.useMemo(() => ({
         scrollToBottom: stableScrollToBottom,
-        turnExpansion,
         onToggleTurnActivity: toggleTurnActivity,
         shouldAnimateUserMessage,
         onUserAnimationConsumed,
@@ -141,7 +138,6 @@ const MessageList = React.forwardRef<MessageListHandle, MessageListProps>(({
         stableScrollToBottom,
         toggleTurnActivity,
         trailingStreamingEntry?.key,
-        turnExpansion,
     ]);
 
     return (
