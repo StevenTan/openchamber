@@ -47,7 +47,7 @@ export const ToolPartContent: React.FC<ToolPartProps & { header?: ToolRowHeader;
     const { t } = useI18n();
     const rowRef = React.useRef<HTMLDivElement>(null);
     const onToggle = (toolId: string) => {
-        if (!isExpanded) dispatchRowExpand(rowRef.current);
+        if (!isExpanded) dispatchRowExpand(rowRef.current, isShellTool(part.tool) || normalizeToolName(part.tool) === 'openchamber_commands_exec_command');
         toggleRow(toolId);
     };
     const state = part.state;

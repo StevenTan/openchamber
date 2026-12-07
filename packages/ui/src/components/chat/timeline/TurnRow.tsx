@@ -66,7 +66,7 @@ export const TurnRow = React.memo(({
 
     const underFold = row.underFold;
     return (
-        <div className={cn('relative w-full', row.gapBelow && 'pb-2')} data-turn-row={turn.turnId}>
+        <div className={cn('relative w-full', row.gapBelow && 'pb-2')} data-turn-row={turn.turnId} data-timeline-row-key={row.key}>
             {underFold ? (
                 <LiveTurnHoistedPagesContext.Provider value={foldContexts.hoistedPages}>{content}</LiveTurnHoistedPagesContext.Provider>
             ) : content}

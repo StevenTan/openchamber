@@ -64,6 +64,18 @@ test('explicit expansion and delegated clicks stop with the viewport subscriptio
     expect(releases).toBe(1);
 });
 
+test('command expansion anchors the virtual row containing the command', () => {
+    const container = document.createElement('div');
+    container.innerHTML = '<div data-timeline-row-key="step:answer:command:0"><div id="command"></div></div>';
+    const command = container.querySelector<HTMLElement>('#command');
+    const keys: (string | undefined)[] = [];
+    const stop = onRowExpand(container, key => keys.push(key));
+    dispatchRowExpand(command, true);
+    dispatchRowExpand(command);
+    stop();
+    expect(keys).toEqual(['step:answer:command:0', undefined]);
+});
+
 test('a disclosure retains follow only while its turn header is stuck at the viewport edge', () => {
     for (const markup of [
         '<details><summary>Context</summary></details>',

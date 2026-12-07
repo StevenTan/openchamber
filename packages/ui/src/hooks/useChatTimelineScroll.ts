@@ -95,6 +95,7 @@ export interface TimelineListHandle {
     getScrollableNode: () => HTMLElement | null;
     scrollToEnd: (options?: { animated?: boolean }) => unknown;
     scrollToOffset: (params: { offset: number; animated?: boolean }) => unknown;
+    anchorVisibleContent?: (params: { key: string }) => void;
     scrollToIndex: (params: {
         index: number;
         animated?: boolean;
@@ -1437,15 +1438,13 @@ export const useChatTimelineScroll = ({
         // the viewport slid down by the whole row and carried the header
         // they clicked off the top; let go first, as a gesture does, so the
         // header stays put and the pill offers the end.
-        const stopRowExpand = onRowExpand(scrollNode, () => {
-            if (modeRef.current !== 'following-end') return;
-            gesture();
-            rowExpandReleaseRef.current = { generation: userGenerationRef.current, grew: false };
-            // The list also holds the end the session opened at
-            // (`initialScrollAtEnd`) until the reader scrolls, and pulled the
-            // header off the top on its own. Any scroll command ends that
-            // hold; this one is to where the viewport already is.
-            void listRef.current?.scrollToOffset({ offset: scrollNode.scrollTop, animated: false });
+        const stopRowExpand = onRowExpand(scrollNode, (anchorKey) => {
+            if (modeRef.current === 'following-end') {
+                gesture();
+                rowExpandReleaseRef.current = { generation: userGenerationRef.current, grew: false };
+                void listRef.current?.scrollToOffset({ offset: scrollNode.scrollTop, animated: false });
+            }
+            if (anchorKey) listRef.current?.anchorVisibleContent?.({ key: anchorKey });
         });
         // A page waiting for the reader's answer is brought into view once,
         // when it appears, unless a gesture released the follow or the

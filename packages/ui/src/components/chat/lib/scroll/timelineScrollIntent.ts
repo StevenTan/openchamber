@@ -45,12 +45,13 @@ export const isInStuckTurnHeader = (element: Element | null): boolean => {
     return Math.abs(header.getBoundingClientRect().top - chat.getBoundingClientRect().top) < 1;
 };
 
-export function dispatchRowExpand(row: HTMLElement | null): void {
-    row?.dispatchEvent(new CustomEvent(ROW_EXPAND_EVENT, { bubbles: true }));
+export function dispatchRowExpand(row: HTMLElement | null, anchorRow = false): void {
+    const key = anchorRow ? row?.closest<HTMLElement>('[data-timeline-row-key]')?.dataset.timelineRowKey : undefined;
+    row?.dispatchEvent(new CustomEvent(ROW_EXPAND_EVENT, { bubbles: true, detail: key }));
 }
 
 /** Listens before native and shared disclosures open, and for explicit row expansions. */
-export function onRowExpand(container: HTMLElement, listener: () => void): () => void {
+export function onRowExpand(container: HTMLElement, listener: (anchorKey?: string) => void): () => void {
     const handleClick = (event: MouseEvent) => {
         if (event.button !== 0 || !(event.target instanceof Element) || isInStuckTurnHeader(event.target)) return;
         const summary = event.target.closest('summary');
@@ -65,10 +66,13 @@ export function onRowExpand(container: HTMLElement, listener: () => void): () =>
         if (root?.hasAttribute('data-closed') && !root.hasAttribute('data-disabled')) listener();
     };
     container.addEventListener('click', handleClick, true);
-    container.addEventListener(ROW_EXPAND_EVENT, listener);
+    const handleExplicitExpand = (event: Event) => {
+        if (event instanceof CustomEvent) listener(event.detail ?? undefined);
+    };
+    container.addEventListener(ROW_EXPAND_EVENT, handleExplicitExpand);
     return () => {
         container.removeEventListener('click', handleClick, true);
-        container.removeEventListener(ROW_EXPAND_EVENT, listener);
+        container.removeEventListener(ROW_EXPAND_EVENT, handleExplicitExpand);
     };
 }
 
