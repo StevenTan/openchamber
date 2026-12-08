@@ -71,6 +71,9 @@ export function createPanelActions(set: PanelSetter, get: () => UIStore): Pick<U
           }
 
           const state = get();
+          if (mode === 'file' && state.contextFileTreeLocation) {
+            set({ contextFileTreeLocation: null });
+          }
           const placement = state.contextSurfaceZones;
           const panelState = state.contextPanelByDirectory[normalizedDirectory];
           const tabs = panelState?.tabs ?? [];
@@ -257,6 +260,31 @@ export function createPanelActions(set: PanelSetter, get: () => UIStore): Pick<U
             path: normalizedFilePath,
             line: normalizedLine,
             column: normalizedColumn,
+          });
+        },
+
+        openContextFolder: (directory, folderPath) => {
+          const normalizedDirectory = panelRoot(directory);
+          const path = normalizeContextTargetDirectory(folderPath);
+          if (!normalizedDirectory || !path) return;
+
+          set((state) => {
+            const placement = state.contextSurfaceZones;
+            const current = touchContextPanelState(state.contextPanelByDirectory[normalizedDirectory], placement);
+            const zone = zoneOfMode(placement, 'file');
+            const view = getZoneView(current, zone);
+            const fileTabs = current.tabs.filter((tab) => tab.mode === 'file');
+            const fileTab = fileTabs.find((tab) => tab.id === view.activeTabId)
+              ?? fileTabs.reduce<ContextPanelTab | null>((recent, tab) => !recent || tab.touchedAt >= recent.touchedAt ? tab : recent, null);
+            const panel = fileTab
+              ? withZoneView(current, zone, { isOpen: true, activeTabId: fileTab.id })
+              : upsertContextPanelTab(current, { mode: 'file' }, placement);
+
+            return {
+              contextPanelByDirectory: clampContextPanelRoots({ ...state.contextPanelByDirectory, [normalizedDirectory]: panel }, 20),
+              contextEditorTreeVisible: true,
+              contextFileTreeLocation: { path },
+            };
           });
         },
 

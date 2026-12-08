@@ -143,6 +143,7 @@ export interface UIStore {
   pendingTurnDiffFile: { file: string; sessionId: string | null; turnId?: string; entryID?: string; directory?: string } | null;
   pendingFileNavigation: PendingFileNavigation | null;
   pendingFileFocusPath: string | null;
+  contextFileTreeLocation: { path: string } | null;
   isMobile: boolean;
   isCommandPaletteOpen: boolean;
   isHelpDialogOpen: boolean;
@@ -361,6 +362,7 @@ export interface UIStore {
   openContextFile: (directory: string, filePath: string, options?: { preview?: boolean; expanded?: boolean }) => void;
   pinContextPanelTab: (directory: string, tabID: string) => void;
   openContextFileAtLine: (directory: string, filePath: string, line: number, column?: number, options?: { preview?: boolean }) => void;
+  openContextFolder: (directory: string, folderPath: string) => void;
   openContextOverview: (directory: string) => void;
   openContextPreview: (directory: string, url: string) => void;
   openContextBrowser: (directory: string, url?: string, options?: { reveal?: boolean }) => void;
@@ -622,7 +624,7 @@ export interface UIStore {
 
 export type UIStoreSlice<Keys extends keyof UIStore> = StateCreator<UIStore, [], [], Pick<UIStore, Keys>>;
 
-export const PANEL_WORKSPACE_FIELDS = ['contextPanelByDirectory', 'contextEditorTreeVisible', 'contextEditorVisible', 'pendingDiffFile', 'pendingDiffStaged', 'pendingDiffScope', 'pendingTurnDiffFile', 'pendingFileNavigation', 'pendingFileFocusPath', 'contextTerminalTabs', 'contextPanelHostDirectory'] as const;
+export const PANEL_WORKSPACE_FIELDS = ['contextPanelByDirectory', 'contextEditorTreeVisible', 'contextEditorVisible', 'pendingDiffFile', 'pendingDiffStaged', 'pendingDiffScope', 'pendingTurnDiffFile', 'pendingFileNavigation', 'pendingFileFocusPath', 'contextFileTreeLocation', 'contextTerminalTabs', 'contextPanelHostDirectory'] as const;
 export type PanelWorkspaceState = Pick<UIStore, typeof PANEL_WORKSPACE_FIELDS[number]>;
-export type PanelActionName = 'toggleContextEditorTree' | 'toggleContextEditor' | 'openContextSurface' | 'openContextPanelTab' | 'openTrackerItem' | 'openContextDiff' | 'openContextFile' | 'openContextFileAtLine' | 'openContextOverview' | 'openContextPreview' | 'openAgentBrowserTab' | 'openNewContextBrowserTab' | 'openContextBrowser' | 'setContextPanelTabTargetPath' | 'moveContextFilePaths' | 'setActiveContextPanelTab' | 'reorderContextPanelTabs' | 'pinContextPanelTab' | 'closeContextPanelTab' | 'closeContextFile' | 'closeContextPanelTabs' | 'closeContextPanel' | 'closeContextZone' | 'toggleContextPanelExpanded' | 'setPendingDiffFile' | 'setPendingTurnDiffFile' | 'setPendingFileNavigation' | 'setPendingFileFocusPath' | 'navigateToDiff' | 'consumePendingDiffFile';
+export type PanelActionName = 'toggleContextEditorTree' | 'toggleContextEditor' | 'openContextSurface' | 'openContextPanelTab' | 'openTrackerItem' | 'openContextDiff' | 'openContextFile' | 'openContextFileAtLine' | 'openContextFolder' | 'openContextOverview' | 'openContextPreview' | 'openAgentBrowserTab' | 'openNewContextBrowserTab' | 'openContextBrowser' | 'setContextPanelTabTargetPath' | 'moveContextFilePaths' | 'setActiveContextPanelTab' | 'reorderContextPanelTabs' | 'pinContextPanelTab' | 'closeContextPanelTab' | 'closeContextFile' | 'closeContextPanelTabs' | 'closeContextPanel' | 'closeContextZone' | 'toggleContextPanelExpanded' | 'setPendingDiffFile' | 'setPendingTurnDiffFile' | 'setPendingFileNavigation' | 'setPendingFileFocusPath' | 'navigateToDiff' | 'consumePendingDiffFile';
 export type PanelSetter = (update: Partial<UIStore> | ((state: UIStore) => Partial<UIStore>)) => void;

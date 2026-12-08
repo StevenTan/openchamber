@@ -16,7 +16,7 @@ Object.assign(globalThis, { window: browser, document: browser.document, CustomE
   requestAnimationFrame: browser.requestAnimationFrame.bind(browser), cancelAnimationFrame: browser.cancelAnimationFrame.bind(browser) });
 Object.defineProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT', { configurable: true, value: true });
 Object.defineProperty(globalThis, 'customElements', { configurable: true, value: browser.customElements });
-const state = { codeBlockLineWrap: false, tableCellWrap: true, copyMessagesAsPlainText: false, mermaidRenderingMode: 'svg', setCodeBlockLineWrap: () => undefined, setTableCellWrap: () => undefined, openContextFile: (_directory: string, _path: string) => undefined, openContextFileAtLine: (_directory: string, _path: string, _line: number, _column: number) => undefined };
+const state = { codeBlockLineWrap: false, tableCellWrap: true, copyMessagesAsPlainText: false, mermaidRenderingMode: 'svg', setCodeBlockLineWrap: () => undefined, setTableCellWrap: () => undefined, openContextFile: (_directory: string, _path: string) => undefined, openContextFileAtLine: (_directory: string, _path: string, _line: number, _column: number) => undefined, openContextFolder: (_directory: string, _path: string) => undefined };
 mock.module('@/stores/useUIStore', () => ({ useUIStore: Object.assign((select: (value: typeof state) => never) => select(state), { getState: () => state, subscribe: () => () => undefined }), normalizeContextPanelDirectoryKey: (value: string) => value }));
 mock.module('@/lib/router/openSessionFromRoute', () => ({
   openSession: async () => undefined,
@@ -196,7 +196,7 @@ test('on the phone a file link also opens the files drawer (#5486)', async () =>
   }
 });
 
-test('a file:// folder link opens in the file manager in the desktop app only, as the Files tree reveal does (#5521)', async () => {
+test('a file:// folder link opens the desktop Files tree', async () => {
   const { RuntimeAPIContext } = await import('@/contexts/runtimeAPIContext');
   const { createWebAPIs } = await import('../../../../web/src/api/index');
   const web = createWebAPIs();
@@ -205,6 +205,7 @@ test('a file:// folder link opens in the file manager in the desktop app only, a
   const content = React.createElement(Renderer.MarkdownContent, { content: '[Open the test folder](file:///Users/me/some_path/)', directory: '/project', enableFileReferences: true, settled: true });
   // Electron reports the web platform and differs from a browser only by its shell.
   const surfaces = [['browser', 'web', false], ['vscode', 'vscode', false], ['desktop', 'web', true]] as const;
+  const openFolder = spyOn(state, 'openContextFolder');
   try {
     for (const [surface, platform, electron] of surfaces) {
       Object.assign(window, { __OPENCHAMBER_ELECTRON__: electron ? { runtime: 'electron' } : undefined });
@@ -214,9 +215,11 @@ test('a file:// folder link opens in the file manager in the desktop app only, a
       host.querySelector('a')?.dispatchEvent(event);
       expect([surface, event.defaultPrevented]).toEqual([surface, electron]);
     }
-    expect(revealed).toEqual(['/Users/me/some_path/']);
+    expect(openFolder.mock.calls).toEqual([['/project', '/Users/me/some_path/']]);
+    expect(revealed).toEqual([]);
   } finally {
     Object.assign(window, { __OPENCHAMBER_ELECTRON__: undefined });
+    openFolder.mockRestore();
   }
 });
 

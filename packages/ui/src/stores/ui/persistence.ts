@@ -289,6 +289,7 @@ export const uiStorePersistOptions = {
     panelWorkspaces: Object.fromEntries(Object.entries(state.panelWorkspaces).map(([owner, workspace]) => [owner, {
       ...workspace, contextPanelByDirectory: persistableContextPanels(workspace.contextPanelByDirectory, state.contextSurfaceZones),
       pendingDiffFile: null, pendingDiffStaged: false, pendingDiffScope: null, pendingTurnDiffFile: null, pendingFileNavigation: null, pendingFileFocusPath: null,
+      contextFileTreeLocation: null,
     }])),
     contextRailOrder: state.contextRailOrder,
     contextRailHiddenSurfaces: state.contextRailHiddenSurfaces,

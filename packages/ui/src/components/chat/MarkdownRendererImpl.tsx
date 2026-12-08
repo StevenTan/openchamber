@@ -51,6 +51,7 @@ import {
   type FileReferenceSource,
 } from './markdown/MarkdownPresentationContext';
 import { MarkdownLink, MarkdownInlineCode } from './markdown/MarkdownLink';
+import { MarkdownFileMenu } from './markdown/MarkdownFileMenu';
 import { MarkdownCode } from './markdown/MarkdownCode';
 import { MarkdownTable, MarkdownTableCell } from './markdown/MarkdownTable';
 import { MarkdownMermaid } from './markdown/MarkdownMermaid';
@@ -502,7 +503,7 @@ export function MarkdownContent({
     );
   }
 
-  return (
+  const rendered = (
     <div
       ref={container}
       data-markdown-content=""
@@ -521,14 +522,18 @@ export function MarkdownContent({
       style={syntaxVars}
       onPointerDown={releaseFileReferenceTabStop}
     >
-      <MarkdownPresentationContext.Provider value={presentation}>
-        <BlockArrivalContext.Provider value={arrival}>
-          <MarkdownWindowContext.Provider value={blockWindow}>
-            <MarkdownErrorBoundary content={content}>{body}</MarkdownErrorBoundary>
-          </MarkdownWindowContext.Provider>
-        </BlockArrivalContext.Provider>
-      </MarkdownPresentationContext.Provider>
+      <BlockArrivalContext.Provider value={arrival}>
+        <MarkdownWindowContext.Provider value={blockWindow}>
+          <MarkdownErrorBoundary content={content}>{body}</MarkdownErrorBoundary>
+        </MarkdownWindowContext.Provider>
+      </BlockArrivalContext.Provider>
     </div>
+  );
+
+  return (
+    <MarkdownPresentationContext.Provider value={presentation}>
+      <MarkdownFileMenu enabled={fileReferences} render={rendered} />
+    </MarkdownPresentationContext.Provider>
   );
 }
 

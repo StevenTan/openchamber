@@ -12,6 +12,7 @@ export const useVirtualFileTree = ({
   expandedPathSet,
   loadErrorsByDir,
   selectedPath,
+  folderLocation,
   moveDragPath,
   slidingRowPaths,
   treeListRef,
@@ -21,14 +22,18 @@ export const useVirtualFileTree = ({
   expandedPathSet: Set<string>;
   loadErrorsByDir: Record<string, string>;
   selectedPath: string | null;
+  folderLocation: { path: string } | null;
   moveDragPath: string | null;
   slidingRowPaths: readonly string[] | null;
   treeListRef: React.MutableRefObject<HTMLUListElement | null>;
 }) => {
   const pendingRevealPathRef = React.useRef<string | null>(null);
+  const previousFolderLocationRef = React.useRef<typeof folderLocation>(null);
   React.useEffect(() => {
-    pendingRevealPathRef.current = selectedPath;
-  }, [selectedPath]);
+    const requestedFolder = folderLocation !== previousFolderLocationRef.current ? folderLocation : null;
+    previousFolderLocationRef.current = folderLocation;
+    pendingRevealPathRef.current = requestedFolder?.path ?? selectedPath;
+  }, [selectedPath, folderLocation]);
   const treeRows = React.useMemo(
     () => (root ? buildFileTreeRows({ root, childrenByDir, expandedPaths: expandedPathSet, loadErrorsByDir }) : []),
     [childrenByDir, expandedPathSet, loadErrorsByDir, root],
@@ -131,9 +136,14 @@ export const useVirtualFileTree = ({
 
   React.useEffect(() => {
     const path = pendingRevealPathRef.current;
-    if (!path || !treeScrollElement || !treeListElement) return;
+    if (!path || !treeScrollElement || !treeListElement || treeScrollElement.offsetParent === null) return;
+    if (path === root) {
+      pendingRevealPathRef.current = null;
+      treeVirtualizer.scrollToOffset(0);
+      return;
+    }
     const index = treeRowIndexByPath.get(path);
-    if (index === undefined || treeScrollElement.offsetParent === null) return;
+    if (index === undefined) return;
     pendingRevealPathRef.current = null;
     treeVirtualizer.scrollToIndex(index, { align: 'auto' });
   });

@@ -1946,6 +1946,26 @@ diffs-container {
   color: var(--markdown-link-hover, var(--primary));
 }
 
+.markdown-content a[data-openchamber-local-link] {
+  text-decoration-line: underline;
+  text-decoration-style: dotted;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.18em;
+}
+
+.markdown-content a[data-openchamber-local-link] [data-openchamber-file-link="true"] {
+  color: inherit;
+  text-decoration: none;
+}
+
+.markdown-content [data-openchamber-local-link-icon] {
+  display: inline-block;
+  inline-size: 0.9em;
+  block-size: 0.9em;
+  margin-inline-end: 0.28em;
+  vertical-align: -0.12em;
+}
+
 /* Agent/skill mentions use the primary accent, not the markdown link color */
 .markdown-content a[data-openchamber-agent-mention="true"],
 .markdown-content a[data-skill-name] {

@@ -44,12 +44,13 @@ export const SidebarFilesTree: React.FC<{ visible?: boolean }> = ({ visible = tr
   const runtimeKey = useGitStore((state) => state.runtimeKey);
   const panelDirectory = useEffectiveDirectory() ?? '';
   const draftSpace = useDraftSpaceTarget();
-  const directory = panelContentDirectory(draftSpace, panelDirectory) ?? '';
+  const folderLocation = useUIStore((state) => state.contextFileTreeLocation);
+  const directory = folderLocation?.path ?? panelContentDirectory(draftSpace, panelDirectory) ?? '';
   if (draftSpace?.kind === 'preparing') return <SpacePreparing />;
-  return <SidebarFilesTreeContent key={JSON.stringify([runtimeKey, directory])} visible={visible} currentDirectory={directory} panelDirectory={panelDirectory} />;
+  return <SidebarFilesTreeContent key={JSON.stringify([runtimeKey, directory])} visible={visible} currentDirectory={directory} panelDirectory={panelDirectory} folderLocation={folderLocation} />;
 };
 
-const SidebarFilesTreeContent: React.FC<{ visible: boolean; currentDirectory: string; panelDirectory: string }> = ({ visible, currentDirectory, panelDirectory }) => {
+const SidebarFilesTreeContent: React.FC<{ visible: boolean; currentDirectory: string; panelDirectory: string; folderLocation: { path: string } | null }> = ({ visible, currentDirectory, panelDirectory, folderLocation }) => {
   const { t } = useI18n();
   const { files, runtime } = useRuntimeAPIs();
   const guestActions = useGuestActions();
@@ -60,7 +61,8 @@ const SidebarFilesTreeContent: React.FC<{ visible: boolean; currentDirectory: st
   const showGitignored = useFilesViewShowGitignored();
   const gitStatus = useGitStatus(visible ? currentDirectory : null);
 
-  const [searchQuery, setSearchQuery] = React.useState('');
+  const [search, setSearch] = React.useState({ query: '', folderLocation });
+  const searchQuery = search.folderLocation === folderLocation ? search.query : '';
   const debouncedSearchQuery = useDebouncedValue(searchQuery, 200);
   const searchInputRef = React.useRef<HTMLInputElement>(null);
   const canSearchContents = Boolean(files.searchContents);
@@ -175,6 +177,7 @@ const SidebarFilesTreeContent: React.FC<{ visible: boolean; currentDirectory: st
     expandedPathSet,
     loadErrorsByDir,
     selectedPath,
+    folderLocation,
     moveDragPath,
     slidingRowPaths,
     treeListRef,
@@ -236,7 +239,7 @@ const SidebarFilesTreeContent: React.FC<{ visible: boolean; currentDirectory: st
           regexSearch={regexSearch}
           onToggleRegex={() => setRegexSearch((value) => !value)}
           searchQuery={searchQuery}
-          onSearchQueryChange={setSearchQuery}
+          onSearchQueryChange={(query) => setSearch({ query, folderLocation })}
           inputRef={searchInputRef}
         />
         <FileTreeToolbar

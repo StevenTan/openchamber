@@ -11,6 +11,10 @@ This module owns shared Markdown parsing, sanitization, presentation, code highl
 - A delayed mobile file confirmation checks that the session and directory still match before opening the Files drawer. Ambiguous matches remain distinct from missing files. The drawer opens on Files so the staged file is visible.
 - Automatic file probes exclude emails, handles and digit-leading suffixes. Click classification stays broader so file-looking links cannot fall through to `target="_blank"`. An `@` with a slash can identify a scoped package path.
 - File links that reach system reveal use the Files tree's runtime restrictions. Browsers and VS Code have no matching system-file-manager action.
+- The Markdown file menu intercepts the context press on resolved file links. The surrounding text keeps its normal right-click and selection behavior.
+- The local desktop confirms absolute Markdown directory paths through the shared directory availability probe before enabling directory actions.
+- Clicking a desktop directory link opens the session's Files tree at the directory. The context menu uses the desktop runtime to open files and directories in installed editors or show them in the system file manager.
+- Markdown anchors for local files and directories have a dotted underline and an outline icon for the destination type. Inline and fenced code references retain their code styling.
 - Scheme parsing avoids constructing a URL for ordinary highlighted identifiers and paths. Malformed href escapes retain their literal spelling.
 - Unsafe or unsupported links remain inert after policy filtering. VS Code does not resolve web-session links against its separate session backend.
 - App-owned tracker, repository and commit routes take priority over extension claims. Click-time registry reads preserve that priority without subscribing every rendered link to registry changes.

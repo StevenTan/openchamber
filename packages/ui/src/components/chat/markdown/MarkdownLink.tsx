@@ -7,7 +7,9 @@ import { parseSessionLink } from '@/lib/sessionLinks';
 import { parseExtensionInstallLink } from '@/lib/guests/install-link';
 import { requestGuestInstall } from '@/lib/guests/install-request';
 import { openSessionLink } from '@/lib/router/openSessionFromRoute';
-import { isDesktopShell, isVSCodeRuntime } from '@/lib/desktop';
+import { isDesktopLocalOriginActive, isDesktopShell, isVSCodeRuntime } from '@/lib/desktop';
+import { useConfirmedDirectoryPath } from '@/hooks/useConfirmedDirectoryPath';
+import { normalizeFilePath } from '@/lib/path-utils';
 import { getRuntimeKey } from '@/lib/runtime-switch';
 import { appOwnOrigins } from '@/lib/router/appOrigins';
 import { sessionLinkKey } from '@/lib/sessionLinks';
@@ -44,6 +46,15 @@ function useConfirmedInlineFile(raw: string, inputKind: FileReferenceSource = 'p
     return () => { active = false; };
   }, [raw, inputKind, directory, fileReferences, runtimeKey, confirmFile]);
   return fileReferences && confirmed?.raw === raw && confirmed.inputKind === inputKind && confirmed.directory === directory && confirmed.runtimeKey === runtimeKey ? confirmed.path : null;
+}
+
+function absoluteFolderPathFromHref(href: string): string | null {
+  if (!href.startsWith('/') || href.startsWith('//') || /[?#]/.test(href)) return null;
+  try {
+    return normalizeFilePath(decodeURIComponent(href), { preserveWhitespace: true });
+  } catch {
+    return null;
+  }
 }
 
 const SHORT_INLINE_CODE_CHARS = 32;
@@ -189,14 +200,20 @@ function ScreenMarkdownHref({ href, children: originalChildren, node, ...props }
   const app = isAppLinkUrl(href);
   const file = presentation.fileNavigation && resolveMarkdownFile(href, directory, 'click', 'href');
   const revealPath = useRevealMarkdownPath();
-  const folder = presentation.fileNavigation && !file && revealPath ? localPathFromFileUrl(href) : null;
+  const folderUrlPath = presentation.fileNavigation && !file && revealPath ? localPathFromFileUrl(href) : null;
+  const absoluteFolder = useConfirmedDirectoryPath(presentation.fileReferences && !file && revealPath && isDesktopLocalOriginActive()
+    ? absoluteFolderPathFromHref(href)
+    : null);
+  const folder = folderUrlPath ?? absoluteFolder;
+  const openFolder = useUIStore((state) => state.openContextFolder);
   const probeHref = Boolean(file || folder || app || session || skill || agent || attachment);
   const probe = probeHref ? href : text;
   const path = useConfirmedInlineFile(probe, probeHref ? 'href' : 'path');
   const textFile = Boolean(path && !probeHref);
+  const localLinkIcon = folder ? 'folder-3' : file || textFile ? 'file' : null;
   const external = isExternalHttpUrl(href);
   const reference = node?.properties.dataOcReference !== undefined;
-  const favicon = external && !path && !reference ? getExternalFaviconUrl(href) : null;
+  const favicon = external && !localLinkIcon && !reference ? getExternalFaviconUrl(href) : null;
   const showPreview = presentation.loopbackPreview && isLoopbackHttpUrl(href) && directory
     && !(isDesktopShell() && openLinksInBrowserPanel);
   const guestClaim = presentation.guestLinks && external && !session && !app && !file && !folder && !textFile && !skill && !agent && !attachment && !extensionInstall
@@ -226,8 +243,8 @@ function ScreenMarkdownHref({ href, children: originalChildren, node, ...props }
       activateMarkdownFile(event, (external) => { void openFile(href, path ?? undefined, external, 'href'); });
       return;
     }
-    if (folder && revealPath) {
-      activateMarkdownFile(event, () => revealPath(folder));
+    if (folder) {
+      activateMarkdownFile(event, () => openFolder(directory, folder));
       return;
     }
     if (href.startsWith('#') && !media?.documentAssets) {
@@ -305,9 +322,12 @@ function ScreenMarkdownHref({ href, children: originalChildren, node, ...props }
         className={skill ? INTERACTIVE_REFERENCE_CHIP_CLASS : props.className}
         data-skill-name={skill ?? undefined}
         title={skill ? `$${skill}` : props.title}
+        data-openchamber-local-link={localLinkIcon ?? undefined}
         data-openchamber-file-link={path ? 'true' : undefined}
         data-openchamber-file-ref={path ? probe : undefined}
         data-openchamber-file-path={path ?? undefined}
+        data-openchamber-file-ref-kind={path && probeHref ? 'href' : undefined}
+        data-openchamber-folder-path={folder ?? undefined}
         onClick={handleClick}
         onAuxClick={(event) => {
           if (!app) return;
@@ -317,6 +337,7 @@ function ScreenMarkdownHref({ href, children: originalChildren, node, ...props }
         onDragStart={app ? (event) => event.preventDefault() : undefined}
       >
         {skill && <Icon name="book-open" className="size-[1.1em] shrink-0" />}
+        {localLinkIcon && <Icon name={localLinkIcon} data-openchamber-local-link-icon data-export-ignore />}
         {skill ? <span className={REFERENCE_CHIP_LABEL_CLASS}>{skill}</span> : children}
       </a>
       {showPreview && (

@@ -49,10 +49,11 @@ function ContextMenuTrigger({ onKeyDown, ...props }: React.ComponentProps<typeof
 type ContentProps = {
   className?: string;
   positionerClassName?: string;
+  anchor?: React.ComponentProps<typeof BaseContextMenu.Positioner>["anchor"];
   children?: React.ReactNode;
 } & Omit<React.ComponentProps<typeof BaseContextMenu.Popup>, "ref">;
 
-function ContextMenuContent({ className, positionerClassName, children, style, onKeyDown, ...props }: ContentProps) {
+function ContextMenuContent({ className, positionerClassName, anchor, children, style, onKeyDown, ...props }: ContentProps) {
   const handleKeyDown: NonNullable<React.ComponentProps<typeof BaseContextMenu.Popup>["onKeyDown"]> = (event) => {
     onKeyDown?.(event);
     handleDropdownNavigationKey(event, (navigationKey) => {
@@ -66,7 +67,7 @@ function ContextMenuContent({ className, positionerClassName, children, style, o
 
   return (
     <BaseContextMenu.Portal>
-      <BaseContextMenu.Positioner className={cn("app-region-no-drag z-50", positionerClassName)}>
+      <BaseContextMenu.Positioner anchor={anchor} sideOffset={anchor ? 2 : undefined} className={cn("app-region-no-drag z-50", positionerClassName)}>
         <BaseContextMenu.Popup
           data-slot="dropdown-menu-content"
           style={{

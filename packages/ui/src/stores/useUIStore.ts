@@ -71,6 +71,7 @@ const EMPTY_PANEL_WORKSPACE: PanelWorkspaceState = {
   pendingTurnDiffFile: null,
   pendingFileNavigation: null,
   pendingFileFocusPath: null,
+  contextFileTreeLocation: null,
 };
 
 const workspaceFields = new Set<string>(PANEL_WORKSPACE_FIELDS);
