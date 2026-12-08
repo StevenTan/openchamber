@@ -165,15 +165,12 @@ unmounts these rows while scrolling, for a tooltip that shows at most once.
 keeps the state in its own leaf, so a hover re-renders no row. It adds no DOM
 and needs no provider, so a Markdown block rendered for export is unchanged.
 
-### Why a collapsed user message shares ten lines between text and context
+### Why attached context has its own preview
 
-Each context item (a quote, a code comment, terminal output) collapses to one
-row. A collapsed message has a ten-line preview budget: the text takes up to
-ten lines, and context rows get what is left
-(`contextPartsPastCollapse`). The rest waits behind the message's one show more
-link. The text wins because it is what the user typed. Lines follow the chat's
-width, so `UserTextPart` measures them before paint, and clamping the block by
-height would cut a row in half.
+The authored text uses the ten-line collapsed preview and its show more link.
+Attached context has separate count buttons above the bubble, so a long prompt
+does not hide its annotations or terminal selections. The popover renders the
+existing context cards with their complete content only when opened.
 
 ### Why backslash doubling stops at `.` and `?`
 
@@ -1050,7 +1047,9 @@ Why: only navigation tools use the compact static path; all other tools need obs
   annotations, PR comments/checks): `UserContextPart.tsx`. `UserTextPart`
   routes to it when the part's metadata carries an `openchamberContext`
   payload (see `lib/messages/contextParts.ts`, which owns both the send-time
-  builder and the read-back parser). Linked source-control issues/change
+  builder and the read-back parser). User message bodies group annotations and
+  other context into separate summaries outside the text bubble, and render
+  these parts inside the open summary popover. Linked source-control issues/change
   requests and tracker items are instead converted to link file-parts in
   `normalizeUserDisplayParts.ts`; a tracker item's part names its tracker in
   its type (`application/vnd.openchamber.tracker-item-link; provider=linear`)

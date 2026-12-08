@@ -79,6 +79,7 @@ import { tooltipsWorkspaceI18n } from './tooltips-workspace.i18n';
 import { tooltipsPanelI18n } from './tooltips-panel.i18n';
 import { tooltipsChatI18n } from './tooltips-chat.i18n';
 import { turnFileChangesI18n } from './turn-file-changes.i18n';
+import { userMessageAttachmentsI18n } from './user-message-attachments.i18n';
 
 export const dict: Record<I18nKey, string> = {
   'quota.family.zen': 'Modelos Zen',
@@ -288,6 +289,7 @@ export const dict: Record<I18nKey, string> = {
   ...tooltipsPanelI18n['es'],
   ...tooltipsChatI18n['es'],
   ...turnFileChangesI18n["es"],
+  ...userMessageAttachmentsI18n["es"],
   'terminalView.actions.attachSelection': 'Adjuntar salida seleccionada',
   'terminalView.actions.copySelection': 'Copiar salida seleccionada',
   'terminalView.toast.selectionCopied': 'Salida copiada',

@@ -304,9 +304,11 @@ interface MessageFilesDisplayProps {
   onShowPopup?: (content: ToolPopupContent) => void;
   compact?: boolean;
   className?: string;
+  align?: 'start' | 'end';
+  thumbnailSize?: number;
 }
 
-export const MessageFilesDisplay = memo(({ files, onShowPopup, compact = false, className }: MessageFilesDisplayProps) => {
+export const MessageFilesDisplay = memo(({ files, onShowPopup, compact = false, className, align = 'start', thumbnailSize }: MessageFilesDisplayProps) => {
   const { t } = useI18n();
   const openAttachment = useOpenAttachment(onShowPopup);
 
@@ -372,9 +374,9 @@ export const MessageFilesDisplay = memo(({ files, onShowPopup, compact = false, 
 
   if (compact) {
     return (
-      <div className={cn('space-y-1.5', className ?? 'mt-1.5')}>
+      <div className={cn('space-y-1.5', align === 'end' && 'flex max-w-full flex-col items-end', className ?? 'mt-1.5')}>
         {otherFiles.length > 0 && (
-          <div className="flex flex-wrap gap-1.5">
+          <div className={cn('flex max-w-full flex-wrap gap-1.5', align === 'end' && 'justify-end')}>
             {otherFiles.map((file, index) => {
               const fileName = resolveDisplayName(file);
               const ext = fileName.split('.').pop() || '';
@@ -429,8 +431,8 @@ export const MessageFilesDisplay = memo(({ files, onShowPopup, compact = false, 
         )}
 
         {imageFiles.length > 0 && (
-          <ScrollableOverlay outerClassName="overlay-scrollbar-wrapper--no-gutter -mx-1 w-auto" className="px-1 py-0.5" fillContainer={false}>
-            <div className="flex snap-x snap-mandatory gap-2">
+          <ScrollableOverlay outerClassName={cn('overlay-scrollbar-wrapper--no-gutter w-auto max-w-full', align === 'start' && '-mx-1')} className={cn('py-0.5', align === 'start' && 'px-1')} fillContainer={false}>
+            <div className={cn('flex snap-x snap-mandatory gap-2', align === 'end' && 'flex-wrap justify-end')}>
               {imageFiles.map((file, index) => {
                 const filename = resolveDisplayName(file) || 'Image';
                 const openTarget = resolveOpenTarget(file);
@@ -444,6 +446,7 @@ export const MessageFilesDisplay = memo(({ files, onShowPopup, compact = false, 
                           if (openTarget) openAttachment(openTarget, event);
                         }}
                         className="relative flex-none border border-edge-muted bg-muted/10 overflow-hidden snap-start h-12 w-12 sm:h-14 sm:w-14 md:h-16 md:w-16 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-1 focus-visible:ring-ring"
+                        style={thumbnailSize ? { width: thumbnailSize, height: thumbnailSize } : undefined}
                         aria-label={filename}
                       >
                         {file.url ? (

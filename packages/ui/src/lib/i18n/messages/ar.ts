@@ -80,6 +80,7 @@ import { tooltipsChatI18n } from './tooltips-chat.i18n';
 import { typographyI18n } from './typography.i18n';
 import type { dict as englishDict } from './en';
 import { turnFileChangesI18n } from './turn-file-changes.i18n';
+import { userMessageAttachmentsI18n } from './user-message-attachments.i18n';
 
 export const dict = {
   'quota.family.zen': 'نماذج Zen',
@@ -4053,6 +4054,7 @@ export const dict = {
   ...tooltipsPanelI18n['ar'],
   ...tooltipsChatI18n['ar'],
   ...turnFileChangesI18n["ar"],
+  ...userMessageAttachmentsI18n["ar"],
   'settings.usage.page.state.claudeSignedOutTitle': 'لم يتم تسجيل الدخول إلى Claude Code',
   'settings.usage.page.state.claudeSignInCommand': 'شغّل هذا الأمر في الطرفية:',
   'settings.openchamber.visual.field.confirmFileTreeMove': 'التأكيد قبل نقل الملفات',

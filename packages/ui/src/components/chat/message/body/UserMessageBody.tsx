@@ -2,12 +2,11 @@ import React from 'react';
 import type { FilePart, Part } from '@/lib/opencode/model';
 import { sessionMentionChipsOf } from '../parts/sessionMentionChips';
 import { useReferenceLinkChips } from '../parts/referenceLinkChips';
-import { readContextPart } from '@/lib/messages/contextParts';
 import UserTextPart from '../parts/UserTextPart';
 import { MessageFilesDisplay } from '../../FileAttachment';
 import type { ToolPopupContent, AgentMentionInfo } from '../types';
 import { cn } from '@/lib/utils';
-import { contextPartsPastCollapse, isEmptyTextPart, extractTextContent } from '../partUtils';
+import { partitionUserMessageParts, extractTextContent } from '../partUtils';
 import { attachmentBasename } from '@/lib/attachmentIdentity';
 import type { PromptOrigin } from '@/lib/opencode/prompt-origin';
 import { Button } from '@/components/ui/button';
@@ -26,6 +25,7 @@ import type { MessageExtraAction } from './messageBodyProps';
 import { CONTAIN_LAYOUT_STYLE } from './messageBodyStyles';
 import { INLINE_TEXT_LINK_STYLE, USER_BUBBLE_TEXT_LINK_CLASS } from './userBubbleLinkStyle';
 import { PromptOriginLink } from './PromptOriginLink';
+import { UserMessageContextAttachments } from './UserMessageContextAttachments';
 
 export const UserMessageBody = React.memo(({ parts, messageCreatedAt, isMobile, alwaysShowActions = isMobile, hasTouchInput, hasTextContent, onCopyMessage, copiedMessage, onSaveAsSnippet, onSelectMessages, onShowPopup, agentMention, onRevert, onFork, contextPinned, contextPinPending, onToggleContextPin, userMessagePart = 'bubble', extraActions, promptOrigin }: {
     parts: Part[];
@@ -78,40 +78,15 @@ export const UserMessageBody = React.memo(({ parts, messageCreatedAt, isMobile, 
             return next;
         });
     }, []);
-    const [textLinesByPartIndex, setTextLinesByPartIndex] = React.useState<ReadonlyMap<number, number>>(() => new Map());
-    const handlePartCollapsedLinesChange = React.useCallback((partIndex: number, lines: number) => {
-        setTextLinesByPartIndex((current) => {
-            if ((current.get(partIndex) ?? 0) === lines) return current;
-            const next = new Map(current);
-            if (lines > 0) next.set(partIndex, lines);
-            else next.delete(partIndex);
-            return next;
-        });
-    }, []);
     React.useEffect(() => {
         if (!collapsibleUserMessages) setMessageExpanded(false);
     }, [collapsibleUserMessages]);
 
-    const userContentParts = React.useMemo(() => {
-        return parts.filter((part) => {
-            if (part.type === 'text') {
-                return !isEmptyTextPart(part);
-            }
-            return false;
-        });
-    }, [parts]);
-    const contextPartsToHide = React.useMemo(() => {
-        let textLines = 0;
-        for (const lines of textLinesByPartIndex.values()) textLines += lines;
-        return contextPartsPastCollapse(userContentParts, textLines);
-    }, [textLinesByPartIndex, userContentParts]);
-    const hidesContextParts = collapsibleUserMessages && !messageExpanded && contextPartsToHide.size > 0;
-    const showMessageExpandToggle = collapsibleUserMessages && (messageExpanded || truncatedPartIndexes.size > 0 || hidesContextParts);
+    const { textParts: userContentParts, annotationParts, contextParts, contextCount } = React.useMemo(() => partitionUserMessageParts(parts), [parts]);
+    const showMessageExpandToggle = collapsibleUserMessages && (messageExpanded || truncatedPartIndexes.size > 0);
 
     const sessionMentionChips = React.useMemo(() => sessionMentionChipsOf(parts), [parts]);
-    const userTexts = React.useMemo(() => userContentParts.flatMap((part) => (
-        readContextPart(part) ? [] : [extractTextContent(part)]
-    )), [userContentParts]);
+    const userTexts = React.useMemo(() => userContentParts.map(extractTextContent), [userContentParts]);
     const referenceLinkChips = useReferenceLinkChips(userTexts, parts);
     const attachmentRowParts = React.useMemo(() => {
         if (referenceLinkChips.size === 0) return parts;
@@ -413,7 +388,7 @@ export const UserMessageBody = React.memo(({ parts, messageCreatedAt, isMobile, 
     return (
         <div
             ref={bubbleRef}
-            className="relative w-full group/message"
+            className="relative flex w-full max-w-full flex-col items-end gap-2 group/message"
             style={CONTAIN_LAYOUT_STYLE}
             onTouchStart={isTouchContext && canCopyMessage && hasCopyableText ? revealCopyHint : undefined}
         >
@@ -421,57 +396,67 @@ export const UserMessageBody = React.memo(({ parts, messageCreatedAt, isMobile, 
                 files={attachmentRowParts}
                 onShowPopup={onShowPopup}
                 compact
-                className={userContentParts.length > 0 ? 'mb-2' : 'mt-0'}
+                align="end"
+                thumbnailSize={80}
+                className="mt-0 max-w-full"
             />
-            <div className="leading-relaxed text-foreground/90 text-base overflow-hidden scrollbar-none in-data-[turn-sticky-header]:max-h-[40dvh] in-data-[turn-sticky-header]:overflow-y-auto in-data-[turn-sticky-header]:overscroll-contain">
-                {userContentParts.map((part, index) => {
-                    if (hidesContextParts && contextPartsToHide.has(part)) return null;
-                    let mentionForPart: AgentMentionInfo | undefined;
-                    if (agentMention && mentionToken && !mentionInjected) {
-                        const candidateText = extractTextContent(part);
-                        if (candidateText.includes(mentionToken)) {
-                            mentionForPart = agentMention;
-                            mentionInjected = true;
-                        }
-                    }
-                    return (
-                        <React.Fragment key={`user-text-${index}`}>
-                            <UserTextPart
-                                part={part}
-                                isMobile={isMobile}
-                                agentMention={mentionForPart}
-                                messageExpanded={messageExpanded}
-                                onExpandMessage={expandMessage}
-                                partIndex={index}
-                                onTruncationChange={handlePartTruncationChange}
-                                onCollapsedLinesChange={handlePartCollapsedLinesChange}
-                                attachmentFilenames={attachmentFilenames}
-                                attachmentFiles={attachmentFiles}
-                                onShowPopup={onShowPopup}
-                                sessionMentionChips={sessionMentionChips}
-                                referenceLinkChips={referenceLinkChips}
-                            />
-                        </React.Fragment>
-                    );
-                })}
-            </div>
-            {(showMessageExpandToggle || promptOrigin) && (
-                <div className="mt-1 flex min-w-0 items-center justify-end gap-1.5 typography-micro text-muted-foreground">
-                    {promptOrigin ? <PromptOriginLink origin={promptOrigin} /> : null}
-                    {promptOrigin && showMessageExpandToggle ? <span aria-hidden="true">·</span> : null}
+            <UserMessageContextAttachments
+                annotationParts={annotationParts}
+                contextParts={contextParts}
+                contextCount={contextCount}
+                isMobile={isMobile}
+                attachmentFilenames={attachmentFilenames}
+                attachmentFiles={attachmentFiles}
+                onShowPopup={onShowPopup}
+            />
+            {userContentParts.length > 0 ? (
+                <div data-user-message-bubble="" className="max-w-full rounded-[var(--radius-xl)] bg-[var(--chat-user-message-bg)] px-5 py-3 shadow-none">
+                    <div className="leading-relaxed text-foreground/90 text-base overflow-hidden scrollbar-none in-data-[turn-sticky-header]:max-h-[40dvh] in-data-[turn-sticky-header]:overflow-y-auto in-data-[turn-sticky-header]:overscroll-contain">
+                        {userContentParts.map((part, index) => {
+                            let mentionForPart: AgentMentionInfo | undefined;
+                            if (agentMention && mentionToken && !mentionInjected) {
+                                const candidateText = extractTextContent(part);
+                                if (candidateText.includes(mentionToken)) {
+                                    mentionForPart = agentMention;
+                                    mentionInjected = true;
+                                }
+                            }
+                            return (
+                                <React.Fragment key={`user-text-${index}`}>
+                                    <UserTextPart
+                                        part={part}
+                                        isMobile={isMobile}
+                                        agentMention={mentionForPart}
+                                        messageExpanded={messageExpanded}
+                                        onExpandMessage={expandMessage}
+                                        partIndex={index}
+                                        onTruncationChange={handlePartTruncationChange}
+                                        attachmentFilenames={attachmentFilenames}
+                                        attachmentFiles={attachmentFiles}
+                                        onShowPopup={onShowPopup}
+                                        sessionMentionChips={sessionMentionChips}
+                                        referenceLinkChips={referenceLinkChips}
+                                    />
+                                </React.Fragment>
+                            );
+                        })}
+                    </div>
                     {showMessageExpandToggle && (
-                        <button
-                            type="button"
-                            onClick={toggleMessageExpanded}
-                            className={cn('shrink-0', USER_BUBBLE_TEXT_LINK_CLASS)}
-                            style={INLINE_TEXT_LINK_STYLE}
-                            aria-expanded={messageExpanded}
-                        >
-                            {t(messageExpanded ? 'chat.message.userText.showLess' : 'chat.message.userText.showMore')}
-                        </button>
+                        <div className="mt-1 flex min-w-0 items-center justify-end gap-1.5 typography-micro text-muted-foreground">
+                            <button
+                                type="button"
+                                onClick={toggleMessageExpanded}
+                                className={cn('shrink-0', USER_BUBBLE_TEXT_LINK_CLASS)}
+                                style={INLINE_TEXT_LINK_STYLE}
+                                aria-expanded={messageExpanded}
+                            >
+                                {t(messageExpanded ? 'chat.message.userText.showLess' : 'chat.message.userText.showMore')}
+                            </button>
+                        </div>
                     )}
                 </div>
-            )}
+            ) : null}
+            {promptOrigin ? <div className="typography-micro text-muted-foreground"><PromptOriginLink origin={promptOrigin} /></div> : null}
         </div>
     );
 });

@@ -50,7 +50,6 @@ type UserTextPartProps = {
     onExpandMessage: () => void;
     partIndex: number;
     onTruncationChange: (partIndex: number, truncated: boolean) => void;
-    onCollapsedLinesChange: (partIndex: number, lines: number) => void;
     attachmentFilenames: readonly string[];
     attachmentFiles?: readonly FilePart[];
     onShowPopup?: (content: ToolPopupContent) => void;
@@ -69,25 +68,6 @@ const normalizeUserMessageRenderingMode = (mode: unknown): 'markdown' | 'plain' 
     return mode === 'markdown' ? 'markdown' : 'plain';
 };
 
-const countMarkdownPreviewLines = (element: HTMLElement): number => {
-    const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
-    const range = document.createRange();
-    const rects: DOMRect[] = [];
-    const bottom = element.getBoundingClientRect().bottom;
-    while (walker.nextNode()) {
-        range.selectNodeContents(walker.currentNode);
-        rects.push(...Array.from(range.getClientRects()).filter((rect) => rect.height > 0 && rect.top < bottom));
-    }
-    rects.sort((a, b) => a.top - b.top);
-    let lines = 0;
-    let lineBottom = -Infinity;
-    for (const rect of rects) {
-        if (rect.top >= lineBottom) lines += 1;
-        lineBottom = Math.max(lineBottom, rect.bottom);
-    }
-    return Math.min(COLLAPSED_USER_MESSAGE_LINES, lines);
-};
-
 const UserTextPart: React.FC<UserTextPartProps> = ({
     part,
     agentMention,
@@ -95,7 +75,6 @@ const UserTextPart: React.FC<UserTextPartProps> = ({
     onExpandMessage,
     partIndex,
     onTruncationChange,
-    onCollapsedLinesChange,
     attachmentFilenames,
     attachmentFiles = EMPTY_ATTACHMENT_FILES,
     onShowPopup,
@@ -112,7 +91,6 @@ const UserTextPart: React.FC<UserTextPartProps> = ({
     const textContent = terminalContextState.visibleText;
 
     const [isTruncated, setIsTruncated] = React.useState(false);
-    const [collapsedLines, setCollapsedLines] = React.useState(1);
     const userMessageRenderingMode = useUIStore((state) => state.userMessageRenderingMode);
     const collapsibleUserMessages = useUIStore((state) => state.collapsibleUserMessages);
     const skills = useSkillsStore((state) => state.skills);
@@ -162,9 +140,6 @@ const UserTextPart: React.FC<UserTextPartProps> = ({
 
         const checkTruncation = () => {
             setIsTruncated(el.scrollHeight > el.clientHeight);
-            setCollapsedLines(normalizedRenderingMode === 'markdown'
-                ? countMarkdownPreviewLines(el)
-                : Math.min(COLLAPSED_USER_MESSAGE_LINES, Math.round(el.clientHeight / Number.parseFloat(getComputedStyle(el).lineHeight))));
         };
 
         checkTruncation();
@@ -204,12 +179,6 @@ const UserTextPart: React.FC<UserTextPartProps> = ({
     }, [isTruncated, onTruncationChange, partIndex]);
 
     React.useEffect(() => () => onTruncationChange(partIndex, false), [onTruncationChange, partIndex]);
-
-    const textLines = contextPayload ? 0 : collapsedLines;
-    React.useLayoutEffect(() => {
-        onCollapsedLinesChange(partIndex, textLines);
-        return () => onCollapsedLinesChange(partIndex, 0);
-    }, [onCollapsedLinesChange, partIndex, textLines]);
 
     const handleExpand = React.useCallback(() => {
         setIsTruncated(true);

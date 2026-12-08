@@ -79,6 +79,7 @@ import { tooltipsChatI18n } from './tooltips-chat.i18n';
 
 import { typographyI18n } from './typography.i18n';
 import { turnFileChangesI18n } from './turn-file-changes.i18n';
+import { userMessageAttachmentsI18n } from './user-message-attachments.i18n';
 
 export const dict = {
   'quota.family.zen': 'Zen Models',
@@ -278,6 +279,7 @@ export const dict = {
   ...tooltipsPanelI18n['en'],
   ...tooltipsChatI18n['en'],
   ...turnFileChangesI18n["en"],
+  ...userMessageAttachmentsI18n["en"],
   'terminalView.actions.attachSelection': 'Attach selected output',
   'terminalView.actions.copySelection': 'Copy selected output',
   'terminalView.toast.selectionCopied': 'Output copied',

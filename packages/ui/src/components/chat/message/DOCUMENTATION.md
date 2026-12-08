@@ -30,6 +30,13 @@ The assistant footer shows elapsed duration and the recorded completion time,
 using the reader's time-format preference and local historical date format.
 Completion time is present only when the message has a completion timestamp.
 
+User messages place image thumbnails, file attachments and attached-context
+summaries above the authored text bubble, aligned to the same trailing edge.
+`UserMessageContextAttachments` opens annotation and context previews on demand;
+the preview content mounts only while its popover is open. Attachment-only
+messages have no text bubble. These are display projections of the original
+parts, including legacy terminal blocks, and do not change stored or sent text.
+
 ## Invariants
 
 - A current fork notice renders a source-chat divider using `Session.fork`.

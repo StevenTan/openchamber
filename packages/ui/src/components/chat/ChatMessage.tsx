@@ -574,8 +574,6 @@ const ChatMessage: React.FC<ChatMessageProps> = ({
         return null;
     }
 
-    const userMessageRadius = 'var(--radius-xl)';
-
     return (
         <>
             <div
@@ -606,52 +604,42 @@ const ChatMessage: React.FC<ChatMessageProps> = ({
                                 >
                                     <MessageSelectionMark sessionId={sessionId} unitKey={promptUnitKey} kind="prompt" />
                                     <div className={cn('max-w-[85%]', chatSurfaceMode === 'peek' ? 'pb-3' : undefined)}>
-                                        <div
-                                            style={{
-                                                backgroundColor: 'var(--chat-user-message-bg)',
-                                                borderRadius: userMessageRadius,
-                                                borderBottomRightRadius: 'var(--radius-sm)',
-                                            }}
-                                            className="px-5 py-3 shadow-none"
-                                            data-user-message-bubble=""
-                                        >
-                                            <MessageBody
-                                                messageId={message.info.id}
-                                                parts={visibleParts}
-                                                isUser={isUser}
-                                                isMessageCompleted={isMessageCompleted}
-                                                messageFinish={messageFinish}
-                                                messageCreatedAt={messageCreatedAt ?? undefined}
-                                                 isMobile={isMobile}
-                                                 alwaysShowActions={alwaysShowMessageActions}
-                                                 hasTouchInput={hasTouchInput}
-                                                copiedCode={copiedCode}
-                                                onCopyCode={handleCopyCode}
-                                                expandedTools={expandedTools}
-                                                onToggleTool={handleToggleTool}
-                                                onShowPopup={handleShowPopup}
-                                                streamPhase={streamPhase}
-                                                allowAnimation={allowAnimation}
-                                                shouldShowHeader={false}
-                                                hasTextContent={hasTextContent}
-                                                onCopyMessage={handleCopyMessage}
-                                                onCopyLink={handleCopyLink}
-                                                copiedMessage={copiedMessage}
-                                                onSaveAsSnippet={handleSaveAsSnippet}
-                                                onSelectMessages={onSelectMessages}
-                                                showReasoningTraces={showReasoningTraces}
-                                                agentMention={agentMention}
-                                                onRevert={handleRevert}
-                                                onFork={isUser ? handleFork : undefined}
-                                                contextPinned={isPinnedIntoContext}
-                                                contextPinPending={pinPending}
-                                                onToggleContextPin={canPinIntoContext && messageCreatedAt ? handleToggleContextPin : undefined}
-                                                errorMessage={assistantErrorText}
-                                                errorResponseBody={assistantErrorResponseBody}
-                                                extraActions={guestMessageActions}
-                                                promptOrigin={promptOrigin}
-                                            />
-                                        </div>
+                                        <MessageBody
+                                            messageId={message.info.id}
+                                            parts={visibleParts}
+                                            isUser={isUser}
+                                            isMessageCompleted={isMessageCompleted}
+                                            messageFinish={messageFinish}
+                                            messageCreatedAt={messageCreatedAt ?? undefined}
+                                             isMobile={isMobile}
+                                             alwaysShowActions={alwaysShowMessageActions}
+                                             hasTouchInput={hasTouchInput}
+                                            copiedCode={copiedCode}
+                                            onCopyCode={handleCopyCode}
+                                            expandedTools={expandedTools}
+                                            onToggleTool={handleToggleTool}
+                                            onShowPopup={handleShowPopup}
+                                            streamPhase={streamPhase}
+                                            allowAnimation={allowAnimation}
+                                            shouldShowHeader={false}
+                                            hasTextContent={hasTextContent}
+                                            onCopyMessage={handleCopyMessage}
+                                            onCopyLink={handleCopyLink}
+                                            copiedMessage={copiedMessage}
+                                            onSaveAsSnippet={handleSaveAsSnippet}
+                                            onSelectMessages={onSelectMessages}
+                                            showReasoningTraces={showReasoningTraces}
+                                            agentMention={agentMention}
+                                            onRevert={handleRevert}
+                                            onFork={isUser ? handleFork : undefined}
+                                            contextPinned={isPinnedIntoContext}
+                                            contextPinPending={pinPending}
+                                            onToggleContextPin={canPinIntoContext && messageCreatedAt ? handleToggleContextPin : undefined}
+                                            errorMessage={assistantErrorText}
+                                            errorResponseBody={assistantErrorResponseBody}
+                                            extraActions={guestMessageActions}
+                                            promptOrigin={promptOrigin}
+                                        />
                                     </div>
                                     <MessageBody
                                         messageId={message.info.id}

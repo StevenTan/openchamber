@@ -151,7 +151,6 @@ describe('UserTextPart expand affordance (issue #3742)', () => {
         let expandCalls = 0;
         const onExpandMessage = () => { expandCalls += 1; };
         const truncation: boolean[] = [];
-        const collapsedLines: number[] = [];
         const part = makeTextPart(`${'Long user report. '.repeat(40)}`);
         const root = createRoot(dom.container);
 
@@ -168,7 +167,6 @@ describe('UserTextPart expand affordance (issue #3742)', () => {
                                 partIndex={0}
                                 attachmentFilenames={[]}
                                 onTruncationChange={(_index, truncated) => { truncation.push(truncated); }}
-                                onCollapsedLinesChange={(_index, lines) => { collapsedLines.push(lines); }}
                             />
                         </I18nProvider>
                     </SyncProvider>,
@@ -186,14 +184,12 @@ describe('UserTextPart expand affordance (issue #3742)', () => {
                 dom.observers.forEach((observer) => observer.notify());
             });
             expect(truncation.at(-1)).toBe(false);
-            expect(collapsedLines.at(-1)).toBe(6);
             setClampedGeometry(textDiv, 200, 400);
             await act(async () => {
                 dom.observers.forEach((observer) => observer.notify());
             });
 
             expect(truncation.at(-1)).toBe(true);
-            expect(collapsedLines.at(-1)).toBe(10);
 
             await act(async () => {
                 textDiv.click();
@@ -226,7 +222,6 @@ describe('UserTextPart expand affordance (issue #3742)', () => {
                                 partIndex={0}
                                 attachmentFilenames={[]}
                                 onTruncationChange={(_index, truncated) => { truncation.push(truncated); }}
-                                onCollapsedLinesChange={() => undefined}
                             />
                         </I18nProvider>
                     </SyncProvider>,
@@ -272,7 +267,6 @@ describe('UserTextPart expand affordance (issue #3742)', () => {
                                 partIndex={0}
                                 attachmentFilenames={[]}
                                 onTruncationChange={() => undefined}
-                                onCollapsedLinesChange={() => undefined}
                             />
                         </I18nProvider>
                     </SyncProvider>,

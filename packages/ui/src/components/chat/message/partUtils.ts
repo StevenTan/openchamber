@@ -1,20 +1,39 @@
 import { isInvisibleText } from '@/lib/invisibleText';
 import { readContextPart } from '@/lib/messages/contextParts';
 import type { Part } from '@/lib/opencode/model';
+import { extractTerminalContexts } from '@/lib/messages/terminalContext';
 
 export const COLLAPSED_USER_MESSAGE_LINES = 10;
 
-/**
- * The context parts a collapsed user message leaves out. The message gets ten
- * lines: its own text takes what it needs and context rows get the rest, so
- * the text always stays. Session mentions draw no row and do not count.
- */
-export const contextPartsPastCollapse = (parts: Part[], textLines: number): ReadonlySet<Part> => {
-    const rows = parts.filter((part) => {
+const ANNOTATION_KINDS = new Set(['code-comment', 'browser-annotation', 'pr-comment', 'file-quote', 'chat-quote']);
+
+export const partitionUserMessageParts = (parts: Part[]) => {
+    type TextPart = Extract<Part, { type: 'text' }>;
+    const textParts: TextPart[] = [];
+    const annotationParts: TextPart[] = [];
+    const contextParts: TextPart[] = [];
+    let contextCount = 0;
+    for (const part of parts) {
+        if (part.type !== 'text' || isEmptyTextPart(part)) continue;
         const context = readContextPart(part);
-        return context !== null && context.kind !== 'session' && context.kind !== 'session-message';
-    });
-    return new Set(rows.slice(Math.max(0, COLLAPSED_USER_MESSAGE_LINES - textLines)));
+        if (context) {
+            if (context.kind !== 'session' && context.kind !== 'session-message') {
+                if (ANNOTATION_KINDS.has(context.kind)) annotationParts.push(part);
+                else {
+                    contextParts.push(part);
+                    contextCount += 1;
+                }
+            }
+            continue;
+        }
+        const terminal = extractTerminalContexts(part.text);
+        if (terminal.contexts.length > 0) {
+            contextParts.push({ ...part, text: part.text.slice(terminal.visibleText.length) });
+            contextCount += terminal.contexts.length;
+            if (!isInvisibleText(terminal.visibleText)) textParts.push({ ...part, text: terminal.visibleText });
+        } else textParts.push(part);
+    }
+    return { textParts, annotationParts, contextParts, contextCount };
 };
 
 const isValidPart = (part: unknown): part is Part => {
