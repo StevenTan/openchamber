@@ -237,7 +237,7 @@ test('remote media labels use chat navigation and retain modified-click defaults
   expect(openedLinks).toHaveLength(1);
 });
 
-test('links keep the old renderer behaviour: inert when unsafe, bare URLs LTR, framed favicons, footnotes scroll in place', async () => {
+test('links keep unsafe destinations inert, bare URLs LTR and footnotes scrolling in place', async () => {
   openedLinks.length = 0;
   await render('[bad](javascript:alert(1)) https://example.com/docs [named](https://example.com/page)\n\nNote[^1]\n\n[^1]: The note.');
   const anchors = Array.from(host.querySelectorAll('a'));
@@ -247,18 +247,53 @@ test('links keep the old renderer behaviour: inert when unsafe, bare URLs LTR, f
   const bare = anchors.find((anchor) => anchor.textContent === 'https://example.com/docs');
   expect(bare?.getAttribute('dir')).toBe('ltr');
   expect(anchors.find((anchor) => anchor.textContent === 'named')?.hasAttribute('dir')).toBe(false);
-  // The favicon sits before its link in a frame, loads lazily and is not part of the link.
-  const favicon = bare?.previousElementSibling;
-  expect(favicon?.getAttribute('data-message-image-export-exclude')).toBe('true');
-  expect(favicon?.querySelector('img')?.getAttribute('loading')).toBe('lazy');
-  expect(bare?.querySelector('img')).toBeNull();
-  await act(async () => { favicon?.querySelector('img')?.dispatchEvent(new window.Event('error')); });
-  expect(bare?.previousElementSibling?.querySelector('img')).toBeFalsy();
+  for (const anchor of [bare, anchors.find((anchor) => anchor.textContent === 'named')]) {
+    expect(anchor?.querySelector('[data-openchamber-inline-link-icon] use')?.getAttribute('href')).toBe('#oc-inline-link-web');
+    expect(anchor?.hasAttribute('data-openchamber-inline-link')).toBe(true);
+  }
+  expect(host.querySelector('img')).toBeNull();
   const footnote = anchors.find((anchor) => anchor.getAttribute('href')?.startsWith('#'));
   const click = new window.MouseEvent('click', { bubbles: true, cancelable: true });
   footnote?.dispatchEvent(click);
   expect(click.defaultPrevented).toBe(true);
   expect(openedLinks).toEqual([]);
+});
+
+test('prose destination types share inline link presentation and copy without icons', async () => {
+  const content = '[打开示例网站](http://127.0.0.1:5173) [site](https://example.com) [file](/outside/a.ts) [mail](MAILTO:a@b.com) [section](#heading) [app](vscode://file/project/a.ts)';
+  await act(() => root.render(React.createElement(I18nProvider, null,
+    React.createElement(Renderer.MarkdownContent, { content, directory: '/project', enableFileReferences: true, settled: true }))));
+  const anchors = Array.from(host.querySelectorAll('a'));
+  expect(anchors.map((anchor) => anchor.querySelector('[data-openchamber-inline-link-icon] use')?.getAttribute('href')))
+    .toEqual(['#oc-inline-link-web', '#oc-inline-link-web', '#oc-inline-file-typescript', undefined, undefined, undefined]);
+  expect(anchors.every((anchor) => anchor.hasAttribute('data-openchamber-inline-link'))).toBe(true);
+  expect(host.querySelectorAll('img')).toHaveLength(0);
+  const { serializeRenderedMarkdown } = await import('./markdown/selectionMarkdown');
+  expect(serializeRenderedMarkdown(host, 'plain')).toBe('打开示例网站 site file mail section app');
+  expect(anchors[2]?.querySelector('[data-export-ignore]')).not.toBeNull();
+  await render('[**![preview](https://example.com/a.png)**](https://example.com)');
+  expect(host.querySelector('a')?.hasAttribute('data-openchamber-inline-link')).toBe(true);
+  expect(host.querySelector('a [data-openchamber-inline-link-icon]')).toBeNull();
+});
+
+test('file references select language, document and archive artwork by filename', async () => {
+  const cases = [
+    ['main.ts', 'typescript'], ['view.tsx', 'react'], ['main.js', 'javascript'],
+    ['main.py', 'python'], ['main.rs', 'rust'], ['main.go', 'code'],
+    ['styles.css', 'css'], ['index.html', 'html'], ['settings.json', 'json'],
+    ['AGENTS.md', 'document'], ['settings.yaml', 'document'], ['settings.toml', 'toml'],
+    ['run.sh', 'shell'], ['Dockerfile', 'terminal'], ['Makefile', 'build'],
+    ['SKILL.md', 'skill'], ['book.ipynb', 'notebook'], ['photo.png', 'image'],
+    ['photo.avif', 'image'], ['photo.heic', 'image'], ['photo.tiff', 'image'],
+    ['report.pdf', 'pdf'], ['report.docx', 'artifact-document'], ['data.xlsx', 'spreadsheet'],
+    ['slides.pptx', 'presentation'], ['archive.zip', 'folder'], ['sha256.sum', 'hashes'],
+    ['template.potx', 'presentation'],
+  ];
+  const content = cases.map(([name]) => `[${name}](/outside/${name})`).join(' · ');
+  await act(() => root.render(React.createElement(I18nProvider, null,
+    React.createElement(Renderer.MarkdownContent, { content, directory: '/project', enableFileReferences: true, settled: true }))));
+  expect(Array.from(host.querySelectorAll('a'), (anchor) => anchor.querySelector('use')?.getAttribute('href')))
+    .toEqual(cases.map(([, icon]) => `#oc-inline-file-${icon}`));
 });
 
 test('a bare link takes the same way as a named one', async () => {
@@ -493,9 +528,8 @@ test('item text links its repository references and leaves code, words and paths
     ['#7', 'https://x.test/7'],
   ]);
   expect(host.querySelector('a[href$="/commit/abc1234f"] code')?.textContent).toBe('abc1234');
-  // A host's own references draw without the favicon a pasted link gets.
   expect(host.querySelectorAll('a[data-oc-reference]')).toHaveLength(4);
-  expect(host.querySelectorAll('img')).toHaveLength(1);
+  expect(host.querySelectorAll('img')).toHaveLength(0);
 
   // An author's own inline link or code keeps its text; their markup cannot pass as a reference.
   await draw('Fixes <a href="https://x.test/12">#12</a>, <code>abc1234f</code> and <a data-oc-reference href="https://x.test/y">y</a> after #3', github);

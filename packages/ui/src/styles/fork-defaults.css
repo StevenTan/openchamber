@@ -195,13 +195,6 @@
     box-shadow: none;
     vertical-align: baseline;
   }
-  & a:not([data-openchamber-agent-mention], [data-skill-name], [data-openchamber-file-link], [data-openchamber-local-link]) {
-    color: #409eff;
-    font-weight: 500;
-    text-decoration: none;
-    transition: color 120ms ease;
-    &:hover { color: #66b1ff; }
-  }
   & blockquote {
     --oc-block-margin-start: 4px;
     --oc-block-margin-end: 4px;

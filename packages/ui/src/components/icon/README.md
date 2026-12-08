@@ -3,6 +3,8 @@
 `Icon` renders interface glyphs from Lucide and product/brand marks through a
 shared SVG sprite. Desktop, web, VS Code and mobile use the same sprite.
 File-type icons have their own system in `components/icons/FileTypeIcon.tsx`.
+Inline Markdown file references use the glyphs in `scripts/icons/inline-files.mjs`.
+Run `bun run icons:generate --inline-files` to regenerate those sprite entries.
 
 ## Usage
 

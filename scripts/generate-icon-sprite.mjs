@@ -13,6 +13,7 @@ import { fileURLToPath } from "node:url"
 
 import { glyphInner } from "./brand/geometry.mjs"
 import { openInAppGlyphs } from "./icons/open-in-apps.mjs"
+import { inlineFileGlyphs } from "./icons/inline-files.mjs"
 import { preservedIconNames, filledIconNames, lucideIconAliases } from "./icons/lucide.mjs"
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
@@ -35,8 +36,17 @@ const lucideContent = (name) => {
   return `<g data-lucide="${glyph}" ${styledAttributes}>${content.trim().replace(/\s+/g, " ")}</g>`
 }
 
+if (process.argv.includes("--inline-files")) {
+  const sprite = readFileSync(outPath, "utf-8").replace(/^  "inline-(?:file|link)-[^\n]*\n/gm, "")
+  const lines = [...inlineFileGlyphs].map(([name, content]) => `  "${name}": \`${content}\`,`).join("\n")
+  writeFileSync(outPath, sprite.replace(/\n} as const/, `\n${lines}\n} as const`))
+  console.log(`Generated ${inlineFileGlyphs.size} inline file icons`)
+  process.exit(0)
+}
+
 const customIconData = new Map([
   ...openInAppGlyphs,
+  ...inlineFileGlyphs,
   // The OpenChamber glyph from scripts/brand, scaled from its 32 grid to 24.
   ["openchamber", `<g transform="scale(0.75)">${glyphInner()}</g>`],
   // OpenCode's mark (packages/identity/mark.svg in the OpenCode repository):
@@ -224,6 +234,7 @@ function findAllSourceFiles(dir) {
 const allSrcFiles = findAllSourceFiles(srcDir)
 const usedIcons = new Set()
 const usedCustomIcons = new Set()
+for (const name of inlineFileGlyphs.keys()) usedCustomIcons.add(name)
 const addKebabIcon = (kebab) => {
   if (isLucideIcon(kebab)) {
     usedCustomIcons.add(kebab)

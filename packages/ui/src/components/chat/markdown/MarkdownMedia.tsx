@@ -86,7 +86,7 @@ function MediaLabel({ source, name, title, linked, state }: { source: string; na
     </span>
   );
   if (!remoteSource(source) || linked || hasCredentials(source)) return label;
-  return <a href={source} className="external-link" target="_blank" rel="noopener noreferrer" onClick={(event) => {
+  return <a href={source} data-openchamber-inline-link target="_blank" rel="noopener noreferrer" onClick={(event) => {
     if (presentation?.purpose || presentation?.disableLinkSafety || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
     event.stopPropagation();
