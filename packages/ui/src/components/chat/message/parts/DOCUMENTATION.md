@@ -165,12 +165,11 @@ unmounts these rows while scrolling, for a tooltip that shows at most once.
 keeps the state in its own leaf, so a hover re-renders no row. It adds no DOM
 and needs no provider, so a Markdown block rendered for export is unchanged.
 
-### Why a collapsed user message shares two lines between text and context
+### Why a collapsed user message shares ten lines between text and context
 
 Each context item (a quote, a code comment, terminal output) collapses to one
-row, so a message with ten comments stayed ten rows tall, and with the sticky
-user header on those rows stayed over the chat. A collapsed message now gets
-two lines: the text takes one or two, and context rows get what is left
+row. A collapsed message has a ten-line preview budget: the text takes up to
+ten lines, and context rows get what is left
 (`contextPartsPastCollapse`). The rest waits behind the message's one show more
 link. The text wins because it is what the user typed. Lines follow the chat's
 width, so `UserTextPart` measures them before paint, and clamping the block by

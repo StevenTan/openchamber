@@ -1594,7 +1594,7 @@ diffs-container {
   margin: var(--markdown-paragraph-spacing) 0;
 }
 
-/* A collapsed user message keeps its two lines: code blocks run inline with
+/* A collapsed user message shares its preview lines: code blocks run inline with
    the text and blocks lose their margins. A data attribute, not utility classes:
    classes spelling out "code-block" fell under the phone's [class*="code"] font
    rule (mobile.css) and shrank the whole message to code size. */

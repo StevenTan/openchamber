@@ -2,10 +2,10 @@ import { isInvisibleText } from '@/lib/invisibleText';
 import { readContextPart } from '@/lib/messages/contextParts';
 import type { Part } from '@/lib/opencode/model';
 
-const COLLAPSED_LINES = 2;
+export const COLLAPSED_USER_MESSAGE_LINES = 10;
 
 /**
- * The context parts a collapsed user message leaves out. The message gets two
+ * The context parts a collapsed user message leaves out. The message gets ten
  * lines: its own text takes what it needs and context rows get the rest, so
  * the text always stays. Session mentions draw no row and do not count.
  */
@@ -14,7 +14,7 @@ export const contextPartsPastCollapse = (parts: Part[], textLines: number): Read
         const context = readContextPart(part);
         return context !== null && context.kind !== 'session' && context.kind !== 'session-message';
     });
-    return new Set(rows.slice(Math.max(0, COLLAPSED_LINES - textLines)));
+    return new Set(rows.slice(Math.max(0, COLLAPSED_USER_MESSAGE_LINES - textLines)));
 };
 
 const isValidPart = (part: unknown): part is Part => {

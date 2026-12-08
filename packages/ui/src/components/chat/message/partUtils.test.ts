@@ -24,18 +24,18 @@ const sessionMention = (id: string) => textPart(id, {
 const hiddenIds = (parts: Part[], textLines: number) => [...contextPartsPastCollapse(parts, textLines)].map((part) => part.id);
 
 describe('contextPartsPastCollapse', () => {
-    const quotes = [quote('a'), quote('b'), quote('c')];
+    const quotes = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j', 'k', 'l'].map(quote);
 
-    test('without text, two context rows stay', () => {
-        expect(hiddenIds(quotes, 0)).toEqual(['c']);
+    test('without text, ten context rows stay', () => {
+        expect(hiddenIds(quotes, 0)).toEqual(['k', 'l']);
     });
 
-    test('one line of text leaves room for one context row', () => {
-        expect(hiddenIds([...quotes, textPart('prompt')], 1)).toEqual(['b', 'c']);
+    test('one line of text leaves room for nine context rows', () => {
+        expect(hiddenIds([...quotes, textPart('prompt')], 1)).toEqual(['j', 'k', 'l']);
     });
 
-    test('two lines of text leave no context rows and never hide the text', () => {
-        expect(hiddenIds([...quotes, textPart('prompt')], 2)).toEqual(['a', 'b', 'c']);
+    test('ten lines of text leave no context rows and never hide the text', () => {
+        expect(hiddenIds([...quotes, textPart('prompt')], 10)).toEqual(quotes.map((part) => part.id));
     });
 
     test('a session mention draws no row, so it takes no line', () => {

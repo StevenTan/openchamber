@@ -38,6 +38,7 @@ import { withLineDirectionMarks } from './plainTextLineDirection';
 import { appOwnOrigins } from '@/lib/router/appOrigins';
 import { ScrollableOverlay } from '@/components/ui/ScrollableOverlay';
 import { useGuestLinkRules } from '@/lib/guests/links';
+import { COLLAPSED_USER_MESSAGE_LINES } from '../partUtils';
 
 type PartWithText = Part & { text?: string; content?: string; value?: string };
 
@@ -66,6 +67,25 @@ const EMPTY_ATTACHMENT_FILES: readonly FilePart[] = [];
 
 const normalizeUserMessageRenderingMode = (mode: unknown): 'markdown' | 'plain' => {
     return mode === 'markdown' ? 'markdown' : 'plain';
+};
+
+const countMarkdownPreviewLines = (element: HTMLElement): number => {
+    const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+    const range = document.createRange();
+    const rects: DOMRect[] = [];
+    const bottom = element.getBoundingClientRect().bottom;
+    while (walker.nextNode()) {
+        range.selectNodeContents(walker.currentNode);
+        rects.push(...Array.from(range.getClientRects()).filter((rect) => rect.height > 0 && rect.top < bottom));
+    }
+    rects.sort((a, b) => a.top - b.top);
+    let lines = 0;
+    let lineBottom = -Infinity;
+    for (const rect of rects) {
+        if (rect.top >= lineBottom) lines += 1;
+        lineBottom = Math.max(lineBottom, rect.bottom);
+    }
+    return Math.min(COLLAPSED_USER_MESSAGE_LINES, lines);
 };
 
 const UserTextPart: React.FC<UserTextPartProps> = ({
@@ -142,7 +162,9 @@ const UserTextPart: React.FC<UserTextPartProps> = ({
 
         const checkTruncation = () => {
             setIsTruncated(el.scrollHeight > el.clientHeight);
-            setCollapsedLines(el.clientHeight > Number.parseFloat(getComputedStyle(el).lineHeight) * 1.5 ? 2 : 1);
+            setCollapsedLines(normalizedRenderingMode === 'markdown'
+                ? countMarkdownPreviewLines(el)
+                : Math.min(COLLAPSED_USER_MESSAGE_LINES, Math.round(el.clientHeight / Number.parseFloat(getComputedStyle(el).lineHeight))));
         };
 
         checkTruncation();
@@ -169,7 +191,7 @@ const UserTextPart: React.FC<UserTextPartProps> = ({
             mutationObserver.disconnect();
             resizeObserver.disconnect();
         };
-    }, [collapsibleUserMessages, textContent, messageExpanded]);
+    }, [collapsibleUserMessages, textContent, messageExpanded, normalizedRenderingMode]);
 
     React.useEffect(() => {
         if (!collapsibleUserMessages) {
@@ -352,9 +374,14 @@ const UserTextPart: React.FC<UserTextPartProps> = ({
                 className={cn(
                     "break-words font-sans typography-markdown-body",
                     normalizedRenderingMode === 'plain' && 'whitespace-pre-wrap [unicode-bidi:plaintext] text-start',
-                    isCollapsed && "line-clamp-2",
                     collapsibleUserMessages && isTruncated && !messageExpanded && "cursor-pointer"
                 )}
+                style={isCollapsed ? {
+                    display: '-webkit-box',
+                    WebkitBoxOrient: 'vertical',
+                    WebkitLineClamp: COLLAPSED_USER_MESSAGE_LINES,
+                    overflow: 'hidden',
+                } : undefined}
                 data-user-message-collapsed={isCollapsed && normalizedRenderingMode === 'markdown' ? '' : undefined}
                 ref={textRef}
                 onClick={handleClick}
