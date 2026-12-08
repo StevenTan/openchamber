@@ -24,12 +24,14 @@ const lucideDir = resolve(repoRoot, "node_modules/lucide-static/icons")
 const lucideLicense = readFileSync(resolve(lucideDir, "../LICENSE"), "utf-8").trim()
 const lucideNames = new Set(readdirSync(lucideDir).filter((name) => name.endsWith(".svg")).map((name) => name.slice(0, -4)))
 const isLucideIcon = (name) => !preservedIconNames.has(name) && (Object.hasOwn(lucideIconAliases, name) || lucideNames.has(name))
+const folderIconNames = new Set(["folder", "folder-open"])
 
 const lucideContent = (name) => {
   const glyph = lucideIconAliases[name] ?? name
   const svg = readFileSync(resolve(lucideDir, `${glyph}.svg`), "utf-8")
   const [, attributes, content] = svg.match(/<svg\b([^>]*)>([\s\S]*?)<\/svg>/)
   const drawingAttributes = attributes.match(/\b(?:fill|stroke(?:-width|-linecap|-linejoin)?)="[^"]*"/g).join(" ")
+    .replace('stroke-width="2"', `stroke-width="${folderIconNames.has(name) ? 2.25 : 2}"`)
   const styledAttributes = filledIconNames.has(name)
     ? drawingAttributes.replace('fill="none"', 'fill="currentColor"')
     : drawingAttributes
@@ -41,6 +43,14 @@ if (process.argv.includes("--inline-files")) {
   const lines = [...inlineFileGlyphs].map(([name, content]) => `  "${name}": \`${content}\`,`).join("\n")
   writeFileSync(outPath, sprite.replace(/\n} as const/, `\n${lines}\n} as const`))
   console.log(`Generated ${inlineFileGlyphs.size} inline file icons`)
+  process.exit(0)
+}
+
+if (process.argv.includes("--folders")) {
+  const sprite = readFileSync(outPath, "utf-8").replace(/^  "(folder|folder-open)": `[^\n]*`,/gm,
+    (_, name) => `  "${name}": \`${lucideContent(name)}\`,`)
+  writeFileSync(outPath, sprite)
+  console.log(`Generated ${folderIconNames.size} folder icons`)
   process.exit(0)
 }
 

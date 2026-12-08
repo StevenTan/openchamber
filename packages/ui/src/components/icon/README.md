@@ -38,8 +38,10 @@ feature code. The generator reads the pinned `lucide-static` development
 dependency; the application ships only the glyphs it uses, with no runtime
 icon-library dependency or network lookup. Missing source assets fail generation.
 
-Lucide glyphs retain their 24×24 coordinate system, 2-unit stroke, round caps
-and joins, and explicit `fill="none"`. Filled status shapes are registered in
+Lucide glyphs retain their 24×24 coordinate system, round caps and joins, and
+explicit `fill="none"`. Folder and open-folder glyphs use a 2.25-unit stroke;
+other line glyphs use 2 units. Run `bun run icons:generate --folders` to
+regenerate the folder entries. Filled status shapes are registered in
 `filledIconNames`. Sprite groups carry their own drawing attributes so brand
 marks and line icons can share one component without inheriting each other's
 fill behavior.

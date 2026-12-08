@@ -58,7 +58,7 @@ export function SidebarSearchShowMore({ section, hidden, onShow, mobile = false 
 function ResultLocationMark({ context }: { context: ConversationResultContext }): React.ReactNode {
   const { t } = useI18n();
   if (context.project) return <TimelineProjectIcon project={context.project} label={context.project.label} />;
-  if (context.folderLabel) return <RowMarkTooltip label={context.folderLabel}><span role="img" aria-label={context.folderLabel} className="inline-flex size-3 shrink-0 items-center justify-center"><Icon name="folder" className="size-3 text-muted-foreground" /></span></RowMarkTooltip>;
+  if (context.folderLabel) return <RowMarkTooltip label={context.folderLabel}><span role="img" aria-label={context.folderLabel} className="inline-flex size-3.5 shrink-0 items-center justify-center"><Icon name="folder" className="size-3.5 text-muted-foreground" /></span></RowMarkTooltip>;
   return <span role="img" aria-label={t('sessions.sidebar.activity.chatsTitle')} className="inline-flex size-3 shrink-0 items-center justify-center"><Icon name="chat-4" className="size-3 text-muted-foreground" /></span>;
 }
 

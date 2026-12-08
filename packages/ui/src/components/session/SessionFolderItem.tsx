@@ -174,7 +174,7 @@ const SessionFolderItemBase = <TSessionNode,>({
           {canExpand
             ? <FileTreeChevron expanded={!isCollapsed} />
             : <span aria-hidden className="size-3.5 flex-shrink-0" />}
-          <Icon name={folderIconName} className={cn('mx-px h-3 w-3 flex-shrink-0', isDropTarget ? 'text-primary' : 'text-muted-foreground')} />
+          <Icon name={folderIconName} className={cn('mx-px h-3.5 w-3.5 flex-shrink-0', isDropTarget ? 'text-primary' : 'text-muted-foreground')} />
 
           {renaming ? (
             <form

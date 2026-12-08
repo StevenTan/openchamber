@@ -513,7 +513,7 @@ export function WorktreeWorkRow(props: Props): React.ReactNode {
               <span dir="auto" className="oc-ui-start-align min-w-0 truncate font-medium text-foreground">{title ?? label}</span>
               {projectLabel ? (
                 <div className="flex min-w-0 items-center gap-1.5 text-muted-foreground">
-                  <Icon name="folder" className="h-3 w-3 flex-shrink-0" />
+                  <Icon name="folder" className="h-3.5 w-3.5 flex-shrink-0" />
                   <span className="min-w-0 truncate">{projectLabel}</span>
                 </div>
               ) : null}

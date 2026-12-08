@@ -59,18 +59,18 @@ export const TimelineProjectIcon: React.FC<{ project: TimelineRowProject; label:
   const iconName = project.icon ? PROJECT_ICON_MAP[project.icon] : null;
   const iconColor = resolveProjectColor(project.color);
   const glyph = iconName
-    ? <Icon name={iconName} className={cn('h-3 w-3', !iconColor && 'text-muted-foreground')} style={iconColor ? { color: iconColor } : undefined} />
-    : <Icon name="folder" className="h-3 w-3 text-muted-foreground" style={iconColor ? { color: iconColor } : undefined} />;
+    ? <Icon name={iconName} className={cn('h-3.5 w-3.5', !iconColor && 'text-muted-foreground')} style={iconColor ? { color: iconColor } : undefined} />
+    : <Icon name="folder" className="h-3.5 w-3.5 text-muted-foreground" style={iconColor ? { color: iconColor } : undefined} />;
   const labelProps = label ? { role: 'img', 'aria-label': label } : {};
   const mark = project.iconImage
     ? <span
-      className="inline-flex h-3 w-3 flex-shrink-0 items-center justify-center overflow-hidden rounded-[3px]"
+      className="inline-flex h-3.5 w-3.5 flex-shrink-0 items-center justify-center overflow-hidden rounded-[3px]"
       style={project.iconBackground ? { backgroundColor: project.iconBackground } : undefined}
       {...labelProps}
     >
       <ProjectImageIcon project={project} fallback={glyph} />
     </span>
-    : <span className="inline-flex h-3 w-3 flex-shrink-0 items-center justify-center" {...labelProps}>{glyph}</span>;
+    : <span className="inline-flex h-3.5 w-3.5 flex-shrink-0 items-center justify-center" {...labelProps}>{glyph}</span>;
   return label ? <RowMarkTooltip label={label}>{mark}</RowMarkTooltip> : mark;
 };
 
