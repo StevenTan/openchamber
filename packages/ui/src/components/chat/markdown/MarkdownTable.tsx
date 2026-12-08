@@ -190,7 +190,7 @@ export function MarkdownTable({ node, className, children, ...props }: React.Com
     if (!view) return;
     const measure = () => {
       const style = view.getComputedStyle(container);
-      const available = Math.max(0, container.clientWidth - (parseFloat(style.paddingInlineStart) || 0) - (parseFloat(style.paddingInlineEnd) || 0) - 2);
+      const available = Math.max(0, container.clientWidth - (parseFloat(style.paddingInlineStart) || 0) - (parseFloat(style.paddingInlineEnd) || 0));
       const font = view.getComputedStyle(table).font;
       const chat = chatTableExpansion && inMainChat && wrapper.current
         ? chatTableGeometry(wrapper.current, view)

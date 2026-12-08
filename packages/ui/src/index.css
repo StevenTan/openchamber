@@ -2053,9 +2053,9 @@ diffs-container {
 /* Table controls share the header area with the scrollable canvas. */
 .markdown-content [data-streamdown="table-wrapper"] {
   display: grid;
-  width: fit-content;
+  width: 100%;
   max-width: 100%;
-  min-width: 0;
+  min-width: 100%;
   margin: var(--markdown-paragraph-spacing) 0;
   margin-inline-end: auto;
   unicode-bidi: isolate;
@@ -2078,6 +2078,18 @@ diffs-container {
   background: color-mix(in srgb, var(--surface-background) 76%, transparent);
   -webkit-backdrop-filter: blur(8px);
   backdrop-filter: blur(8px);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .markdown-content [data-streamdown="table-controls"] {
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .markdown-content [data-streamdown="table-wrapper"]:is(:hover, :focus-within, :has([aria-expanded="true"])) > [data-streamdown="table-controls"] {
+    opacity: 1;
+    pointer-events: auto;
+  }
 }
 
 .markdown-content [data-streamdown="table-controls"] button {

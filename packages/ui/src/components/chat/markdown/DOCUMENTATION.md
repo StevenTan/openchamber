@@ -208,6 +208,11 @@ OpenCode drops the output when the shell is removed and records "output is no lo
 `MarkdownTable` owns table actions and horizontal scrolling. `index.css`
 places the action strip over the header in a shared grid cell.
 
+## Invariants
+
+- A table fills at least the width of its containing prose region. Wide content scrolls within the table frame.
+- On devices with a fine pointer and hover, controls appear while the table is hovered, its controls have focus, or an action menu is open. Touch controls stay visible. The action strip retains its layout footprint while hidden.
+
 ## Decisions
 
 ### Why an overlapping grid and not controls inside a header cell
