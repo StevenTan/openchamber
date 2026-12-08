@@ -109,6 +109,8 @@ function Harness({ record, working = false, retired = false, changedFiles, isLat
                 messageId={message.info.id} parts={message.parts} isUser={false}
                 isMessageCompleted={message.info.role === 'assistant' && Boolean(message.info.finish)}
                 messageFinish={message.info.role === 'assistant' ? message.info.finish : undefined}
+                messageCreatedAt={message.info.time.created}
+                messageCompletedAt={message.info.role === 'assistant' ? message.info.time.completed : undefined}
                 isMobile={false} copiedCode={null} onCopyCode={() => undefined} expandedTools={new Set()}
                 onToggleTool={() => undefined} onShowPopup={() => undefined} streamPhase="completed" allowAnimation={false}
                 hasTextContent={message.parts.some((part) => part.type === 'text')} showReasoningTraces
@@ -118,6 +120,7 @@ function Harness({ record, working = false, retired = false, changedFiles, isLat
                     turnId: 'user', isFirstAssistantInTurn: message === record.assistantMessages[0],
                     isLastAssistantInTurn: message === record.assistantMessages.at(-1),
                     isLatestTurn, changedFiles, isWorking: false, hasTools: record.hasTools, hasReasoning: record.hasReasoning,
+                    userMessageCreatedAt: record.userMessage.info.time.created,
                 }}
             />
         </div>
@@ -351,6 +354,21 @@ describe('live Activity with the real message body', () => {
         await act(async () => header?.click());
         expect(header?.textContent).toContain('Changed 1 file');
         expect(header?.textContent).toContain('+2 −1');
+    });
+
+    test('shows the completion time beside duration and waits for a recorded completion', async () => {
+        useUIStore.setState({ timeFormatPreference: '24h' });
+        const ended = new Date();
+        ended.setHours(14, 35, 0, 0);
+        const final = assistant('final', [text('answer', 'Done')], 'stop', ended.getTime());
+        await act(async () => root.render(<Harness record={turn([final], ended.getTime() - 90_000)} />));
+        const footer = () => container.querySelector('[data-message-footer] .message-footer__facts');
+        expect(footer()?.textContent).toContain('1m 30s');
+        expect(footer()?.querySelector('[data-fact-priority="2"]')?.textContent).toContain('14:35');
+        const waiting = { ...final, info: { ...final.info, time: { created: ended.getTime() - 90_000 } } };
+        await act(async () => root.render(<Harness record={turn([waiting])} />));
+        expect(footer()).not.toBeNull();
+        expect(footer()?.querySelector('[data-fact-priority="2"]')).toBeNull();
     });
 
     test('shows three file rows in the changes card and reveals the remainder at the threshold', async () => {

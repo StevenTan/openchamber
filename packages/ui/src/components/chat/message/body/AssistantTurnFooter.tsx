@@ -20,6 +20,7 @@ export const AssistantTurnFooter = ({
     footerEffortLabel,
     turnDurationText,
     footerTimestamp,
+    footerCompletedTimestamp,
     alwaysShowMessageActions,
     isTouchContext,
     actionSheetOpen,
@@ -38,6 +39,7 @@ export const AssistantTurnFooter = ({
     footerEffortLabel: string | null;
     turnDurationText: string | undefined;
     footerTimestamp: string | null;
+    footerCompletedTimestamp: string | null;
     alwaysShowMessageActions: boolean;
     isTouchContext: boolean;
     actionSheetOpen: boolean;
@@ -90,15 +92,16 @@ export const AssistantTurnFooter = ({
                                 </span>
                             ) : null}
                             {turnDurationText ? (
-                                <Tooltip>
-                                    <TooltipTrigger asChild>
-                                        <span className="message-footer__fact tabular-nums">
-                                            {footerModelName || footerAgentName ? <span className="opacity-60" aria-hidden>·</span> : null}
-                                            {turnDurationText}
-                                        </span>
-                                    </TooltipTrigger>
-                                    {footerTimestamp ? <TooltipContent sideOffset={6}>{footerTimestamp}</TooltipContent> : null}
-                                </Tooltip>
+                                <span className="message-footer__fact tabular-nums">
+                                    {footerModelName || footerAgentName ? <span className="opacity-60" aria-hidden>·</span> : null}
+                                    {turnDurationText}
+                                </span>
+                            ) : null}
+                            {footerCompletedTimestamp ? (
+                                <span data-fact-priority="2" className="message-footer__fact tabular-nums">
+                                    {footerModelName || footerAgentName || turnDurationText ? <span className="opacity-60" aria-hidden>·</span> : null}
+                                    {footerCompletedTimestamp}
+                                </span>
                             ) : null}
                         </div>
                         {alwaysShowMessageActions || isTouchContext ? (

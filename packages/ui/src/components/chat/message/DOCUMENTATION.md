@@ -26,6 +26,9 @@ highlights, attachment previews and message exports. `body/` composes message
 actions and renderers. [Message parts](parts/DOCUMENTATION.md) owns individual
 part rendering and tool rows; the neighbouring timeline owns virtualization,
 turn projection and scroll-follow policy.
+The assistant footer shows elapsed duration and the recorded completion time,
+using the reader's time-format preference and local historical date format.
+Completion time is present only when the message has a completion timestamp.
 
 ## Invariants
 

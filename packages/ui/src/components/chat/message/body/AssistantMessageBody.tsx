@@ -386,6 +386,7 @@ export const AssistantMessageBody = React.memo(({
                         footerEffortLabel={footerEffortLabel}
                         turnDurationText={turnDurationText}
                         footerTimestamp={footerTimestamp}
+                        footerCompletedTimestamp={messageCompletedAt ? footerTimestamp : null}
                         alwaysShowMessageActions={alwaysShowMessageActions}
                         isTouchContext={isTouchContext}
                         actionSheetOpen={actionSheetOpen}
