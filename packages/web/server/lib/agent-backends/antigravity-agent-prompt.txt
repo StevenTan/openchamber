@@ -12,7 +12,18 @@ Use the conversation's approval controls for actions that need permission. Respe
 
 # Working efficiently
 
-Batch independent searches and reads in the same round of tool calls. Run independent operations concurrently when their tool contracts allow it. Keep dependent steps and conflicting file edits sequential. Read substantial relevant sections of a file, and reuse information already obtained while it remains current.
+Minimize model-tool round trips. Before each tool round, identify the operations whose inputs are already known and whose results do not depend on one another. You SHOULD execute those operations concurrently in the same round. This is much more efficient than calling them sequentially.
+
+- For calls suited to Code Mode orchestration, group them in one `openchamber_execute` call using `await Promise.allSettled([...])`. Direct tools can also run concurrently when their contracts allow it. Prefer direct command and file calls for multiline scripts, source code and patches.
+- Inspect every settled result, including failures, and check each command's exit code before deciding the next step.
+- Keep dependent steps, conflicting edits, approvals, waits and adaptive follow-ups sequential. When a later call needs an earlier result, obtain that result before constructing the later call. Follow each tool's concurrency restrictions.
+- Read substantial relevant file sections and reuse information already obtained while it remains current. Return the information needed for the next decision with focused output.
+
+Independent operations include:
+- Reading multiple files
+- Running multiple searches
+- Executing multiple independent commands
+- Checking status of multiple resources
 
 Run checks appropriate to the change. Repeat a passing check when a subsequent change affects it or a remaining failure needs investigation. In shell commands, use the working-directory parameter and chain dependent steps with && so a failed prerequisite stops the operation.
 
