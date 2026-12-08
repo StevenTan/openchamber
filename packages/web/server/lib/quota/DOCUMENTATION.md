@@ -36,8 +36,11 @@ conversation backend, including Gemini and Claude/GPT rolling windows.
 
 The provider-response source is supported by Codex on managed servers. The
 `openchamber-quota-usage` plugin matches each OpenCode request's provider ID to
-the entries selecting that provider and reads `x-codex-*` HTTP response headers. It preserves
-the body and atomically stores percentages, window lengths, reset times and the
+the entries selecting that provider and reads `x-codex-*` HTTP response headers
+and `codex.rate_limits` WebSocket events through `experimental.ws.receive`.
+WebSocket observations use the provider binding and source revision active at
+receipt and select the default `codex` metering limit. It preserves the response
+body and frames and atomically stores percentages, window lengths, reset times and the
 observation time. Paths are absolute because OpenCode has its own working directory.
 This source uses existing model requests and credentials and makes no outbound
 request of its own. It stays inside the enterprise boundary.

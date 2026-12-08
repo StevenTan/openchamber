@@ -173,6 +173,31 @@ describe('provider response observations', () => {
     expect(fetchResponseQuota(c).usage.windows).toEqual({});
   });
 
+  it('records Codex WebSocket usage for the selected provider without changing frames', async () => {
+    const configuration = create(); const other = create(fields({ name: 'Other', providerId: 'proxy-b' }));
+    const account = create(fields({ source: 'account', providerId: null }));
+    const hooks = await pluginHooks();
+    const frame = JSON.stringify({ type: 'codex.rate_limits', rate_limits: {
+      primary: { used_percent: 42, window_minutes: 300, reset_at: 2000000000 },
+      secondary: { used_percent: 0, window_minutes: 10080, reset_at: 2000100000 },
+    } });
+    const received = { model: { providerID: 'proxy-a' }, frame };
+    await hooks.get('experimental.ws.receive')(received);
+    expect(received.frame).toBe(frame);
+    expect(fetchResponseQuota(configuration).usage.windows).toMatchObject({
+      '5h': { usedPercent: 42, resetAt: 2000000000000 },
+      weekly: { usedPercent: 0, resetAt: 2000100000000 },
+    });
+    expect(fetchResponseQuota(other).usage.windows).toEqual({});
+    expect(fs.existsSync(configurationSnapshotPath(account.id))).toBe(false);
+    await hooks.get('experimental.ws.receive')({ model: received.model, frame: '{"type":"response.output_text.delta","delta":"hello"}' });
+    await hooks.get('experimental.ws.receive')({ model: received.model, frame: '{"type":"codex.rate_limits","rate_limits":{}}' });
+    const otherLimit = { ...JSON.parse(frame), metered_limit_name: 'codex_other', limit_name: 'codex' };
+    otherLimit.rate_limits.primary.used_percent = 99;
+    await hooks.get('experimental.ws.receive')({ model: received.model, frame: JSON.stringify(otherLimit) });
+    expect(fetchResponseQuota(configuration).usage.windows['5h'].usedPercent).toBe(42);
+  });
+
   it('discards responses after a binding change or deletion', async () => {
     const configuration = create(); const hooks = await pluginHooks(); const pending = event('proxy-a');
     await hooks.get('http.request')(pending);
