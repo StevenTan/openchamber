@@ -271,4 +271,20 @@ export const registerSessionFoldersRoutes = (app: SessionFoldersApp, dependencie
       }
     });
   });
+  return {
+    inheritFork: (sourceID: string, sessionID: string) => serialize(async () => {
+      const current = await readCurrent();
+      if (!current) throw new Error('Stored session folders are malformed');
+      const changes = Object.entries(current.foldersMap).flatMap(([scopeKey, folders]) => {
+        if (scopeKey.startsWith('__archived__:')) return [];
+        const folder = folders.find(item => item.sessionIds.includes(sourceID));
+        return folder ? [{ type: 'assign' as const, scopeKey, folderId: folder.id, sessionIds: [sessionID] }] : [];
+      });
+      const { snapshot, changed } = applyFolderChanges(current, changes, now());
+      if (!changed) return;
+      if (Buffer.byteLength(JSON.stringify(snapshot), 'utf8') > MAX_BODY_BYTES) throw Object.assign(new Error('Session folders too large'), { status: 413 });
+      await writeSnapshot(snapshot);
+      announce(snapshot.updatedAt);
+    }),
+  };
 };

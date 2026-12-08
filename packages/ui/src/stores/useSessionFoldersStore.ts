@@ -47,6 +47,7 @@ interface SessionFoldersActions {
   forgetScopes: (scopeKeys: string[]) => void;
   toggleFolderCollapse: (folderId: string) => void;
   getSessionFolderId: (scopeKey: string, sessionId: string) => string | null;
+  inheritForkFolder: (sourceSessionId: string, sessionId: string) => void;
   resetForRuntimeSwitch: (runtimeKey: string) => void;
 }
 
@@ -744,6 +745,13 @@ export const useSessionFoldersStore = create<SessionFoldersStore>()(
             }
           }
           return null;
+        },
+        inheritForkFolder: (sourceSessionId: string, sessionId: string): void => {
+          for (const [scopeKey, folders] of Object.entries(get().foldersMap)) {
+            if (scopeKey.startsWith('__archived__:')) continue;
+            const folder = folders.find(item => item.sessionIds.includes(sourceSessionId));
+            if (folder) get().addSessionToFolder(scopeKey, folder.id, sessionId);
+          }
         },
       };
     },

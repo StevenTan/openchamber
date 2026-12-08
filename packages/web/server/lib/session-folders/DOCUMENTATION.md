@@ -17,6 +17,11 @@ same scope, and the ids of the chats filed in it.
 `routes.ts` owns the HTTP contract and the file; `folder-changes.ts` owns the
 change semantics. The client store (`packages/ui/src/stores/useSessionFoldersStore.ts`)
 owns the local cache, the queue of unsent changes and when to read again.
+The registered runtime also assigns new forks to their source's active folder
+under the same write queue. It retains the scope, folder id and nested parent;
+an unfiled source leaves its fork unfiled. A completed assignment is persisted
+and announced before the conversation fork operation returns. Archived folder
+membership belongs to archive/restore and is not copied to a new active fork.
 
 - `GET /api/session-folders` returns the stored snapshot with `exists: true`,
   or `{ exists: false }` when there is no file. A malformed file is a 500,

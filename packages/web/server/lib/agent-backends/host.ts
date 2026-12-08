@@ -52,6 +52,7 @@ interface Options {
   readSubagentMaxDepth?(): Promise<number | undefined>;
   queue: ReturnType<typeof createMessageQueueRuntime>;
   onSessionEvent?(event: SyncEvent): void;
+  inheritForkFolder?(sourceID: string, sessionID: string): Promise<void>;
 }
 export function createAgentBackendHost(options: Options) {
   const storage = createConversationStorage(options.dataDir);
@@ -108,7 +109,7 @@ export function createAgentBackendHost(options: Options) {
     changed: async (sessionID, call) => { history.tool(sessionID, call, storage.catalog.get(sessionID)?.directory ?? ''); },
   });
   let conversationFetch: typeof fetch | undefined;
-  const catalog = createConversationCatalog(storage.catalog, { opencode: createOpenCodeAdapter(history, (directory, requestFetch) => options.openCodeClient(directory, requestFetch ?? conversationFetch)), antigravity: createAntigravityAdapter(backend) }, stream.publish);
+  const catalog = createConversationCatalog(storage.catalog, { opencode: createOpenCodeAdapter(history, (directory, requestFetch) => options.openCodeClient(directory, requestFetch ?? conversationFetch)), antigravity: createAntigravityAdapter(backend) }, stream.publish, options.inheritForkFolder);
   const registry = createBackendRegistry(catalog.adapters, owners, backend.ready, catalog.list);
   const input = createConversationInput({ queue: options.queue, runtime: history, api: (sessionID, directory) => registry.forSession(sessionID).conversations({ directory, fetch: conversationFetch }), publish: stream.publish });
   const collaboration: ReturnType<typeof createAgentCollaboration> = createAgentCollaboration({

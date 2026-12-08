@@ -5,8 +5,9 @@ import type { BackendAdapter, BackendID, BackendRuntime } from './contracts.js';
 import type { ConversationIndex, ConversationListing } from './conversation-index.js';
 import { z } from 'zod';
 import { hasTag } from '../openchamber-sessions/contracts.js';
+import { nextForkTitle } from './fork-title.js';
 
-export function createConversationCatalog(index: ConversationIndex, runtimes: Record<BackendID, BackendRuntime>, publish: (events: SyncEvent[], directory: string) => void) {
+export function createConversationCatalog(index: ConversationIndex, runtimes: Record<BackendID, BackendRuntime>, publish: (events: SyncEvent[], directory: string) => void, inheritForkFolder?: (sourceID: string, sessionID: string) => Promise<void>) {
   let imported: Promise<void> | undefined;
   let synchronized = false;
   let spaces: SessionPage['spaces'];
@@ -71,17 +72,24 @@ export function createConversationCatalog(index: ConversationIndex, runtimes: Re
             return index.save(info, runtime.id);
           },
           async fork(id, before, metadata, register) {
-            if (!metadata && !register) return index.save(await api.fork(id, before), runtime.id);
             const source = await get(id, runtime.id);
             const pending = pendingForks.get(id) ?? { count: 0, directory: source.directory, events: new Map<string, SyncEvent>() };
             pending.count++;
             pendingForks.set(id, pending);
             try {
-              const registerChild = register && ((session: Session) => register(index.save(session, runtime.id)));
+              let title: string | null = null;
+              const registerChild = (session: Session) => {
+                const child = index.save(session, runtime.id);
+                if (register) return register(child);
+                title = nextForkTitle({ id, title: source.title, forkedFromId: source.fork?.sessionID ?? null }, index.forkTitleEntries().filter(entry => entry.id !== child.id));
+                if (title !== null) index.change(child.id, child, { title });
+              };
               const child = index.save(await api.fork(id, before, metadata, registerChild), runtime.id);
               const result = metadata ? index.change(child.id, child, { metadata: { ...child.metadata, ...metadata } }) : child;
+              if (!register) await inheritForkFolder?.(id, child.id);
               const event = pending.events.get(child.id);
               pending.events.delete(child.id);
+              if (title !== null) publish([{ type: 'session.patched', properties: { sessionID: child.id, patch: { title } } }], result.directory);
               if (event) publish([event], result.directory);
               return result;
             } finally {

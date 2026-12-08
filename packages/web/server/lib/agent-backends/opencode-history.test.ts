@@ -13,8 +13,12 @@ import { createOpenCodeAdapter } from './opencode-adapter.js';
 import { createConversationCatalog } from './conversation-catalog.js';
 import { projectSession } from '@openchamber/sdk/conversations/opencode';
 import type { SyncEvent } from '@openchamber/sdk/conversations/events';
+import { createApplicationSessions } from './sessions.js';
+import { createBackendRegistry } from './registry.js';
+import express from 'express';
+import { registerSessionFoldersRoutes } from '../session-folders/routes.js';
 
-for (const kind of ['side chat', 'subagent'] as const) test(`${kind} forks publish their session relationship before becoming visible`, async t => {
+for (const kind of ['ordinary', 'side chat', 'subagent'] as const) test(`${kind} forks publish their session relationship before becoming visible`, async t => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'opencode-side-chat-'));
   t.after(() => fs.rm(directory, { recursive: true }));
   const storage = createConversationStorage(directory);
@@ -22,6 +26,8 @@ for (const kind of ['side chat', 'subagent'] as const) test(`${kind} forks publi
   t.after(() => history.close());
   const parent = { id: 'parent', projectID: 'project', title: 'Parent', location: { directory }, agent: 'build', model: { providerID: 'test', id: 'test' }, cost: 0, tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } }, time: { created: 1, updated: 1 } };
   storage.catalog.save(projectSession(parent), 'opencode');
+  await fs.writeFile(path.join(directory, 'sessions-directories.json'), JSON.stringify({ version: 1, foldersMap: { [directory]: [{ id: 'models', name: 'Models', sessionIds: [parent.id], createdAt: 1 }] }, collapsedFolderIds: [], updatedAt: 1 }));
+  const folders = registerSessionFoldersRoutes(express(), { fsPromises: fs, path, openchamberDataDir: directory });
   const metadata = kind === 'side chat' ? { openchamber: { sideChat: { temporary: true, parentSessionID: parent.id, boundary: null } } } : undefined;
   const event: SyncEvent = { type: 'session.forked', properties: { sessionID: 'child', parentID: parent.id } };
   const published: SyncEvent[] = [];
@@ -41,13 +47,19 @@ for (const kind of ['side chat', 'subagent'] as const) test(`${kind} forks publi
     assert.deepEqual(storage.catalog.get('child')?.metadata, metadata);
     if (kind === 'subagent') assert.deepEqual(storage.catalog.list({ parentID: parent.id }).sessions.map(s => s.title), ['worker']);
     published.push(...events);
-  });
+  }, folders.inheritFork);
   const api = catalog.adapters.opencode.conversations({ directory });
-  const child = await api.fork(parent.id, undefined, metadata, kind === 'subagent' ? session => storage.catalog.change(session.id, session, {
+  const application = createApplicationSessions({ openCode: async () => client, registry: createBackendRegistry(catalog.adapters, new Map(), Promise.resolve(), catalog.list) });
+  const child = kind === 'ordinary' ? await application.fork(parent.id) : await api.fork(parent.id, undefined, metadata, kind === 'subagent' ? session => storage.catalog.change(session.id, session, {
     delegation: { parentID: parent.id, name: 'worker' }, title: 'worker',
   }) : undefined);
   assert.deepEqual(child.metadata, metadata);
-  assert.deepEqual(published, [event]);
+  assert.equal(child.title, kind === 'subagent' ? 'worker' : 'Parent (2)');
+  const filed = JSON.parse(await fs.readFile(path.join(directory, 'sessions-directories.json'), 'utf8'));
+  assert.deepEqual(filed.foldersMap[directory][0].sessionIds, kind === 'subagent' ? [parent.id] : [parent.id, child.id]);
+  assert.deepEqual(published, kind === 'subagent' ? [event] : [
+    { type: 'session.patched', properties: { sessionID: child.id, patch: { title: 'Parent (2)' } } }, event,
+  ]);
   assert.equal(catalog.project(event, 'live'), event);
 });
 

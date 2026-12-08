@@ -240,6 +240,7 @@ export const createFeatureRoutesRuntime = (dependencies: FeatureRuntimeDependenc
   let walkthroughService: WalkthroughRouteService | null = null;
   let walkthroughBindingService: ReturnType<typeof registerSourceControlRoutes> | null = null;
   let magicPrompts: ReturnType<typeof registerMagicPromptRoutes> | null = null;
+  let sessionFolders: ReturnType<typeof registerSessionFoldersRoutes>;
   let gitRepositoryCredentialRuntime: ReturnType<typeof createGitRepositoryCredentialRuntime> | null = null;
   let networkOperations: ReturnType<typeof createNetworkOperations> | null = null;
   let gitWorktreeCreation: ReturnType<typeof registerGitRoutes> | null = null;
@@ -981,10 +982,8 @@ export const createFeatureRoutesRuntime = (dependencies: FeatureRuntimeDependenc
       setGlobalWarmingDuration: setWarmingDuration,
     });
 
-    registerSessionFoldersRoutes(app, {
-      fsPromises,
-      path,
-      openchamberDataDir,
+    sessionFolders = registerSessionFoldersRoutes(app, {
+      fsPromises, path, openchamberDataDir,
       onChanged: (updatedAt) => {
         const clients = getOpenChamberEventClients();
         for (const client of clients) {
@@ -1036,6 +1035,7 @@ export const createFeatureRoutesRuntime = (dependencies: FeatureRuntimeDependenc
 
   return {
     registerRoutes,
+    inheritForkFolder: (sourceID: string, sessionID: string) => sessionFolders.inheritFork(sourceID, sessionID),
     hydrateBoundCheckout,
     createChangeRequestWorktree,
     publishRepositoryCredentialEndpoint: async () => { await gitRepositoryCredentialRuntime?.publish(); },

@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import path from 'path';
+import fsPromises from 'node:fs/promises';
+import os from 'node:os';
 
 import { registerSessionFoldersRoutes } from './routes.js';
 
@@ -62,6 +64,30 @@ const folderPayload = (updatedAt) => ({
 const folder = (id, name, sessionIds) => ({ id, name, sessionIds, createdAt: 1 });
 
 describe('session folders routes', () => {
+  it('files a fork in the source nested folder and publishes the persisted snapshot', async () => {
+    const directory = await fsPromises.mkdtemp(path.join(os.tmpdir(), 'fork-folders-'));
+    try {
+      const { app, getRoute } = createRouteRegistry();
+      const changed = vi.fn();
+      const runtime = registerSessionFoldersRoutes(app, { fsPromises, path, openchamberDataDir: directory, onChanged: changed, now: () => 10 });
+      const source = { ...folderPayload(1), foldersMap: {
+        '/repo': [folder('parent', '项目', []), { ...folder('models', '模型', ['source']), parentId: 'parent' }],
+        '__archived__:/repo': [folder('archive', 'Archive', ['source'])],
+      } };
+      await fsPromises.writeFile(path.join(directory, 'sessions-directories.json'), JSON.stringify(source));
+      await runtime.inheritFork('source', 'fork');
+      const response = createMockResponse();
+      await getRoute('GET', '/api/session-folders')({}, response);
+      expect(response.body.foldersMap['/repo'][1]).toMatchObject({ id: 'models', parentId: 'parent', sessionIds: ['source', 'fork'] });
+      expect(response.body.foldersMap['__archived__:/repo'][0].sessionIds).toEqual(['source']);
+      expect(changed).toHaveBeenCalledWith(response.body.updatedAt);
+      await runtime.inheritFork('root-session', 'root-fork');
+      expect(changed).toHaveBeenCalledTimes(1);
+    } finally {
+      await fsPromises.rm(directory, { recursive: true });
+    }
+  });
+
   it('uses unique temp files for concurrent saves', async () => {
     const { app, getRoute } = createRouteRegistry();
     const tempPaths = [];

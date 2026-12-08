@@ -480,6 +480,11 @@ OpenCode's commit also deletes every inbox item admitted after the boundary. Con
 
 `/fork` and the fork action on an answer keep the answer in the fork. OpenCode's fork `before` leaves out the record it names, so `transcriptCutAfterMessage` in `transcript-cut.ts` names the next turn boundary, the first record after the answer that starts something new, such as a prompt, a compaction, a background command's result. Without one, the fork copies the whole transcript. A locally visible cut may not be persisted yet. Both paths retry a 404 once with the same cut and captured runtime, then propagate the error so the user can try again.
 
+Forks retain the source's active sidebar folder. Server-backed clients receive
+the persisted membership through the shared folder stream; VS Code copies it
+through its local folder store during fork inheritance. An unfiled source stays
+unfiled, nested folder identity stays intact, and archive placement is separate.
+
 `/btw` forks at HEAD (`lib/btw.ts`), so a side question asked mid-turn sees the work in progress. OpenCode copies only settled records into any fork: a step still running, a running shell and a running compaction stay in the parent. A step settles only after all its tool calls returned, so the copy never holds a call without a result. The running step left out reaches the fork's first question as a synthetic text snapshot (its text so far and its tool calls with their status), read from the server right before the fork.
 
 ### Why `/btw` forks at HEAD and not after the last finished answer

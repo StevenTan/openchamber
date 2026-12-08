@@ -16,6 +16,10 @@ import { copyAntigravityHistory, FORK_NOTICE } from './antigravity-fork.js';
 import { createAntigravityConversations } from './antigravity-conversations.js';
 import { createConversationInput, createConversationQueue } from './conversation-input.js';
 import { conversationPrompt } from './prompt-schema.js';
+import { createAntigravityAdapter } from './antigravity-adapter.js';
+import { createConversationCatalog } from './conversation-catalog.js';
+import express from 'express';
+import { registerSessionFoldersRoutes } from '../session-folders/routes.js';
 
 test('forked steering records retain the identities used by subsequent projection', async t => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'antigravity-steering-fork-'));
@@ -91,7 +95,15 @@ test('native forks copy history and file diffs with independent identities and l
     }, publishForm: () => {} });
   t.after(async () => { await backend.close(); storage.close(); });
   await backend.ready;
-  const fork = await backend.fork(source.id);
+  const adapter = createAntigravityAdapter(backend);
+  await fs.writeFile(path.join(directory, 'sessions-directories.json'), JSON.stringify({ version: 1, foldersMap: { [directory]: [{ id: 'models', name: 'Models', sessionIds: [source.id], createdAt: 1 }] }, collapsedFolderIds: [], updatedAt: 1 }));
+  const folders = registerSessionFoldersRoutes(express(), { fsPromises: fs, path, openchamberDataDir: directory });
+  const catalog = createConversationCatalog(storage.catalog, { opencode: { ...adapter, id: 'opencode' }, antigravity: adapter }, () => {}, folders.inheritFork);
+  const api = catalog.adapters.antigravity.conversations({ directory });
+  const named = await api.fork(source.id);
+  assert.equal(named.title, 'Parent (2)');
+  assert.equal((await api.get(named.id)).title, 'Parent (2)');
+  const fork = await backend.get(named.id);
   assert.notEqual(fork.nativeID, source.nativeID);
   assert.deepEqual(fork.metadata, source.metadata);
   assert.deepEqual(inherited, [[fork.id, source.id]]);
@@ -117,7 +129,9 @@ test('native forks copy history and file diffs with independent identities and l
   assert.ok(Buffer.from(firstStep.step_payload).includes(Buffer.from(fork.nativeID)));
   copy.close();
   const sideChat = { openchamber: { sideChat: { temporary: true, parentSessionID: source.id, boundary: null } } };
-  const cut = await backend.fork(source.id, 'user_1', sideChat);
+  const namedCut = await api.fork(source.id, 'user_1', sideChat);
+  assert.equal(namedCut.title, 'Parent (3)');
+  const cut = await backend.get(namedCut.id);
   assert.deepEqual(metadataAtPublication.at(-1), { ...source.metadata, ...sideChat });
   assert.equal((await backend.messages(cut.id, {})).items.length, 3);
   assert.deepEqual(cut.fork, { sessionID: source.id, boundary: { type: 'before', messageID: 'user_1' } });
@@ -130,12 +144,17 @@ test('native forks copy history and file diffs with independent identities and l
   const queue = createConversationQueue({ dataDir: directory, globalEventHub: { subscribeEvent: () => () => {}, subscribeStatus: () => () => {} }, buildOpenCodeUrl: route => `http://127.0.0.1:1${route}`, getOpenCodeAuthHeaders: () => ({}), input: () => input });
   const input = createConversationInput({ queue, runtime, api: () => createAntigravityConversations(backend, directory), publish: () => {} });
   t.after(async () => { queue.stop(); await queue.flush(); });
-  const nested = await backend.fork(fork.id);
+  const namedNested = await api.fork(fork.id);
+  assert.equal(namedNested.title, 'Parent (4)');
+  const nested = await backend.get(namedNested.id);
+  const filed = JSON.parse(await fs.readFile(path.join(directory, 'sessions-directories.json'), 'utf8'));
+  assert.deepEqual(filed.foldersMap[directory][0].sessionIds, [source.id, fork.id, cut.id, nested.id]);
   assert.deepEqual(nested.fork?.sessionID, fork.id);
   assert.equal(runtime.pendingContext(nested.id).length, 1);
   const reopened = createConversationStorage(directory);
   assert.deepEqual(createConversationRuntime(reopened).pendingContext(nested.id).map(item => item.text), [FORK_NOTICE]);
   assert.deepEqual(reopened.catalog.get(nested.id)?.fork, nested.fork);
+  assert.equal(reopened.catalog.get(nested.id)?.title, 'Parent (4)');
   reopened.close();
   for (const text of ['First child input', 'Second child input']) {
     await input.deliver(nested.id, directory, { type: 'prompt', prompt: conversationPrompt.parse({ id: text.replaceAll(' ', '_'), text, files: [], context: [], agents: [], skills: [] }) });

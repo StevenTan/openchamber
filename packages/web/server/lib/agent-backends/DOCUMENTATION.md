@@ -233,6 +233,16 @@ worker; removing a released session uses the stored record directly.
   and prompt flow. OpenCode uses its native fork API and copies host tool activity
   through the preserved native tool-call identities, including nested Code Mode
   results and the referenced diff records. Workspace files stay unchanged.
+  The catalog names new forks `Title (2)`,
+  `Title (3)` and onward, follows the recorded ancestry for nested forks, skips
+  occupied names and keeps the complete title within sixty characters. Titles
+  and ancestry are read from the local index without loading message history.
+  Explicit child task names remain caller-owned. Application tool forks use
+  the same conversation operation, and indexed titles persist across native
+  title events and restarts. Existing fork titles are retained.
+  Ordinary and tool-created forks inherit the source's active sidebar folder
+  through the session-folders runtime before completion. Delegated subagents
+  keep their parent relationship instead of receiving root folder membership.
 - The application session service routes ordinary create, send, status, history
   and interruption to the session's backend. Queued messages and scheduled runs
   select that same service. Native scheduled runs use the host's worktree

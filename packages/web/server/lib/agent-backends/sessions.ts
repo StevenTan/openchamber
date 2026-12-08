@@ -107,6 +107,12 @@ export function createApplicationSessions(options: { openCode: SessionClientFact
   };
   return {
     get: async (id: string) => (await forSession(id)).get(id),
+    async fork(id: string, before?: string) {
+      await options.registry?.ready;
+      return options.registry
+        ? sessionInfo(await options.registry.forSession(id).conversations({}).fork(id, before))
+        : (await options.openCode()).session.fork({ sessionID: id, before });
+    },
     async list(input: SessionListInput) {
       await options.registry?.ready;
       if (!options.registry) return openCode.list(input);

@@ -6,6 +6,7 @@ import { withSessionMetadata } from '@openchamber/sdk/conversations/opencode';
 import type { SqliteConnection } from '../message-search/sqlite.js';
 import type { SQLInputValue } from 'node:sqlite';
 import type { BackendID } from './contracts.js';
+import type { ForkTitleEntry } from './fork-title.js';
 
 const cursorSchema = z.object({ updated: z.number(), id: z.string(), order: z.enum(['asc', 'desc']) });
 type Owned = { delegation?: { parentID: string; name: string }; title?: string; archived?: number | null; metadata?: Metadata | null };
@@ -92,6 +93,7 @@ export function createConversationIndex(db: SqliteConnection) {
     childIDs: (id: string) => db.all('SELECT id FROM conversations WHERE parent_id = ? ORDER BY id', [id]).map(row => z.string().parse(row.id)),
     directoryReferences: (backendID?: BackendID): Array<{ id: string; directory: string }> => db.all(`SELECT id, directory FROM conversations${backendID ? ' WHERE backend_id = ?' : ''}`, backendID ? [backendID] : []).map(row => ({ id: z.string().parse(row.id), directory: z.string().parse(row.directory) })),
     owners: (): Array<[string, BackendID]> => db.all('SELECT id, backend_id FROM conversations').map(row => [z.string().parse(row.id), z.enum(['opencode', 'antigravity']).parse(row.backend_id)]),
+    forkTitleEntries: (): ForkTitleEntry[] => db.all("SELECT id, json_extract(data, '$.title') AS title, json_extract(data, '$.fork.sessionID') AS source FROM conversations WHERE draft = 0").map(row => ({ id: z.string().parse(row.id), title: z.string().parse(row.title), forkedFromId: z.string().nullable().parse(row.source) })),
     change(id: string, session: Session, fields: Owned): Session {
       const next = { ...owned(id), ...fields };
       const info = overlay(session, next);

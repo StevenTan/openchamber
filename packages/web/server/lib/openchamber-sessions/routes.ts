@@ -1,5 +1,5 @@
 import type { SessionPayload } from './payload.js';
-import type { SessionReader } from '../agent-backends/sessions.js';
+import type { SessionReader, ApplicationSessions } from '../agent-backends/sessions.js';
 export type { SessionPayload } from './payload.js';
 import { asNonEmptyString } from '../shared/guards.js';
 import express from 'express';
@@ -105,7 +105,7 @@ export interface SessionServiceDependencies {
   sessionMetadataStore?: MetadataStore | null;
   persistSessionMetadata?: MetadataStore['setSessionMetadata'] | null;
   updateSessionMetadata?: MetadataStore['updateSessionMetadata'] | null;
-  sessions?: Pick<SessionReader, 'get' | 'list'>;
+  sessions?: Pick<SessionReader, 'get' | 'list'> & Partial<Pick<ApplicationSessions, 'fork'>>;
   createOpenCodeClient?: typeof defaultCreateOpenCodeClient;
   createWorktree?: typeof createWorktreeDefault;
   getWorktreeBootstrapStatus?: typeof getWorktreeBootstrapStatusDefault;
@@ -1282,10 +1282,10 @@ export const createOpenChamberSessionService = (dependencies: SessionServiceDepe
     const client = clientFor(directory);
     if (action === 'fork') {
       const metadata = await sessionMetadataStore.get(sourceSessionID, { directory: resolvedDirectory.directory });
-      targetSession = await forkSession({
-        client,
-        sessionID: sourceSessionID,
-        messageID: asNonEmptyString(payload.messageId) || undefined,
+      const before = asNonEmptyString(payload.messageId) || undefined;
+      targetSession = sessions?.fork ? await sessions.fork(sourceSessionID, before) : await forkSession({
+        client, sessionID: sourceSessionID,
+        messageID: before,
       });
       targetSessionID = targetSession.id;
       forked(targetSessionID, directory);

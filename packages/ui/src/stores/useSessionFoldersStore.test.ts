@@ -138,6 +138,21 @@ describe('useSessionFoldersStore folder assignments', () => {
     expect(useSessionFoldersStore.getState().getFoldersForScope('/workspace/project')[0]?.sessionIds).toEqual(['ses_stays']);
   });
 
+  test('a local fork keeps the source nested folder and leaves root forks unfiled', () => {
+    const store = useSessionFoldersStore.getState();
+    const parent = store.createFolder('/repo', 'Project');
+    const models = store.createFolder('/repo', 'Models', parent.id);
+    const archived = store.createFolder('__archived__:/repo', 'Archive');
+    store.addSessionToFolder('/repo', models.id, 'source');
+    store.addSessionToFolder('__archived__:/repo', archived.id, 'source');
+    store.inheritForkFolder('source', 'fork');
+    store.inheritForkFolder('root-session', 'root-fork');
+    expect(store.getSessionFolderId('/repo', 'fork')).toBe(models.id);
+    expect(store.getFoldersForScope('/repo')[1]?.parentId).toBe(parent.id);
+    expect(store.getSessionFolderId('/repo', 'root-fork')).toBeNull();
+    expect(store.getSessionFolderId('__archived__:/repo', 'fork')).toBeNull();
+  });
+
   test('restores independent folder snapshots across runtime switches', async () => {
     useSessionFoldersStore.getState().createFolder('/workspace/project', 'Runtime A');
     await waitForPersist();

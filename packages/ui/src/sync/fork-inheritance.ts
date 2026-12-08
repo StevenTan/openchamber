@@ -3,6 +3,7 @@ import type { Session } from '@/lib/agent/model'
 import { isVSCodeRuntime } from '@/lib/desktop'
 import { getSessionMetadata } from '@/lib/sessionReviewMetadata'
 import { applyForkInheritance, type ForkInheritanceDeps } from '@/lib/sessionForkInheritance'
+import { useSessionFoldersStore } from '@/stores/useSessionFoldersStore'
 
 type ForkOptions = ForkInheritanceDeps & { sourceDirectory: string | undefined }
 
@@ -15,6 +16,7 @@ export async function inheritForkSession(sourceID: string, fork: Session, option
     }
   }
   if (isVSCodeRuntime()) {
+    useSessionFoldersStore.getState().inheritForkFolder(sourceID, fork.id)
     try {
       const { usePermissionStore } = await import('@/stores/permissionStore')
       if (!options.isCurrent()) return
