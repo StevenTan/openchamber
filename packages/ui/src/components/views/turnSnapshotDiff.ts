@@ -1,3 +1,5 @@
+import type { FileNode } from '@openchamber/sdk/agent-backends';
+
 /** One file's persisted net change within a turn. */
 export type TurnSnapshotDiff = {
     file?: string;
@@ -10,6 +12,8 @@ export type TurnSnapshotDiff = {
     entryID?: string;
     entryKey?: string;
     patchOmitted?: 'size' | 'expired';
+    beforeNode?: FileNode;
+    afterNode?: FileNode;
 };
 
 export const statusToGitCode = (status?: string): string => {

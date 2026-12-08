@@ -10,6 +10,10 @@ export function registerTurnDiffRoutes(app: Application, express: Pick<ExpressFa
     const input = selection.extend({ entryID: z.string().optional() }).parse(req.query);
     res.json(input.entryID ? await runtime.entry(input.sessionID, input.turnID, input.entryID) : await runtime.read(input.sessionID, input.turnID));
   });
+  app.post(`${base}/apply`, express.json(), async (req, res) => {
+    const input = selection.extend({ action: z.enum(['undo', 'reapply']) }).parse(req.body);
+    res.json(await runtime.apply(input.sessionID, input.turnID, input.action));
+  });
   app.post<unknown, { action: string }>(`${base}/:action`, express.json({ limit: '50mb' }), async (req, res) => {
     if (!authorize(req)) return res.status(401).json({ error: 'Unauthorized' });
     switch (req.params.action) {

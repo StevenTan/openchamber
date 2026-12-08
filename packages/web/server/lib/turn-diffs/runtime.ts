@@ -3,12 +3,14 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import { type TurnDiffReference } from '@openchamber/sdk/agent-backends';
+import { type TurnDiffReference, type TurnDiffActionResult, fileNodeSchema } from '@openchamber/sdk/agent-backends';
 import { isMissingFileError } from '../share-pages/file-errors.js';
 import type { ConversationStorage } from '../agent-backends/conversation-storage.js';
+import { applyRecordedChanges } from './apply.js';
+import { readFileState } from './file-state.js';
 
 export const turnContext = z.object({ sessionID: z.string().min(1), turnID: z.string().min(1), directory: z.string() });
-const baselineSchema = z.object({ original: z.string(), existed: z.boolean(), error: z.string().optional() });
+const baselineSchema = z.object({ original: z.string(), existed: z.boolean(), error: z.string().optional(), beforeNode: fileNodeSchema.optional() });
 const phaseSchema = baselineSchema.extend({ entryID: z.string(), pending: z.boolean().optional() });
 const activeSchema = turnContext.extend({ version: z.literal(2), temporaryDirectory: z.string(), files: z.record(z.string(), phaseSchema) });
 type Baseline = z.infer<typeof baselineSchema>;
@@ -20,12 +22,17 @@ const displayPath = (file: string, directory: string) => {
   return relative.startsWith(`..${path.sep}`) || relative === '..' ? file : relative.split(path.sep).join('/');
 };
 const exists = async (file: string) => {
-  try { await fs.stat(file); return true; } catch (error) { if (isMissingFileError(error)) return false; throw error; }
+  try { await fs.lstat(file); return true; } catch (error) { if (isMissingFileError(error)) return false; throw error; }
 };
 
 const diffFile = async (baseline: Baseline, file: string, directory: string, empty: string, present: boolean) => {
   if (!baseline.existed && !present) return null;
-  const current = present ? await fs.realpath(file) : empty;
+  const after = present ? await readFileState(file) : undefined;
+  let current = after?.path ?? empty;
+  if (after?.node.kind === 'symlink') {
+    current = `${baseline.original}.link`;
+    await fs.writeFile(current, after.node.target, { mode: 0o600 });
+  }
   const args = ['-c', 'core.quotePath=false', 'diff', '--no-index', '--no-ext-diff', '--no-textconv', '--text', '--no-color', '--unified=3', '--', baseline.original, current];
   const output = await new Promise<string>((resolve, reject) => {
     const child = spawn('git', args, { stdio: ['ignore', 'pipe', 'pipe'] });
@@ -47,10 +54,11 @@ const diffFile = async (baseline: Baseline, file: string, directory: string, emp
   const status: 'added' | 'deleted' | 'modified' = !baseline.existed ? 'added' : !present ? 'deleted' : 'modified';
   const oldPath = baseline.existed ? `a/${display}` : '/dev/null';
   const newPath = present ? `b/${display}` : '/dev/null';
-  return { file: display, status, patch: `diff --git a/${display} b/${display}\n--- ${oldPath}\n+++ ${newPath}\n${body}`, additions, deletions };
+  return { file: display, status, patch: `diff --git a/${display} b/${display}\n--- ${oldPath}\n+++ ${newPath}\n${body}`, additions, deletions,
+    ...baseline.beforeNode && { beforeNode: baseline.beforeNode }, ...after && { afterNode: after.node } };
 };
 
-export function createTurnDiffRuntime(dataDir: string, storage: ConversationStorage) {
+export function createTurnDiffRuntime(dataDir: string, storage: ConversationStorage, isWorking: (sessionID: string) => boolean) {
   const root = path.join(dataDir, 'turn-diffs');
   const active = new Map<string, TurnContext>();
   const turns = new Map<string, Turn>();
@@ -112,8 +120,9 @@ export function createTurnDiffRuntime(dataDir: string, storage: ConversationStor
       active.set(context.sessionID, context);
       if (storage.beginDiff(context.sessionID, context.turnID, context.directory)) storage.retainDiffs(context.sessionID);
     }),
-    record: (context: TurnContext & { messageID: string }, file: string, effect: FileMutationEffect, apply: () => Promise<void>) => {
+    record: (context: TurnContext & { messageID: string }, requestedFile: string, effect: FileMutationEffect, apply: () => Promise<void>) => {
       const work = (async () => {
+      const file = effect === 'write' && (await readFileState(requestedFile))?.node.kind === 'symlink' ? await fs.realpath(requestedFile) : requestedFile;
       const { turn, phase } = await serial(context.sessionID, async () => {
         const turn = await load(context);
         const previous = turn.files[file];
@@ -127,13 +136,20 @@ export function createTurnDiffRuntime(dataDir: string, storage: ConversationStor
           const original = path.join(turn.temporaryDirectory, entryID);
           phase = { entryID, original, existed: false };
           try {
-            if (effect === 'create') await fs.writeFile(original, '', { mode: 0o600 });
-            else { await fs.copyFile(file, original); phase.existed = true; await fs.chmod(original, 0o600); }
+            const before = effect === 'create' ? undefined : await readFileState(file);
+            if (!before) await fs.writeFile(original, '', { mode: 0o600 });
+            else {
+              phase.beforeNode = before.node;
+              phase.existed = true;
+              if (before.node.kind === 'symlink') await fs.writeFile(original, before.node.target, { mode: 0o600 });
+              else { await fs.copyFile(file, original); await fs.chmod(original, 0o600); }
+            }
           } catch (error) {
             if (isMissingFileError(error)) await fs.writeFile(original, '', { mode: 0o600 });
             else phase.error = error instanceof Error ? error.message : String(error);
           }
           turn.files[file] = phase;
+          storage.beginEntry(context.sessionID, context.turnID, entryID, context.messageID);
         }
         phase.pending = true;
         await saveManifest(turn);
@@ -161,9 +177,33 @@ export function createTurnDiffRuntime(dataDir: string, storage: ConversationStor
       const record = storage.diffReference(sessionID, turnID);
       return record ? { turnID, revision: z.number().parse(record.revision) } : { turnID, error: 'Turn diff is unavailable' };
     },
-    read: (sessionID: string, turnID: string) => serial(sessionID, async () =>
-      storage.diff(sessionID, turnID, false) ?? { version: 2 as const, sessionID, turnID, sequence: 0, entries: [], unavailable: true }),
+    read: (sessionID: string, turnID: string) => serial(sessionID, async () => {
+      const record = storage.diff(sessionID, turnID, false);
+      if (!record) return { version: 2 as const, sessionID, turnID, sequence: 0, entries: [], unavailable: true };
+      const reply = storage.latestReplyDiffs(sessionID);
+      const latest = reply.at(-1);
+      const actionable = !isWorking(sessionID) && latest !== undefined && reply.includes(turnID);
+      return { ...record, ...actionable && { action: storage.diffUndone(sessionID, latest) ? 'reapply' as const : 'undo' as const } };
+    }),
     entry: (sessionID: string, turnID: string, entryID: string) => serial(sessionID, async () => storage.diffEntry(sessionID, turnID, entryID)),
+    apply: (sessionID: string, turnID: string, action: 'undo' | 'reapply'): Promise<TurnDiffActionResult> => serial(sessionID, async () => {
+      if (isWorking(sessionID)) return { status: 'busy', files: [] };
+      const reply = storage.latestReplyDiffs(sessionID);
+      const latest = reply.at(-1);
+      if (latest === undefined) return { status: 'unavailable', files: [] };
+      const start = reply.indexOf(turnID);
+      if (start === -1) return { status: 'not-latest', files: [] };
+      const records: Parameters<typeof applyRecordedChanges>[0] = [];
+      for (const turnID of reply.slice(start)) {
+        const record = storage.diff(sessionID, turnID);
+        if (!record?.directory || record.error) return { status: 'unavailable', files: [] };
+        records.push({ ...record, directory: record.directory });
+      }
+      records.sort((a, b) => a.sequence - b.sequence);
+      const result = await applyRecordedChanges(records, action);
+      if (result.status === 'success') storage.setDiffUndone(sessionID, latest, action === 'undo');
+      return result;
+    }),
     finish: async (sessionID: string) => {
       const names = await serial(sessionID, async () => {
         active.delete(sessionID);

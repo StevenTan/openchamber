@@ -24,7 +24,7 @@ async function fixture() {
   let listener;
   let history = createConversationStorage(directory);
   cleanup.push(async () => history.close());
-  const turnDiffs = createTurnDiffRuntime(directory, history);
+  const turnDiffs = createTurnDiffRuntime(directory, history, () => false);
   cleanup.push(() => turnDiffs.close());
   await turnDiffs.begin({ sessionID: 'session', turnID: 'user-1', directory });
   history.saveInfo({ id: 'message', sessionID: 'session', role: 'assistant', providerID: 'test', modelID: 'test', agent: 'build', time: { created: 1 } });

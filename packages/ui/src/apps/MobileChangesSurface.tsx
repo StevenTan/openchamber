@@ -284,7 +284,7 @@ export const MobileChangesPane: React.FC<MobileChangesPaneProps> = ({ rootDirect
   }, [ownerKey, rootDirectory, openTurn, closeTurn]);
   const setRoute = React.useCallback((nextRoute: ChangesRoute) => {
     if (historyTarget && nextRoute.type === 'list') {
-      openTurn({ sessionId: historyTarget.sessionId, turnId: historyTarget.turnId, directory: historyTarget.directory });
+      openTurn({ sessionId: historyTarget.sessionId, turnId: historyTarget.turnId, directory: historyTarget.directory, fileDiffs: historyTarget.fileDiffs });
       return;
     }
     setNavigation((current) => ({ ownerKey, mode: current.ownerKey === ownerKey ? current.mode : 'working', route: nextRoute }));
@@ -395,7 +395,7 @@ export const MobileChangesPane: React.FC<MobileChangesPaneProps> = ({ rootDirect
   } = useTurnFileDiffs(currentSessionId, rootDirectory || undefined, {
     enabled: visible && mode === 'turn',
     entryKeys: React.useMemo(() => new Set(route.type === 'turn' ? [route.entryKey] : []), [route]),
-    turnId: historyTarget?.turnId,
+    turnId: historyTarget?.turnId, fileDiffs: historyTarget?.fileDiffs,
   });
   const [reviewDialogOpen, setReviewDialogOpen] = React.useState(false);
   const closeReviewDialog = React.useCallback(() => {
@@ -1237,7 +1237,7 @@ export const MobileChangesPane: React.FC<MobileChangesPaneProps> = ({ rootDirect
     if (turnFiles.length === 0) return <MobileChangesState message={t('diffView.state.noLastTurnChanges')} />;
     return <MobileComparisonFileList files={turnFiles} onSelect={(key) => {
       const entry = lastTurnDiffs.find(file => file.entryKey === key)!;
-      openTurn({ sessionId: currentSessionId, turnId: entry.turnId, directory: rootDirectory, file: entry.file, entryID: entry.entryID });
+      openTurn({ sessionId: currentSessionId, turnId: entry.turnId, directory: rootDirectory, file: entry.file, entryID: entry.entryID, fileDiffs: historyTarget?.fileDiffs });
     }} />;
   };
 

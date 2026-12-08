@@ -78,6 +78,7 @@ import { tooltipsTerminalBrowserI18n } from './tooltips-terminal-browser.i18n';
 import { tooltipsWorkspaceI18n } from './tooltips-workspace.i18n';
 import { tooltipsPanelI18n } from './tooltips-panel.i18n';
 import { tooltipsChatI18n } from './tooltips-chat.i18n';
+import { turnFileChangesI18n } from './turn-file-changes.i18n';
 
 export const dict: Record<I18nKey, string> = {
   'quota.family.zen': 'Моделі Zen',
@@ -286,6 +287,7 @@ export const dict: Record<I18nKey, string> = {
   ...tooltipsWorkspaceI18n['uk'],
   ...tooltipsPanelI18n['uk'],
   ...tooltipsChatI18n['uk'],
+  ...turnFileChangesI18n["uk"],
   'terminalView.actions.attachSelection': 'Прикріпити вибраний вивід',
   'terminalView.actions.copySelection': 'Скопіювати вибраний вивід',
   'terminalView.toast.selectionCopied': 'Вивід скопійовано',

@@ -119,6 +119,7 @@ export function createConversationStorage(dataDir: string) {
       return session(id, db => Boolean(db.get('INSERT INTO file_turns(turn_id, directory, revision) VALUES (?, ?, 0) ON CONFLICT(turn_id) DO NOTHING RETURNING sequence', [turnID, directory])));
     },
     saveDiff(record: FileHistoryRecord) { session(record.sessionID, db => db.transaction(() => saveFileTurn(db, record))); },
+    beginEntry(id: string, turnID: string, entryID: string, messageID: string) { session(id, db => writeFileVersion(db, turnID, entryID, messageID, null)); },
     saveEntry(id: string, turnID: string, entry: FileHistoryEntry, messageID: string) { session(id, db => saveFileEntry(db, turnID, entry, messageID)); },
     removeEntry(id: string, turnID: string, entryID: string, messageID: string) {
       session(id, db => {
@@ -130,12 +131,22 @@ export function createConversationStorage(dataDir: string) {
     diff(id: string, turnID: string, whole = true) { return readSession(id, db => readFileTurn(db, id, turnID, whole)); },
     diffReference(id: string, turnID: string) { return readSession(id, db => db.get('SELECT revision FROM file_turns WHERE turn_id = ?', [turnID])); },
     diffEntry(id: string, turnID: string, entryID: string) { return readSession(id, db => readFileEntry(db, turnID, entryID)); },
+    latestReplyDiffs(id: string) {
+      return readSession(id, db => db.all(`SELECT turn_id FROM file_turns WHERE sequence >= (
+        SELECT file_turns.sequence FROM file_turns JOIN messages ON messages.id = file_turns.turn_id
+        WHERE json_extract(messages.data, '$.info.role') != 'user'
+          OR EXISTS (SELECT 1 FROM message_parts WHERE message_id = messages.id)
+        ORDER BY file_turns.sequence DESC LIMIT 1
+      ) ORDER BY sequence`).map(row => z.string().parse(row.turn_id))) ?? [];
+    },
+    diffUndone(id: string, turnID: string) { return readSession(id, db => db.get('SELECT undone FROM file_actions WHERE turn_id = ?', [turnID])?.undone === 1) ?? false; },
+    setDiffUndone(id: string, turnID: string, undone: boolean) { session(id, db => db.run('INSERT INTO file_actions(turn_id, undone) VALUES (?, ?) ON CONFLICT(turn_id) DO UPDATE SET undone = excluded.undone', [turnID, Number(undone)])); },
     copyDiffs(from: string, to: string, identities: ReadonlyMap<string, string>) {
       readSession(from, () => session(to, db => {
         db.run('ATTACH DATABASE ? AS file_source', [file(from)]);
         try {
           db.transaction(() => {
-            db.exec('DELETE FROM file_changes; DELETE FROM file_turns');
+            db.exec('DELETE FROM file_changes; DELETE FROM file_turns; DELETE FROM file_actions');
             for (const row of db.iterate('SELECT * FROM file_source.file_turns ORDER BY sequence')) {
               const turnID = identities.get(z.string().parse(row.turn_id));
               if (turnID === undefined) continue;
@@ -151,7 +162,7 @@ export function createConversationStorage(dataDir: string) {
         } finally { db.exec('DETACH DATABASE file_source'); }
       }));
     },
-    clearDiffs(id: string) { readSession(id, db => db.exec('DELETE FROM file_changes; DELETE FROM file_turns')); },
+    clearDiffs(id: string) { readSession(id, db => db.exec('DELETE FROM file_changes; DELETE FROM file_turns; DELETE FROM file_actions')); },
     rename(from: string, to: string) {
       closeSession(from);
       if (fs.existsSync(file(from))) {

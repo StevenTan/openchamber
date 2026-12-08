@@ -10,13 +10,13 @@ import { registerTurnDiffRoutes } from './routes.js';
 
 const cleanups = [];
 afterEach(async () => { for (const cleanup of cleanups.splice(0).reverse()) await cleanup(); vi.unstubAllEnvs(); });
-async function harness() {
+async function harness(isWorking = () => false) {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'turn-diff-test-'));
   cleanups.push(() => fs.rm(directory, { recursive: true, force: true }));
   const dataDir = path.join(directory, '.host');
   let storage = createConversationStorage(dataDir);
   cleanups.push(() => storage.close());
-  const runtime = createTurnDiffRuntime(dataDir, storage);
+  const runtime = createTurnDiffRuntime(dataDir, storage, isWorking);
   const app = express();
   registerTurnDiffRoutes(app, express, runtime, req => req.headers.authorization === 'Bearer test');
   const listener = await new Promise(resolve => { const server = app.listen(0, '127.0.0.1', () => resolve(server)); });
@@ -26,6 +26,14 @@ async function harness() {
   vi.stubEnv('OPENCHAMBER_AGENT_TOOL_TOKEN', 'test');
   const hooks = {}, events = [];
   let wake, messages = [{ id: 'user', type: 'user' }, { id: 'assistant', type: 'assistant' }];
+  const saveContext = value => {
+    messages = value;
+    storage.saveMessages(value.map(message => ({
+      info: { ...message, id: message.id, sessionID: 'session', role: message.type, time: { created: Date.now() } },
+      parts: message.hidden || message.type === 'synthetic' ? [] : [{ id: `${message.id}-text`, sessionID: 'session', messageID: message.id, type: 'text', text: message.text ?? message.id }],
+    })));
+  };
+  saveContext(messages);
   const stop = await plugin.setup({ location: { directory }, session: { context: async () => messages },
     tool: { hook: async (name, run) => { hooks[name] = run; } },
     event: { subscribe: async function* ({ signal }) {
@@ -37,7 +45,7 @@ async function harness() {
     } },
   });
   cleanups.push(stop);
-  return { directory, dataDir, get storage() { return storage; }, reopen: () => { storage.close(); storage = createConversationStorage(dataDir); return storage; }, runtime, context: value => { messages = value; },
+  return { directory, dataDir, get storage() { return storage; }, reopen: () => { storage.close(); storage = createConversationStorage(dataDir); return storage; }, runtime, context: saveContext,
     event: (type, data = {}) => new Promise(done => { events.push({ event: { type, data: { sessionID: 'session', assistantMessageID: 'assistant', ...data } }, done }); wake?.(); }),
     tool: async (file, text, messageID = 'assistant') => {
       const call = { sessionID: 'session', messageID, tool: 'execute', status: 'completed', result: {}, error: {} };
@@ -57,7 +65,7 @@ it('registers no-edit rounds and exposes summaries separately from exact entry b
   expect(h.read()).toMatchObject({ sequence: 1, entries: [] });
   expect(await h.tool('code.txt', 'first\n')).toEqual({ turnID: 'user', revision: 1 });
   const summary = await (await h.fetch({ turnID: 'user' })).json();
-  expect(summary.entries).toEqual([{ file: 'code.txt', entryID: expect.any(String), status: 'added', additions: 1, deletions: 0 }]);
+  expect(summary.entries).toEqual([{ file: 'code.txt', entryID: expect.any(String), status: 'added', additions: 1, deletions: 0, afterNode: { kind: 'file', mode: expect.any(Number) } }]);
   const body = await (await h.fetch({ turnID: 'user', entryID: summary.entries[0].entryID })).json();
   expect(body.patch).toContain('+first');
   await h.event('session.execution.succeeded');
@@ -76,7 +84,7 @@ it('keeps disk baselines across reload and immutable history after later disk ch
   const file = path.join(h.directory, 'code.txt');
   await fs.writeFile(file, 'before\r\nlast');
   await h.tool('code.txt', 'middle\r\nlast');
-  const resumed = createTurnDiffRuntime(h.dataDir, h.storage);
+  const resumed = createTurnDiffRuntime(h.dataDir, h.storage, () => false);
   const owner = { sessionID: 'session', turnID: 'user', directory: h.directory, messageID: 'assistant' };
   await resumed.begin(owner);
   await resumed.record(owner, file, 'write', () => fs.writeFile(file, 'after\r\nlast'));
@@ -114,6 +122,13 @@ it.each(['answered', 'cancelled'])('aligns an asynchronous question %s with its 
   await h.tool('b', 'b\n', 'second');
   expect(h.read().entries.map(entry => entry.file)).toEqual(status === 'answered' ? ['a'] : ['a', 'b']);
   if (status === 'answered') expect(h.read('reply').entries.map(entry => entry.file)).toEqual(['b']);
+  await h.runtime.finish('session');
+  if (status === 'answered') {
+    expect(await h.runtime.apply('session', 'user', 'undo')).toEqual({ status: 'not-latest', files: [] });
+    expect(await h.runtime.apply('session', 'reply', 'undo')).toEqual({ status: 'success', action: 'reapply' });
+    expect(await fs.readFile(path.join(h.directory, 'a'), 'utf8')).toBe('a\n');
+    await expect(fs.stat(path.join(h.directory, 'b'))).rejects.toHaveProperty('code', 'ENOENT');
+  }
 });
 
 it('converts an active manifest while retaining its captured baseline', async () => {
@@ -133,11 +148,115 @@ it('converts an active manifest while retaining its captured baseline', async ()
     db.exec('DELETE FROM file_turns');
   });
   const storage = h.reopen();
-  const resumed = createTurnDiffRuntime(h.dataDir, storage);
+  const resumed = createTurnDiffRuntime(h.dataDir, storage, () => false);
   await resumed.begin(owner);
   await resumed.record(owner, file, 'write', () => fs.writeFile(file, 'after\n'));
   const entries = storage.diff('session', 'user').entries;
   expect(entries).toHaveLength(1);
   expect(entries[0]).toMatchObject({ entryID: 'entry', patch: expect.stringContaining('-before\n+after') });
   await resumed.finish('session');
+});
+
+it('undoes and reapplies the complete latest reply across edits, empty files and file lifecycles', async () => {
+  const h = await harness();
+  const file = path.join(h.directory, 'code.txt');
+  const owner = { sessionID: 'session', turnID: 'user', directory: h.directory, messageID: 'assistant' };
+  await fs.writeFile(file, 'before\r\nlast');
+  await h.tool('code.txt', 'middle\r\nlast');
+  await h.runtime.record(owner, file, 'remove', () => fs.unlink(file));
+  await h.runtime.record(owner, file, 'create', () => fs.writeFile(file, 'after\r\nlast'));
+  await h.tool('empty', '');
+  const temporary = path.join(h.directory, 'temporary');
+  await h.tool('temporary', 'temporary\n');
+  await h.runtime.record(owner, temporary, 'remove', () => fs.unlink(temporary));
+  await h.runtime.finish('session');
+  const result = await fetch(new URL('/api/openchamber/turn-diffs/apply', process.env.OPENCHAMBER_AGENT_TOOL_URL), {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ sessionID: 'session', turnID: 'user', action: 'undo' }),
+  });
+  expect(await result.json()).toEqual({ status: 'success', action: 'reapply' });
+  expect(await fs.readFile(file, 'utf8')).toBe('before\r\nlast');
+  await expect(fs.stat(path.join(h.directory, 'empty'))).rejects.toHaveProperty('code', 'ENOENT');
+  await expect(fs.stat(temporary)).rejects.toHaveProperty('code', 'ENOENT');
+  const resumed = createTurnDiffRuntime(h.dataDir, h.reopen(), () => false);
+  expect((await resumed.read('session', 'user')).action).toBe('reapply');
+  expect(await resumed.apply('session', 'user', 'reapply')).toEqual({ status: 'success', action: 'undo' });
+  expect(await fs.readFile(file, 'utf8')).toBe('after\r\nlast');
+  expect(await fs.readFile(path.join(h.directory, 'empty'), 'utf8')).toBe('');
+  await expect(fs.stat(temporary)).rejects.toHaveProperty('code', 'ENOENT');
+});
+
+it('leaves every workspace file unchanged when undo or reapply has a conflict', async () => {
+  const h = await harness();
+  const a = path.join(h.directory, 'a'), b = path.join(h.directory, 'b');
+  await fs.writeFile(a, 'before a\n');
+  await fs.writeFile(b, 'before b\n');
+  await h.tool('a', 'after a\n');
+  await h.tool('b', 'after b\n');
+  await h.runtime.finish('session');
+  await fs.writeFile(b, 'hand edited\n');
+  expect(await h.runtime.apply('session', 'user', 'undo')).toEqual({ status: 'conflict', files: ['b'] });
+  expect(await fs.readFile(a, 'utf8')).toBe('after a\n');
+  expect(await fs.readFile(b, 'utf8')).toBe('hand edited\n');
+  expect((await h.runtime.read('session', 'user')).action).toBe('undo');
+  await fs.writeFile(b, 'after b\n');
+  expect((await h.runtime.apply('session', 'user', 'undo')).status).toBe('success');
+  await fs.writeFile(a, 'another hand edit\n');
+  expect(await h.runtime.apply('session', 'user', 'reapply')).toEqual({ status: 'conflict', files: ['a'] });
+  expect(await fs.readFile(a, 'utf8')).toBe('another hand edit\n');
+  expect(await fs.readFile(b, 'utf8')).toBe('before b\n');
+});
+
+it('limits file actions to an idle latest reply with retained patches', async () => {
+  let working = true;
+  const h = await harness(() => working);
+  await h.tool('a', 'after\n');
+  await h.runtime.finish('session');
+  expect(await h.runtime.apply('session', 'user', 'undo')).toEqual({ status: 'busy', files: [] });
+  working = false;
+  h.context([{ id: 'next', type: 'user' }, { id: 'reply', type: 'assistant' }]);
+  await h.runtime.begin({ sessionID: 'session', turnID: 'next', directory: h.directory });
+  await h.runtime.finish('session');
+  expect(await h.runtime.apply('session', 'user', 'undo')).toEqual({ status: 'not-latest', files: [] });
+  h.storage.saveDiff({ version: 2, sessionID: 'session', turnID: 'next', directory: h.directory, entries: [{ entryID: 'omitted', file: 'large', status: 'modified', patchOmitted: 'size' }] });
+  expect(await h.runtime.apply('session', 'next', 'undo')).toEqual({ status: 'unavailable', files: ['large'] });
+  expect(await fs.readFile(path.join(h.directory, 'a'), 'utf8')).toBe('after\n');
+});
+
+it('includes hidden input boundaries in the latest displayed reply', async () => {
+  const h = await harness();
+  await h.tool('first', 'first\n');
+  h.context([{ id: 'user', type: 'user' }, { id: 'assistant', type: 'assistant' }, { id: 'hidden', type: 'user', hidden: true }, { id: 'second', type: 'assistant' }]);
+  await h.tool('second', 'second\n', 'second');
+  h.context([{ id: 'user', type: 'user' }, { id: 'assistant', type: 'assistant' }, { id: 'hidden', type: 'user', hidden: true }, { id: 'second', type: 'assistant' }, { id: 'empty', type: 'user', hidden: true }, { id: 'last', type: 'assistant' }]);
+  await h.event('session.step.started', { assistantMessageID: 'last' });
+  await h.runtime.finish('session');
+  expect((await h.runtime.read('session', 'user')).action).toBe('undo');
+  expect(await h.runtime.apply('session', 'user', 'undo')).toEqual({ status: 'success', action: 'reapply' });
+  await expect(fs.stat(path.join(h.directory, 'first'))).rejects.toHaveProperty('code', 'ENOENT');
+  await expect(fs.stat(path.join(h.directory, 'second'))).rejects.toHaveProperty('code', 'ENOENT');
+  expect((await h.runtime.read('session', 'hidden')).action).toBe('reapply');
+});
+
+it('restores executable files, symbolic links and case-only renamed paths', async () => {
+  const h = await harness();
+  const owner = { sessionID: 'session', turnID: 'user', directory: h.directory, messageID: 'assistant' };
+  const executable = path.join(h.directory, 'run.sh'), link = path.join(h.directory, 'shortcut');
+  const lower = path.join(h.directory, 'lower.txt'), upper = path.join(h.directory, 'Lower.txt');
+  await fs.writeFile(executable, '#!/bin/sh\necho hi\n', { mode: 0o755 });
+  await fs.symlink('run.sh', link);
+  await fs.writeFile(lower, 'rename\n');
+  await h.runtime.begin(owner);
+  await h.runtime.record(owner, executable, 'remove', () => fs.unlink(executable));
+  await h.runtime.record(owner, link, 'remove', () => fs.unlink(link));
+  await h.runtime.record(owner, lower, 'remove', () => h.runtime.record(owner, upper, 'create', () => fs.rename(lower, upper)));
+  await h.runtime.finish('session');
+  expect(await h.runtime.apply('session', 'user', 'undo')).toEqual({ status: 'success', action: 'reapply' });
+  expect((await fs.stat(executable)).mode & 0o777).toBe(0o755);
+  expect(await fs.readlink(link)).toBe('run.sh');
+  expect(await fs.readdir(h.directory)).toContain('lower.txt');
+  expect(await fs.readdir(h.directory)).not.toContain('Lower.txt');
+  expect(await h.runtime.apply('session', 'user', 'reapply')).toEqual({ status: 'success', action: 'undo' });
+  await expect(fs.lstat(link)).rejects.toHaveProperty('code', 'ENOENT');
+  await expect(fs.lstat(executable)).rejects.toHaveProperty('code', 'ENOENT');
+  expect(await fs.readdir(h.directory)).toContain('Lower.txt');
 });

@@ -78,6 +78,7 @@ import { tooltipsPanelI18n } from './tooltips-panel.i18n';
 import { tooltipsChatI18n } from './tooltips-chat.i18n';
 
 import { typographyI18n } from './typography.i18n';
+import { turnFileChangesI18n } from './turn-file-changes.i18n';
 
 export const dict = {
   'quota.family.zen': 'מודלי Zen',
@@ -4050,6 +4051,7 @@ export const dict = {
   ...tooltipsWorkspaceI18n['he'],
   ...tooltipsPanelI18n['he'],
   ...tooltipsChatI18n['he'],
+  ...turnFileChangesI18n["he"],
   'settings.usage.page.state.claudeSignedOutTitle': 'לא מחובר ל-Claude Code',
   'settings.usage.page.state.claudeSignInCommand': 'יש להריץ את הפקודה הזו במסוף:',
   'settings.openchamber.visual.field.confirmFileTreeMove': 'אישור לפני העברת קבצים',

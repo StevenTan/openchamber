@@ -45,7 +45,7 @@ test('conversation HTTP normalizes both backends and adopts the prepared native 
       if (text.includes('cancelled')) cancellation.resolve(text);
     }, publishForm: () => {},
     registerSession: (id, previous) => { owners.delete(previous); owners.set(id, 'antigravity'); },
-    turnDiffs: createTurnDiffRuntime(directory, storage),
+    turnDiffs: createTurnDiffRuntime(directory, storage, () => false),
   });
   t.after(() => native.close());
   const executable = path.join(directory, 'agy');
@@ -449,7 +449,7 @@ test('Antigravity batch deletion publishes children first and preserves a failed
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'agy-delete-tree-'));
   t.after(() => fs.rm(directory, { recursive: true, force: true }));
   const storage = createConversationStorage(directory);
-  const diffs = createTurnDiffRuntime(directory, storage);
+  const diffs = createTurnDiffRuntime(directory, storage, () => false);
   let failID;
   const events = [];
   const native = createAntigravityBackend({

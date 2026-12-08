@@ -9,7 +9,7 @@ import type { TurnGroupingContext } from '../../lib/turns/types';
 import { useI18n } from '@/lib/i18n';
 import { AgentModelIcon } from './AgentModelIcon';
 import { MESSAGE_FOOTER_CONTAINER_STYLE } from './messageBodyStyles';
-import { TurnChangedFilePills } from './TurnChangedFilePills';
+import { TurnFileChangesCard } from './TurnFileChangesCard';
 import type { FooterSheetAction } from './useFooterSheetActions';
 
 export const AssistantTurnFooter = ({
@@ -127,11 +127,13 @@ export const AssistantTurnFooter = ({
                         )}
                       </div>
                         {!isMiniChatSurface && isLastAssistantInTurn && hasStopFinish ? (
-                            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-                                <TurnChangedFilePills
+                            <div className="w-full min-w-0">
+                                <TurnFileChangesCard
                                     files={turnGroupingContext?.changedFiles}
                                     fileDiffs={turnGroupingContext?.fileDiffs}
                                     turnId={turnGroupingContext?.turnId}
+                                    isLatestTurn={turnGroupingContext?.isLatestTurn}
+                                    isWorking={turnGroupingContext?.isWorking}
                                 />
                             </div>
                         ) : null}

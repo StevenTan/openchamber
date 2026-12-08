@@ -78,6 +78,7 @@ import { tooltipsPanelI18n } from './tooltips-panel.i18n';
 import { tooltipsChatI18n } from './tooltips-chat.i18n';
 
 import { typographyI18n } from './typography.i18n';
+import { turnFileChangesI18n } from './turn-file-changes.i18n';
 
 export const dict = {
   'quota.family.zen': 'Zen Modelleri',
@@ -215,6 +216,7 @@ export const dict = {
   ...tooltipsWorkspaceI18n['tr'],
   ...tooltipsPanelI18n['tr'],
   ...tooltipsChatI18n['tr'],
+  ...turnFileChangesI18n["tr"],
   'terminalView.actions.attachSelection': 'Seçili çıktıyı ekle',
   'terminalView.actions.copySelection': 'Seçili çıktıyı kopyala',
   'terminalView.toast.selectionCopied': 'Çıktı kopyalandı',

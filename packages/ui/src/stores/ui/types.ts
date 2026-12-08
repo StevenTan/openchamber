@@ -13,6 +13,7 @@ import type { ContextZone, ContextZonePlacement, MovedZoneViews } from '@/lib/wo
 import type { WorkStatusPanelSectionId } from '@/components/chat/work-status/sections';
 import type { StateCreator } from 'zustand';
 import type { SideChatDraft } from '@/components/chat/sideChatDraft';
+import type { TurnDiffReference } from '@openchamber/sdk/agent-backends';
 
 export type PendingDiffScope = 'working' | 'staged' | 'turn' | 'branch' | 'commit' | 'pr';
 
@@ -140,7 +141,7 @@ export interface UIStore {
   pendingDiffStaged: boolean;
   pendingDiffScope: PendingDiffScope | null;
   /** A file a click asked to see in the session's last turn diff, until Changes answers whether it is there. */
-  pendingTurnDiffFile: { file: string; sessionId: string | null; turnId?: string; entryID?: string; directory?: string } | null;
+  pendingTurnDiffFile: { file: string; sessionId: string | null; turnId?: string; entryID?: string; directory?: string; overview?: boolean; fileDiffs?: TurnDiffReference[] } | null;
   pendingFileNavigation: PendingFileNavigation | null;
   pendingFileFocusPath: string | null;
   contextFileTreeLocation: { path: string } | null;
@@ -400,7 +401,7 @@ export interface UIStore {
   setSessionSwitcherOpen: (open: boolean) => void;
   setSessionDropdownOpen: (open: boolean) => void;
   setPendingDiffFile: (filePath: string | null, staged?: boolean, scope?: PendingDiffScope | null) => void;
-  setPendingTurnDiffFile: (request: { file: string; sessionId: string | null; turnId?: string; entryID?: string; directory?: string } | null) => void;
+  setPendingTurnDiffFile: (request: { file: string; sessionId: string | null; turnId?: string; entryID?: string; directory?: string; overview?: boolean; fileDiffs?: TurnDiffReference[] } | null) => void;
   setPendingFileNavigation: (navigation: PendingFileNavigation | null) => void;
   setPendingFileFocusPath: (path: string | null) => void;
   navigateToDiff: (filePath: string, staged?: boolean, scope?: PendingDiffScope | null) => void;

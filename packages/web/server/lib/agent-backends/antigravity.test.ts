@@ -64,7 +64,7 @@ test('ACP sessions retain streamed history and admit an async answer during a ru
   const owners = new Map<string, BackendID>();
   const events: import('@openchamber/sdk/conversations/events').SyncEvent[] = [];
   const conversationRuntime = createConversationRuntime(storage, batch => events.push(...batch));
-  const turnDiffs = createTurnDiffRuntime(directory, storage);
+  const turnDiffs = createTurnDiffRuntime(directory, storage, () => false);
   const make = () => createAntigravityBackend({ runtime: conversationRuntime, storage, dataDir: directory, initializeSession: async () => {},
       registerSession: (id, previous) => { if (previous) owners.delete(previous); owners.set(id, 'antigravity'); },
       onUserInput: (_id, inputDirectory) => { userInputs++; userInputDirectory = inputDirectory; }, readInstructions: instructions.read, turnDiffs, environment: () => process.env, mcpServers: id => { identity.token(id); return []; }, reassignSession: identity.reassign, publish, publishForm: () => {} });
@@ -398,7 +398,7 @@ test('Antigravity keeps five recent idle workers and retains running sessions un
   await fs.writeFile(executable, `#!/bin/sh\nexec ${quote(process.execPath)} ${quote(source)} "$@"\n`, { mode: 0o700 });
   const backend = createAntigravityBackend({
     runtime: createConversationRuntime(storage), storage, dataDir: directory, initializeSession: async () => {}, readInstructions: async () => [],
-    turnDiffs: createTurnDiffRuntime(directory, storage), environment: () => process.env,
+    turnDiffs: createTurnDiffRuntime(directory, storage, () => false), environment: () => process.env,
     mcpServers: () => [], reassignSession: () => {}, publish: () => {}, publishForm: () => {},
   });
   cleanups.push(() => backend.close());
@@ -472,7 +472,7 @@ test('Google sign-in exposes its URL, accepts a code and verifies ACP access in 
   let rejectAccount = false;
   const events = new EventEmitter();
   const make = () => createAntigravityBackend({ runtime: createConversationRuntime(storage), storage, dataDir: directory, initializeSession: async () => {},
-      onUserInput: () => {}, readInstructions: async () => [], turnDiffs: createTurnDiffRuntime(directory, storage), environment: () => ({ ...process.env, AGY_FIXTURE_REJECT_ACCOUNT: rejectAccount ? '1' : '0' }), mcpServers: () => [], reassignSession: () => {}, publish: () => { events.emit('authentication'); }, publishForm: () => {} });
+      onUserInput: () => {}, readInstructions: async () => [], turnDiffs: createTurnDiffRuntime(directory, storage, () => false), environment: () => ({ ...process.env, AGY_FIXTURE_REJECT_ACCOUNT: rejectAccount ? '1' : '0' }), mcpServers: () => [], reassignSession: () => {}, publish: () => { events.emit('authentication'); }, publishForm: () => {} });
   const backend = make();
   cleanups.push(() => backend.close());
   await backend.configure({ binary: executable });

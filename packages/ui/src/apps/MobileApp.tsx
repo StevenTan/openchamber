@@ -1,4 +1,4 @@
-import { useTurnDiffTarget } from '@/components/views/useTurnDiffTarget';
+import { useTurnDiffTarget, type TurnDiffTarget } from '@/components/views/useTurnDiffTarget';
 import { flushSync } from 'react-dom';
 import { OpenCodeCompatibilityGate } from '@/components/update/OpenCodeCompatibilityGate';
 import React from 'react';
@@ -314,9 +314,9 @@ const MobileShell: React.FC<{ onActiveConnectionDeleted: () => void }> = ({ onAc
     setOpenPlan({ id: event.planId, title: event.title, projectRef });
   }), []);
 
-  const openChangesSurface = React.useCallback((diff: { path: string; staged: boolean; scope?: 'turn'; turnId?: string; entryID?: string; directory?: string; sessionId?: string | null } | null = null) => {
+  const openChangesSurface = React.useCallback((diff: { path: string; staged: boolean; scope?: 'turn'; turnId?: string; entryID?: string; directory?: string; sessionId?: string | null; fileDiffs?: TurnDiffTarget['fileDiffs'] } | null = null) => {
     if (diff?.scope === 'turn') {
-      openTurnDiff({ sessionId: diff.sessionId ?? useSessionUIStore.getState().currentSessionId, turnId: diff.turnId, entryID: diff.entryID, directory: diff.directory, file: diff.path });
+      openTurnDiff({ sessionId: diff.sessionId ?? useSessionUIStore.getState().currentSessionId, turnId: diff.turnId, entryID: diff.entryID, directory: diff.directory, file: diff.path, fileDiffs: diff.fileDiffs });
       setChangesRequest(null);
     } else {
       closeTurnDiff();
@@ -403,8 +403,8 @@ const MobileShell: React.FC<{ onActiveConnectionDeleted: () => void }> = ({ onAc
 
   const mobileActions = React.useMemo<MobileAppActions>(
     () => ({
-      openChanges: ({ diffPath, staged, scope, turnId, entryID, directory, sessionId } = {}) => {
-        openChangesSurface(diffPath ? { path: diffPath, staged: staged === true, scope, turnId, entryID, directory, sessionId } : null);
+      openChanges: ({ diffPath, staged, scope, turnId, entryID, directory, sessionId, fileDiffs } = {}) => {
+        openChangesSurface(diffPath || scope === 'turn' ? { path: diffPath ?? '', staged: staged === true, scope, turnId, entryID, directory, sessionId, fileDiffs } : null);
       },
       openFiles: () => openFilesSurface(),
       openSourceBoard: () => openSurface('board'),

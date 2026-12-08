@@ -27,6 +27,7 @@ import { FULL_CONTEXT_DIFF_LINES, DEFAULT_CONTEXT_DIFF_LINES } from './diffConte
 import type { GitAPI, GitStatus } from '@/lib/api/types';
 import type { useRepositoryBinding } from '@/lib/source-control/repository-binding';
 import type { useI18n } from '@/lib/i18n';
+import type { TurnDiffTarget } from '../useTurnDiffTarget';
 
 const BRANCH_METADATA_MAX_ATTEMPTS = 3;
 
@@ -41,9 +42,10 @@ interface DiffViewComparisonsOptions {
     fetchBranches: ReturnType<typeof useGitStore.getState>['fetchBranches'];
     git: GitAPI;
     isGitRepo: boolean | null;
-    pendingTurnDiffFile: { sessionId: string | null; turnId?: string; entryID?: string } | null;
-    openedTurn: { sessionId: string | null; turnId?: string; directory?: string } | null;
+    pendingTurnDiffFile: TurnDiffTarget | null;
+    openedTurn: TurnDiffTarget | null;
     expandedFiles: Set<string>;
+    turnEntryKeys: ReadonlySet<string>;
     t: ReturnType<typeof useI18n>['t'];
     visible: boolean;
     onDiffScopeChange: DiffViewProps['onDiffScopeChange'];
@@ -53,7 +55,7 @@ interface DiffViewComparisonsOptions {
 export function useDiffViewComparisons({
     currentSessionId, rootDirectory, visible, activeDiffScope, status, effectiveDirectory, binding, setActiveDiffScope,
     onDiffScopeChange, fetchBranches, git, isGitRepo, diffScope, expandedFiles, t,
-    pendingTurnDiffFile, openedTurn,
+    pendingTurnDiffFile, openedTurn, turnEntryKeys,
 }: DiffViewComparisonsOptions) {
     // A chip binds the view to its recorded turn.
     const {
@@ -65,11 +67,14 @@ export function useDiffViewComparisons({
         retry: retryTurnDiff,
         retryEntry: retryTurnEntry,
         readEntry: readTurnEntry,
+        selectionKey: turnSelectionKey,
     } = useTurnFileDiffs(currentSessionId, rootDirectory ?? undefined, {
         enabled: visible,
-        entryKeys: expandedFiles,
+        entryKeys: turnEntryKeys,
         turnId: pendingTurnDiffFile?.sessionId === currentSessionId ? pendingTurnDiffFile.turnId
             : openedTurn?.sessionId === currentSessionId ? openedTurn.turnId : undefined,
+        fileDiffs: pendingTurnDiffFile?.sessionId === currentSessionId ? pendingTurnDiffFile.fileDiffs
+            : openedTurn?.sessionId === currentSessionId ? openedTurn.fileDiffs : undefined,
     });
 
     const lastTurnDiffData = React.useMemo(() => {
@@ -338,7 +343,7 @@ export function useDiffViewComparisons({
     );
 
     return {
-        lastTurnDiffs, turnFileCount, turnDiffLoaded, turnDiffSettled, turnDiffError, retryTurnDiff, lastTurnDiffData, readTurnEntry, retryTurnEntry,
+        lastTurnDiffs, turnFileCount, turnDiffLoaded, turnDiffSettled, turnDiffError, retryTurnDiff, lastTurnDiffData, readTurnEntry, retryTurnEntry, turnSelectionKey,
         workingFileCount, stagedFileCount, currentBranch, prComparison, pullRequestContext, selectedPr,
         prChangeRequestTerm, commitComparison, selectedCommitHash, branches, setBaseOverride, clearBaseOverride,
         qualifiedBranchBase, branchBaseSource, isBranchBaseResolved, showBranchOption, setComparisonRetryRevision,

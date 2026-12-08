@@ -7,6 +7,36 @@ adapters supply the admitted input and assistant message identities. The shared
 Changes view renders history in web, Electron, hosted mobile and Capacitor mobile.
 Recording requires an OpenChamber-managed backend.
 
+## File actions
+
+An idle conversation can undo or reapply the last displayed reply's recorded
+patches. The request names the displayed reply's input. The server selects its
+registered boundaries through the latest input, including hidden inputs with no
+edits, and rejects inputs before the most recent visible registered boundary.
+Registered synthetic notices and compactions open replies; user inputs without
+display parts belong to their preceding displayed reply.
+Live backend status controls whether the conversation is working. Earlier reply
+cards remain readable.
+
+All selected entries are evaluated against temporary copies of the affected
+files. Undo evaluates entries in reverse lifecycle order; reapply uses forward
+order. A conflict leaves every workspace file unchanged and returns the affected
+paths. Git applies strict patches without three-way merging or conflict markers.
+Only a successful evaluation writes the resulting file contents and deletions.
+File creation and deletion retain file permissions and symbolic-link targets.
+Case aliases share one temporary file so case-only renames retain their spelling.
+Filesystem write failures are reported as errors, not as conflicts with an
+unchanged workspace guarantee.
+
+`POST /api/openchamber/turn-diffs/apply` accepts `sessionID`, `turnID` and an
+`action` of `undo` or `reapply`. It uses the host's client authentication; tool
+lifecycle routes retain their MCP authorization. Patch bodies are read from
+recorded history, never accepted from the client. Missing or omitted bodies make
+the selection unavailable, as does missing metadata needed to restore a created
+or deleted file. Messages, recorded diffs and Git commits stay intact.
+The session's `file_actions` table stores successful action state across reloads.
+Forked file history starts with its own action state.
+
 Each session database at
 `<dataDir>/conversations/sessions/<sessionID>.sqlite` contains a `file_turns`
 ledger and `file_changes` entries. The data directory follows
@@ -75,3 +105,7 @@ entry inflates its body. Compression shares repeated hunks between immutable
 call previews and entry versions. Git still generates a complete diff before
 the storage size limit is applied, so the limit does not bound diff-generation
 memory.
+
+File actions copy only the affected files into a temporary directory and run one
+Git patch application per lifecycle entry. Temporary data is released when the
+action completes; no whole-workspace snapshot is retained.

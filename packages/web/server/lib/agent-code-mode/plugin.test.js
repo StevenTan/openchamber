@@ -37,7 +37,7 @@ async function fixture({ pluginOptions, events = Stream.never, ...dependencies }
   });
   const history = createConversationStorage(directory);
   cleanup.push(async () => history.close());
-  const turnDiffs = createTurnDiffRuntime(directory, history);
+  const turnDiffs = createTurnDiffRuntime(directory, history, () => false);
   cleanup.push(() => turnDiffs.close());
   await turnDiffs.begin({ sessionID: 'session', turnID: 'message', directory });
   let listener;

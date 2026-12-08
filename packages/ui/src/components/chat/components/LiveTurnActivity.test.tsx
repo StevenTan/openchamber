@@ -21,6 +21,7 @@ import { projectTurnRecords } from '../lib/turns/projectTurnRecords';
 import type { ChatMessageEntry, TurnChangedFile, TurnRecord } from '../lib/turns/types';
 import { buildTimelineRows } from '../lib/turns/timelineRows';
 import { MessageSliceContext } from '../message/messageSliceContext';
+import { onRowExpand } from '../lib/scroll/timelineScrollIntent';
 
 plugin({
     name: 'live-activity-provider-logos',
@@ -352,20 +353,20 @@ describe('live Activity with the real message body', () => {
         expect(header?.textContent).toContain('+2 −1');
     });
 
-    test('shows at most four changed files and folds the rest into one chip, including at the threshold', async () => {
+    test('shows three file rows in the changes card and reveals the remainder at the threshold', async () => {
         const record = turn([assistant('final', [text('answer', 'Done')], 'stop')]);
         for (const count of [0, 1, 3, 4, 5, 100]) {
             const files = Array.from({ length: count }, (_, index) => ({ file: `src/file-${index}.ts`, additions: 1, deletions: 0 }));
             await act(async () => root.render(<Harness record={record} changedFiles={files} />));
-            expect(container.querySelectorAll('button[aria-label^="Open src/file-"]')).toHaveLength(Math.min(count, 4));
+            expect(container.querySelectorAll('button[aria-label^="Open src/file-"]')).toHaveLength(Math.min(count, 3));
             const toggle = changedFilesToggle();
-            if (count <= 4) {
+            if (count <= 3) {
                 expect(toggle).toBeNull();
             } else {
-                expect(toggle?.textContent).toBe(`+${count - 4}`);
-                expect(toggle?.getAttribute('aria-label')).toBe(`Other changed files (${count - 4})`);
+                expect(toggle?.textContent).toBe(`Show ${count - 3} more files`);
+                expect(toggle?.getAttribute('aria-label')).toBe(`Show ${count - 3} more files`);
                 expect(toggle?.getAttribute('aria-expanded')).toBe('false');
-                expect(container.textContent).not.toContain('file-4.ts');
+                expect(container.textContent).not.toContain('file-3.ts');
             }
         }
     });
@@ -373,11 +374,15 @@ describe('live Activity with the real message body', () => {
     test('reveals the rest in source order, keeps them through updates and locale changes, then hides them with focus intact', async () => {
         const record = turn([assistant('final', [text('answer', 'Done')], 'stop')]);
         const files = Array.from({ length: 100 }, (_, index) => ({ file: `src/file-${index}.ts`, additions: 1, deletions: 0 }));
+        container.dataset.timelineRowKey = 'historical-files';
+        const anchors: Array<{ key: string | undefined; count: number }> = [];
+        const stop = onRowExpand(container, key => anchors.push({ key, count: container.querySelectorAll('button[title^="src/file-"]').length }));
         await act(async () => root.render(<Harness record={record} changedFiles={files} />));
         const toggle = changedFilesToggle();
         if (!toggle) throw new Error('Missing changed-file toggle');
         toggle.focus();
         await act(async () => toggle.click());
+        expect(anchors).toEqual([{ key: 'historical-files', count: 3 }]);
         expect(toggle.getAttribute('aria-expanded')).toBe('true');
         expect(toggle.getAttribute('aria-label')).toBe('Show fewer files');
         expect(Array.from(container.querySelectorAll('button[aria-label^="Open src/file-"]'), (button) => button.getAttribute('title')))
@@ -392,27 +397,30 @@ describe('live Activity with the real message body', () => {
         expect(toggle.getAttribute('aria-label')).toBe('Показати менше файлів');
         await act(async () => toggle.click());
         expect(toggle.getAttribute('aria-expanded')).toBe('false');
-        expect(toggle.textContent).toBe('+96');
-        expect(toggle.getAttribute('aria-label')).toBe('Інші змінені файли (96)');
+        expect(toggle.textContent).toBe('Показати ще файлів: 97');
+        expect(toggle.getAttribute('aria-label')).toBe('Показати ще файлів: 97');
         expect(document.activeElement).toBe(toggle);
         expect(container.textContent).not.toContain('file-4.ts');
-        expect(container.querySelectorAll('button[aria-label^="Відкрити src/file-"]')).toHaveLength(4);
+        expect(container.querySelectorAll('button[aria-label^="Відкрити src/file-"]')).toHaveLength(3);
+        expect(anchors).toHaveLength(1);
+        stop();
     });
 
-    test('file pills stay interactive when reported counts are unknown', async () => {
+    test('file rows stay interactive and the card total stays absent when counts are unknown', async () => {
         const record = turn([assistant('final', [text('answer', 'Done')], 'stop')]);
         await act(async () => root.render(<Harness record={record} changedFiles={[
             { file: 'src/a.ts' },
             { file: 'src/b.ts', additions: 1, deletions: 2 },
             { file: 'src/c.ts', additions: 1, deletions: 0 },
         ]} />));
-        expect(container.querySelector('button[aria-label="Open src/a.ts"]')?.textContent).toBe('a.ts');
-        expect(container.querySelector('button[aria-label="Open src/b.ts"]')?.textContent).toBe('b.ts+1 −2');
+        expect(container.querySelector('button[aria-label="Open src/a.ts"]')?.textContent).toBe('src/a.ts');
+        expect(container.querySelector('button[aria-label="Open src/b.ts"]')?.textContent).toBe('src/b.ts+1 −2');
         expect(container.querySelector('button[aria-label="Open src/c.ts"]') !== null).toBe(true);
-        expect(container.querySelector('button[aria-label="Open src/c.ts"]')?.textContent).toBe('c.ts+1 −0');
+        expect(container.querySelector('button[aria-label="Open src/c.ts"]')?.textContent).toBe('src/c.ts+1 −0');
+        expect(container.querySelector('[data-turn-file-changes]')?.firstElementChild?.textContent).not.toContain('+');
     });
 
-    test('opens historical file pills and withholds the list before stop', async () => {
+    test('opens historical file rows and withholds the card before stop', async () => {
         const files = Array.from({ length: 5 }, (_, index) => ({ file: `src/file-${index}.ts`, additions: 1, deletions: 0 }));
         const final = assistant('final', [text('answer', 'Done')], 'tool-calls');
         await act(async () => root.render(<Harness record={turn([final])} changedFiles={files} isLatestTurn={false} />));
@@ -422,5 +430,10 @@ describe('live Activity with the real message body', () => {
         await act(async () => changedFilesToggle()?.click());
         expect(container.textContent).toContain('file-4.ts');
         expect(container.querySelectorAll('button[aria-label^="Open src/file-"]')).toHaveLength(5);
+        const viewChanges = [...container.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === 'View changes');
+        await act(async () => viewChanges?.click());
+        expect(useUIStore.getState().pendingTurnDiffFile).toMatchObject({ turnId: 'user', overview: true });
+        await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="Open src/file-4.ts"]')?.click());
+        expect(useUIStore.getState().pendingTurnDiffFile).toMatchObject({ file: 'src/file-4.ts', overview: false });
     });
 });

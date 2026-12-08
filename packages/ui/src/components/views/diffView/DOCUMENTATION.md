@@ -19,11 +19,16 @@ remain in their existing neighbouring modules.
   lifetime. Mobile owns this state above the retained drawer content. Workspace
   comparisons use the current main session and repository.
 - `useFileHistory` loads the complete entry summary collection, then loads bodies
-  only for expanded entries or search. Stable entry keys distinguish lifecycle
+  when expanded entries mount near the viewport or search requests them. Each
+  body read completes independently as the viewport moves. Stable entry keys distinguish lifecycle
   entries sharing a path. Selecting one entry leaves the full list intact;
   missing or omitted history never reads workspace contents.
 - A pending history target selects its source and effective scope during render.
   History navigation reveals entry keys; workspace navigation reveals paths.
+  A whole-reply navigation request retains list mode and file disclosure state.
+  Individual-file requests fold other entries and reveal their selected entry.
+  Card navigation carries the displayed reply's complete capture references;
+  retained desktop and mobile targets keep them while selecting individual files.
   Retrying one body retains the summary collection and expanded entries. Summary
   reads follow reference values; an empty transcript needs no history read.
 - A live diff's refresh revision includes changes that preserve its status row's
@@ -44,6 +49,11 @@ remain in their existing neighbouring modules.
   captures the sticky horizontal scrollbar. Action masks clear the measured
   control area without reserving width; touch actions stay in normal flow.
 - Stacked expansion limits bound simultaneous Pierre instances and their DOM.
+  Replies exceeding 128 files or 9000 changed lines show one file at a time.
+  Ordinary turn views initialize non-deleted files as expanded unless their
+  owner requests a collapsed default. Disclosure initialization waits for the
+  selected history summaries and belongs to the source session's first capture;
+  revision changes and appended captures keep the current disclosure state.
   Visibility callbacks retain identity so opening the panel cannot rerender
   every collapsed entry in a long change.
 - View hooks run in the order shown by `DiffView`. Their effects retain the

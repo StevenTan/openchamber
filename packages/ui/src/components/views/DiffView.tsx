@@ -108,6 +108,7 @@ export const DiffView: React.FC<DiffViewProps> = ({
     const [pinnedStackedTarget, setPinnedStackedTarget] = React.useState<string | null>(null);
     const [expandedFiles, setExpandedFiles] = React.useState<Set<string>>(() => new Set());
     const [mountedStackedFiles, setMountedStackedFiles] = React.useState<Set<string>>(() => new Set());
+    const turnEntryKeys = React.useMemo(() => new Set([...mountedStackedFiles].filter(key => expandedFiles.has(key))), [expandedFiles, mountedStackedFiles]);
     const [scrollRequestNonce, setScrollRequestNonce] = React.useState(0);
     const [fileDiffRefreshNonce, setFileDiffRefreshNonce] = React.useState<Map<string, number>>(() => new Map());
     const [workingTreeRevision, setWorkingTreeRevision] = React.useState(0);
@@ -173,7 +174,7 @@ export const DiffView: React.FC<DiffViewProps> = ({
         });
     }, []);
     const {
-        lastTurnDiffs, turnFileCount, turnDiffLoaded, turnDiffSettled, turnDiffError, retryTurnDiff, lastTurnDiffData, readTurnEntry, retryTurnEntry,
+        lastTurnDiffs, turnFileCount, turnDiffLoaded, turnDiffSettled, turnDiffError, retryTurnDiff, lastTurnDiffData, readTurnEntry, retryTurnEntry, turnSelectionKey,
         workingFileCount, stagedFileCount, currentBranch, prComparison, pullRequestContext, selectedPr,
         prChangeRequestTerm, commitComparison, selectedCommitHash, branches, setBaseOverride, clearBaseOverride,
         qualifiedBranchBase, branchBaseSource, isBranchBaseResolved, showBranchOption, setComparisonRetryRevision,
@@ -181,14 +182,16 @@ export const DiffView: React.FC<DiffViewProps> = ({
         branchFilesError, fetchComparisonDiffEntry, loadFullComparisonDiff, comparisonDiffData, branchFileCount,
         changedFiles, changedFilePathsKey } = useDiffViewComparisons({ currentSessionId, rootDirectory, visible,
         activeDiffScope, status, effectiveDirectory, binding, setActiveDiffScope, onDiffScopeChange, fetchBranches, git,
-        isGitRepo, diffScope, expandedFiles, t, pendingTurnDiffFile, openedTurn,
+        isGitRepo, diffScope, expandedFiles, t, pendingTurnDiffFile, openedTurn, turnEntryKeys,
     });
+    const isCappedTurn = activeDiffScope === 'turn' && (changedFiles.length > 128
+        || changedFiles.reduce((sum, file) => sum + file.insertions + file.deletions, 0) > 9000);
     const {
         registerSectionRef, handleStackedEntryExpandedChange, handleExpandOrCollapseAll, getLayoutForFile,
         currentLayoutForAllFiles } = useDiffViewStackedViewport({ changedFilePathsKey, effectiveDirectory,
         activeDiffScope, stackedDefaultCollapsedAll, setExpandedFiles, setMountedStackedFiles,
         visible, diffScrollRef, fileSectionRefs, expandedFiles, lastScrollAnchorRef, changedFiles,
-        diffFileLayout, diffLayoutPreference, screenWidth, cancelPendingScrollAlignment,
+        diffFileLayout, diffLayoutPreference, screenWidth, cancelPendingScrollAlignment, turnSelectionKey, turnDiffSettled, isCappedTurn,
     });
     useDiffViewRefresh({ visible, effectiveDirectory, setActiveDirectory, ensureStatus, git, runtimeKey, pendingScrollAnchorRestoreRef, captureScrollAnchor, lastScrollAnchorRef, clearDiffCache, setFileDiffRefreshNonce, setWorkingTreeRevision, fetchStatus, diffScrollRef, fileSectionRefs, fileDiffRefreshNonce });
     useDiffViewNavigation({ visible, activeDiffScope, pendingDiffScope,
@@ -197,7 +200,7 @@ export const DiffView: React.FC<DiffViewProps> = ({
     });
     useDiffViewTurnNavigation({
         visible, activeDiffScope, setDisplayFile, setDisplayFileStaged,
-        shouldPinAfterAlignRef, pendingScrollTargetRef, expandStackedFile, setScrollRequestNonce,
+        shouldPinAfterAlignRef, pendingScrollTargetRef, setExpandedFiles, setScrollRequestNonce,
         pendingTurnDiffFile, setPendingTurnDiffFile, turnDiffSettled, rootDirectory,
         lastTurnDiffs, setOpenedTurn,
     });
@@ -217,7 +220,7 @@ export const DiffView: React.FC<DiffViewProps> = ({
         pendingScrollTargetRef, visible, shouldPinAfterAlignRef,
         setPinnedStackedTarget, pendingScrollFrameRef, pinSelectedFileHeaderToTopOnNavigate, scrollRequestNonce,
     });
-    const isTreeMode = diffFileListMode === 'tree' && !isMobileLayout;
+    const isTreeMode = isCappedTurn || (diffFileListMode === 'tree' && !isMobileLayout);
     const { stackedEntryCount, stackedEntriesPending } = useDiffViewStackedEntries({
         isTreeMode, effectiveDirectory, activeDiffScope, changedFiles, scrollRequestNonce,
     });
@@ -227,7 +230,7 @@ export const DiffView: React.FC<DiffViewProps> = ({
     const {
         treeSelectedFile, handleSelectFileAndScroll, getFileStaged, handleSelectFile,
     } = useDiffViewFileSelection({ isTreeMode, changedFiles, displayFile, expandedFiles, expandStackedFile,
-        cancelPendingScrollAlignment, setDisplayFile, setDisplayFileStaged, diffScrollRef, shouldPinAfterAlignRef,
+        cancelPendingScrollAlignment, setDisplayFile, setDisplayFileStaged, diffScrollRef, shouldPinAfterAlignRef, setExpandedFiles, singleFileOnly: isCappedTurn,
         pendingScrollTargetRef, setScrollRequestNonce, scrollToFile, visible, forcedStaged, displayFileStaged,
     });
     const {
@@ -479,6 +482,7 @@ export const DiffView: React.FC<DiffViewProps> = ({
                 <DiffViewToolbar
                     hasFiles={changedFiles.length > 0}
                     isMobileLayout={isMobileLayout}
+                    singleFileOnly={isCappedTurn}
                     diffFileListMode={diffFileListMode}
                     setDiffFileListMode={setDiffFileListMode}
                     diffWrapLines={diffWrapLines}
@@ -572,7 +576,7 @@ export const DiffView: React.FC<DiffViewProps> = ({
                             <TooltipContent side="bottom" sideOffset={6}>{t('session.githubIssuePicker.actions.refresh')}</TooltipContent>
                         </Tooltip>}
                     </>}
-                    {changedFiles.length > 0 && (
+                    {changedFiles.length > 0 && !isCappedTurn && (
                         <Tooltip>
                             <TooltipTrigger asChild>
                                 <Button

@@ -9,7 +9,7 @@ import { useFileHistory } from '@/hooks/useFileHistory';
 const cleanups: Array<() => void | Promise<void>> = [];
 afterEach(async () => { for (const cleanup of cleanups.splice(0).reverse()) await cleanup(); });
 
-async function fixture() {
+async function fixture(fileCount = 1, captures = ['source-turn'], additions = 1) {
     const dom = new Window({ url: 'http://localhost' });
     const originals = new Map<string, PropertyDescriptor | undefined>();
     const globals = {
@@ -55,22 +55,47 @@ async function fixture() {
     const frame = () => act(async () => { await new Promise<void>(resolve => dom.requestAnimationFrame(() => resolve())); });
     useUIStore.setState({ pendingTurnDiffFile: null, pendingDiffFile: null, pendingDiffScope: null, diffFileListMode: 'flat' });
     useSessionUIStore.setState({ currentSessionId: 'main', currentSessionDirectory: '/repo' });
-    const entry = { entryID: 'add', file: 'probe.txt', status: 'added' as const, additions: 1, deletions: 0 };
+    const entry = { entryID: 'add', file: 'probe.txt', status: 'added' as const, additions, deletions: 0 };
+    const entries = Array.from({ length: fileCount }, (_, index) => index === 0 ? entry : { ...entry, entryID: `add-${index}`, file: `probe-${index}.txt` });
     const readCalls: Array<Parameters<typeof turnDiffClient.read>> = [];
     const bodyCalls: Array<Parameters<typeof turnDiffClient.entry>> = [];
     let failBody = false;
     const read = spyOn(turnDiffClient, 'read').mockImplementation(async (sessionID, turnID, directory) => {
         readCalls.push([sessionID, turnID, directory]);
-        return { version: 2, sequence: 1, revision: 1, sessionID, turnID, entries: [entry] };
+        return { version: 2, sequence: captures.indexOf(turnID) + 1, revision: 1, sessionID, turnID,
+            entries: entries.filter((_, index) => index % captures.length === captures.indexOf(turnID)) };
     });
     const body = spyOn(turnDiffClient, 'entry').mockImplementation(async (...input) => {
         bodyCalls.push(input);
         if (failBody) { failBody = false; throw new Error('Read failed'); }
-        return { ...entry, patch: 'diff --git a/probe.txt b/probe.txt\nBinary files /dev/null and b/probe.txt differ\n' };
+        const selected = entries.find(entry => entry.entryID === input[2])!;
+        return { ...selected, patch: `diff --git a/${selected.file} b/${selected.file}\nBinary files /dev/null and b/${selected.file} differ\n` };
     });
     cleanups.push(() => { read.mockRestore(); body.mockRestore(); });
-    return { render, frame, container, readCalls, bodyCalls, failBody: () => { failBody = true; }, ui: useUIStore };
+    return { render, frame, container, readCalls, bodyCalls, body, failBody: () => { failBody = true; }, ui: useUIStore };
 }
+
+test('scrolling to another entry retains each active body read', async () => {
+    const f = await fixture(2);
+    const complete = new Map<string, () => void>();
+    f.body.mockImplementation(async (_session, _turn, entryID) => {
+        await new Promise<void>(resolve => complete.set(entryID, resolve));
+        return { entryID, file: `${entryID}.txt`, status: 'added', additions: 1, deletions: 0, patch: '' };
+    });
+    const Probe = ({ entries }: { entries: string[] }) => {
+        const history = useFileHistory('source', '/repo', [{ turnID: 'source-turn', revision: 1 }], true,
+            new Set(entries.map(entry => JSON.stringify(['source', 'source-turn', entry]))));
+        return <span>{history.diffs.filter(entry => entry.patch !== undefined).map(entry => entry.entryID).join(',')}</span>;
+    };
+    await f.render(<Probe entries={['add']} />);
+    await f.render(<Probe entries={['add', 'add-1']} />);
+    expect(f.body).toHaveBeenCalledTimes(2);
+    await act(async () => complete.get('add-1')!());
+    expect(f.container.textContent).toBe('add-1');
+    await act(async () => complete.get('add')!());
+    expect(f.container.textContent).toBe('add,add-1');
+    expect(f.body).toHaveBeenCalledTimes(2);
+});
 
 for (const mode of ['wide', 'narrow']) test(`${mode} desktop preserves the source history when navigating from another diff scope`, async () => {
     const f = await fixture();
@@ -84,6 +109,87 @@ for (const mode of ['wide', 'narrow']) test(`${mode} desktop preserves the sourc
     expect(f.bodyCalls.some(call => call.join(':') === 'source:source-turn:add:/repo')).toBe(true);
     expect(f.ui.getState().pendingTurnDiffFile).toBeNull();
     expect(f.container.textContent).toContain('probe.txt');
+});
+
+test('whole-reply navigation retains the collapsed default and manual file expansion', async () => {
+    const f = await fixture(8);
+    const { DiffView } = await import('./DiffView');
+    await f.render(<DiffView diffScope="working" stackedDefaultCollapsedAll />);
+    await f.render(<DiffView diffScope="turn" stackedDefaultCollapsedAll />, () => {
+        f.ui.getState().setPendingTurnDiffFile({ sessionId: 'source', turnId: 'source-turn', directory: '/repo', file: 'probe.txt', overview: true });
+    });
+    await f.frame();
+    expect(f.bodyCalls).toEqual([]);
+    expect(f.ui.getState().diffFileListMode).toBe('flat');
+    expect(f.ui.getState().pendingTurnDiffFile).toBeNull();
+    const header = [...f.container.querySelectorAll<HTMLElement>('[data-diff-virtual-content] [role="button"]')].find(node => node.textContent?.includes('probe-3.txt'))!;
+    await act(async () => header.click());
+    await f.frame();
+    expect(f.bodyCalls.map(call => call[2])).toEqual(['add-3']);
+    await f.render(<DiffView diffScope="turn" stackedDefaultCollapsedAll />, () => {
+        f.ui.getState().setPendingTurnDiffFile({ sessionId: 'source', turnId: 'source-turn', directory: '/repo', file: 'probe.txt', overview: true });
+    });
+    await f.frame();
+    expect(f.container.querySelectorAll('[data-diff-virtual-content] use[href="#oc-arrow-down-s"]')).toHaveLength(1);
+    expect(f.bodyCalls.map(call => call[2])).toEqual(['add-3']);
+});
+
+test('whole-reply navigation retains all captured inputs after opening the panel', async () => {
+    const captures = ['source-turn-a', 'source-turn-b'];
+    const f = await fixture(8, captures);
+    const { DiffView } = await import('./DiffView');
+    await f.render(<DiffView diffScope="working" stackedDefaultCollapsedAll />);
+    await f.render(<DiffView diffScope="turn" stackedDefaultCollapsedAll />, () => {
+        f.ui.getState().setPendingTurnDiffFile({ sessionId: 'source', turnId: 'display-turn', directory: '/repo', file: 'probe.txt', overview: true,
+            fileDiffs: captures.map(turnID => ({ turnID, revision: 1 })) });
+    });
+    await f.frame();
+    expect(f.readCalls.map(call => call[1])).toEqual(captures);
+    expect(f.bodyCalls).toEqual([]);
+    expect(f.ui.getState().pendingTurnDiffFile).toBeNull();
+    await f.frame();
+    expect(f.readCalls.map(call => call[1])).toEqual(captures);
+    expect(f.container.textContent).toContain('probe-7.txt');
+});
+
+for (const [fileCount, additions] of [[129, 1], [2, 4501]]) test(`large reply with ${fileCount} files and ${fileCount * additions} changed lines displays one file`, async () => {
+    const f = await fixture(fileCount, ['source-turn'], additions);
+    const { DiffView } = await import('./DiffView');
+    await f.render(<DiffView diffScope="working" />);
+    await f.render(<DiffView diffScope="turn" />, () => {
+        f.ui.getState().setPendingTurnDiffFile({ sessionId: 'source', turnId: 'source-turn', directory: '/repo', file: 'probe.txt', overview: true });
+    });
+    await f.frame();
+    expect(f.container.querySelectorAll('[data-diff-virtual-content] [role="button"]')).toHaveLength(1);
+    expect(f.bodyCalls.map(call => call[2])).toEqual(['add-1']);
+    expect(f.container.textContent).toContain(`probe-${fileCount - 1}.txt`);
+});
+
+test('a specific file request folds the other open files', async () => {
+    const f = await fixture(4);
+    const { DiffView } = await import('./DiffView');
+    await f.render(<DiffView diffScope="working" />);
+    await f.render(<DiffView diffScope="turn" />, () => {
+        f.ui.getState().setPendingTurnDiffFile({ sessionId: 'source', turnId: 'source-turn', directory: '/repo', file: 'probe.txt', overview: true });
+    });
+    await f.frame();
+    expect(f.container.querySelectorAll('[data-diff-virtual-content] use[href="#oc-arrow-down-s"]')).toHaveLength(4);
+    await f.render(<DiffView diffScope="turn" />, () => {
+        f.ui.getState().setPendingTurnDiffFile({ sessionId: 'source', turnId: 'source-turn', directory: '/repo', file: 'probe-3.txt', entryID: 'add-3' });
+    });
+    await f.frame();
+    expect(f.container.querySelectorAll('[data-diff-virtual-content] use[href="#oc-arrow-down-s"]')).toHaveLength(1);
+});
+
+test('individual-file navigation expands only its requested entry from a collapsed reply', async () => {
+    const f = await fixture(8);
+    const { DiffView } = await import('./DiffView');
+    await f.render(<DiffView diffScope="working" stackedDefaultCollapsedAll />);
+    await f.render(<DiffView diffScope="turn" stackedDefaultCollapsedAll />, () => {
+        f.ui.getState().setPendingTurnDiffFile({ sessionId: 'source', turnId: 'source-turn', directory: '/repo', file: 'probe-3.txt', entryID: 'add-3' });
+    });
+    await f.frame();
+    expect(f.bodyCalls.map(call => call[2])).toEqual(['add-3']);
 });
 
 test('a history body can be retried through the entry error action', async () => {

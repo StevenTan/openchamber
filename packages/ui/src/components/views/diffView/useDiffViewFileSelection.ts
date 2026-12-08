@@ -10,6 +10,8 @@ interface DiffViewFileSelectionOptions {
     displayFile: string | null;
     expandedFiles: Set<string>;
     expandStackedFile: (path: string) => void;
+    setExpandedFiles: React.Dispatch<React.SetStateAction<Set<string>>>;
+    singleFileOnly: boolean;
     cancelPendingScrollAlignment: () => void;
     setDisplayFile: React.Dispatch<React.SetStateAction<string | null>>;
     setDisplayFileStaged: React.Dispatch<React.SetStateAction<boolean>>;
@@ -25,7 +27,7 @@ interface DiffViewFileSelectionOptions {
 
 export function useDiffViewFileSelection({
     isTreeMode, changedFiles, displayFile, expandedFiles, expandStackedFile, cancelPendingScrollAlignment,
-    setDisplayFile, setDisplayFileStaged, diffScrollRef, shouldPinAfterAlignRef, pendingScrollTargetRef,
+    setDisplayFile, setDisplayFileStaged, diffScrollRef, shouldPinAfterAlignRef, pendingScrollTargetRef, setExpandedFiles, singleFileOnly,
     setScrollRequestNonce, scrollToFile, visible, forcedStaged, displayFileStaged,
 }: DiffViewFileSelectionOptions) {
     const getFileStaged = React.useCallback((path: string) => {
@@ -59,7 +61,8 @@ export function useDiffViewFileSelection({
         if (isTreeMode) {
             setDisplayFile(value);
             setDisplayFileStaged(false);
-            expandStackedFile(value);
+            if (singleFileOnly) setExpandedFiles(new Set([value]));
+            else expandStackedFile(value);
             diffScrollRef.current?.scrollTo({ top: 0 });
             return;
         }
@@ -70,7 +73,7 @@ export function useDiffViewFileSelection({
         expandStackedFile(value);
         setScrollRequestNonce((nonce) => nonce + 1);
         scrollToFile(value);
-    }, [cancelPendingScrollAlignment, expandStackedFile, isTreeMode, scrollToFile]);
+    }, [cancelPendingScrollAlignment, expandStackedFile, isTreeMode, scrollToFile, setExpandedFiles, singleFileOnly]);
 
     const stepChangedFile = (event: KeyboardEvent, delta: -1 | 1): boolean | void => {
         if (!visible) return false;

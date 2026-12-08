@@ -78,6 +78,7 @@ import { tooltipsTerminalBrowserI18n } from './tooltips-terminal-browser.i18n';
 import { tooltipsWorkspaceI18n } from './tooltips-workspace.i18n';
 import { tooltipsPanelI18n } from './tooltips-panel.i18n';
 import { tooltipsChatI18n } from './tooltips-chat.i18n';
+import { turnFileChangesI18n } from './turn-file-changes.i18n';
 
 export const dict: Record<I18nKey, string> = {
   'quota.family.zen': 'Zen 模型',
@@ -276,6 +277,7 @@ export const dict: Record<I18nKey, string> = {
   ...tooltipsWorkspaceI18n['zh-TW'],
   ...tooltipsPanelI18n['zh-TW'],
   ...tooltipsChatI18n['zh-TW'],
+  ...turnFileChangesI18n["zh-TW"],
   'terminalView.actions.attachSelection': '附加所選輸出',
   'terminalView.actions.copySelection': '複製所選輸出',
   'terminalView.toast.selectionCopied': '已複製輸出',

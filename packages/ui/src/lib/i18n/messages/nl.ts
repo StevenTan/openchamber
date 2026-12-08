@@ -78,6 +78,7 @@ import { tooltipsPanelI18n } from './tooltips-panel.i18n';
 import { tooltipsChatI18n } from './tooltips-chat.i18n';
 
 import { typographyI18n } from './typography.i18n';
+import { turnFileChangesI18n } from './turn-file-changes.i18n';
 
 export const dict = {
   'quota.family.zen': 'Zen-modellen',
@@ -276,6 +277,7 @@ export const dict = {
   ...tooltipsWorkspaceI18n['nl'],
   ...tooltipsPanelI18n['nl'],
   ...tooltipsChatI18n['nl'],
+  ...turnFileChangesI18n["nl"],
   'terminalView.actions.attachSelection': 'Geselecteerde uitvoer toevoegen',
   'terminalView.actions.copySelection': 'Geselecteerde uitvoer kopiëren',
   'terminalView.toast.selectionCopied': 'Uitvoer gekopieerd',

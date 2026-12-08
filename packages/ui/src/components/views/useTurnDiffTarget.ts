@@ -1,4 +1,5 @@
 import React from 'react';
+import type { TurnDiffReference } from '@openchamber/sdk/agent-backends';
 
 export interface TurnDiffTarget {
     sessionId: string | null;
@@ -6,6 +7,7 @@ export interface TurnDiffTarget {
     directory?: string;
     file?: string;
     entryID?: string;
+    fileDiffs?: TurnDiffReference[];
 }
 type WorkspaceMode = 'working' | 'branch' | 'commit' | 'pr';
 

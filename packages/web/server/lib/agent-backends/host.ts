@@ -70,7 +70,7 @@ export function createAgentBackendHost(options: Options) {
   });
   const identity = createBackendMcpIdentity();
   const owners = new Map<string, BackendID>(storage.catalog.owners());
-  const turnDiffs = createTurnDiffRuntime(options.dataDir, storage);
+  const turnDiffs = createTurnDiffRuntime(options.dataDir, storage, id => history.statuses()[id] !== undefined);
   const skillDirectories = () => options.managedSkills?.()?.skillDirectories() ?? [];
   const backend = createAntigravityBackend({
     ...options,

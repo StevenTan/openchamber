@@ -3,7 +3,7 @@ import type { NewSessionResponse, SessionNotification, ContentBlock } from '@age
 import type { TurnDiffReference } from './turn-diffs.js';
 import type { z } from 'zod';
 import type { ConversationContext } from './conversations/http.js';
-export { recordedTurnDiffSchema, recordedTurnDiffEntrySchema, turnDiffReferenceSchema, type TurnDiffReference } from './turn-diffs.js';
+export { recordedTurnDiffSchema, recordedTurnDiffEntrySchema, turnDiffReferenceSchema, type TurnDiffReference, turnDiffActionResultSchema, type TurnDiffActionResult, fileNodeSchema, type FileNode } from './turn-diffs.js';
 
 export interface AcpTokenUsage {
   input: number;

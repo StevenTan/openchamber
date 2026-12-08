@@ -15,6 +15,9 @@ const getStackedViewDefaultExpandedCount = (fileCount: number): number => {
 interface DiffViewStackedViewportOptions {
     effectiveDirectory: string | undefined;
     activeDiffScope: DiffScope;
+    turnSelectionKey: string;
+    turnDiffSettled: boolean;
+    isCappedTurn: boolean;
     setExpandedFiles: React.Dispatch<React.SetStateAction<Set<string>>>;
     setMountedStackedFiles: React.Dispatch<React.SetStateAction<Set<string>>>;
     diffScrollRef: React.RefObject<HTMLElement | null>;
@@ -32,7 +35,7 @@ interface DiffViewStackedViewportOptions {
 }
 
 export function useDiffViewStackedViewport({
-    changedFilePathsKey, effectiveDirectory, activeDiffScope, stackedDefaultCollapsedAll,
+    changedFilePathsKey, effectiveDirectory, activeDiffScope, stackedDefaultCollapsedAll, turnSelectionKey, turnDiffSettled, isCappedTurn,
     setExpandedFiles, setMountedStackedFiles, visible, diffScrollRef, fileSectionRefs,
     expandedFiles, lastScrollAnchorRef, changedFiles, diffFileLayout, diffLayoutPreference, screenWidth,
     cancelPendingScrollAlignment,
@@ -40,14 +43,17 @@ export function useDiffViewStackedViewport({
     const visibleSyncFrameRef = React.useRef<number | null>(null);
     const stackedStateScopeRef = React.useRef<string | null>(null);
     React.useEffect(() => {
+        if (activeDiffScope === 'turn' && !turnDiffSettled) return;
         const paths = changedFilePathsKey ? changedFilePathsKey.split('\0') : [];
         const pathSet = new Set(paths);
-        const scopeKey = `${effectiveDirectory ?? ''}:${activeDiffScope}:${stackedDefaultCollapsedAll ? 'collapsed' : 'default'}`;
+        const scopeKey = `${effectiveDirectory ?? ''}:${activeDiffScope}:${activeDiffScope === 'turn' ? turnSelectionKey : ''}:${stackedDefaultCollapsedAll ? 'collapsed' : 'default'}`;
         const shouldInitialize = stackedStateScopeRef.current !== scopeKey;
         stackedStateScopeRef.current = scopeKey;
 
         setExpandedFiles((previous) => {
             if (shouldInitialize) {
+                if (activeDiffScope === 'turn') return new Set(stackedDefaultCollapsedAll || isCappedTurn ? []
+                    : changedFiles.filter(file => file.working_dir !== 'D').map(diffEntryKey));
                 const defaultExpandedCount = stackedDefaultCollapsedAll
                     ? 0
                     : getStackedViewDefaultExpandedCount(paths.length);
@@ -82,7 +88,7 @@ export function useDiffViewStackedViewport({
             }
             return changed ? next : previous;
         });
-    }, [activeDiffScope, changedFilePathsKey, effectiveDirectory, stackedDefaultCollapsedAll]);
+    }, [activeDiffScope, changedFilePathsKey, effectiveDirectory, stackedDefaultCollapsedAll, turnSelectionKey, turnDiffSettled, isCappedTurn, changedFiles]);
 
     const syncVisibleStackedFiles = React.useCallback(() => {
         visibleSyncFrameRef.current = null;

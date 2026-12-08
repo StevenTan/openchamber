@@ -1,13 +1,14 @@
 /* oxlint-disable react/only-export-components */
 import React from 'react';
 import type { ProjectRef } from '@/lib/projectContextApi';
+import type { TurnDiffReference } from '@openchamber/sdk/agent-backends';
 
 export type MobileAppActions = {
   /**
    * Open the Changes surface as a modal and (optionally) navigate it to a specific diff.
    * Scope `turn` opens the recorded changes of the selected user message.
    */
-  openChanges: (options?: { diffPath?: string | null; staged?: boolean; scope?: 'turn'; turnId?: string; entryID?: string; directory?: string; sessionId?: string | null }) => void;
+  openChanges: (options?: { diffPath?: string | null; staged?: boolean; scope?: 'turn'; turnId?: string; entryID?: string; directory?: string; sessionId?: string | null; fileDiffs?: TurnDiffReference[] }) => void;
   /** Open the Files surface as a modal. */
   openFiles: () => void;
   openSourceBoard: () => void;

@@ -17,6 +17,7 @@ interface DiffViewToolbarProps {
     children: React.ReactNode;
     hasFiles: boolean;
     isMobileLayout: boolean;
+    singleFileOnly?: boolean;
     diffFileListMode: 'flat' | 'tree';
     setDiffFileListMode: (mode: 'flat' | 'tree') => void;
     diffWrapLines: boolean;
@@ -33,7 +34,7 @@ interface DiffViewToolbarProps {
 export function DiffViewToolbar({
     children, hasFiles, isMobileLayout, diffFileListMode, setDiffFileListMode, diffWrapLines, setDiffWrapLines,
     diffWrapLinesStore, diffHideWhitespace, setDiffHideWhitespace, currentLayoutForAllFiles, handleHeaderLayoutChange,
-    showWalkthroughButton, openWalkthrough,
+    showWalkthroughButton, openWalkthrough, singleFileOnly = false,
 }: DiffViewToolbarProps) {
     const { t } = useI18n();
     const inPanelHeader = useInContextPanelHeader();
@@ -51,7 +52,7 @@ export function DiffViewToolbar({
                 if (!showWalkthroughButton) return null;
                 return { label: t('walkthrough.action.open'), icon: <Icon name="route" className="size-4" />, on: false, select: openWalkthrough };
             case 'tree':
-                if (isMobileLayout) return null;
+                if (isMobileLayout || singleFileOnly) return null;
                 return {
                     label: t('diffView.fileTree.showAsTree'),
                     icon: <Icon name="node-tree" className="size-4" />,

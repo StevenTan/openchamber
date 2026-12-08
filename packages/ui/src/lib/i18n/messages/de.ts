@@ -78,6 +78,7 @@ import { tooltipsPanelI18n } from './tooltips-panel.i18n';
 import { tooltipsChatI18n } from './tooltips-chat.i18n';
 
 import { typographyI18n } from './typography.i18n';
+import { turnFileChangesI18n } from './turn-file-changes.i18n';
 
 export const dict = {
   'quota.family.zen': 'Zen-Modelle',
@@ -276,6 +277,7 @@ export const dict = {
   ...tooltipsWorkspaceI18n['de'],
   ...tooltipsPanelI18n['de'],
   ...tooltipsChatI18n['de'],
+  ...turnFileChangesI18n["de"],
   'common.language.german': 'Deutsch',
   'common.loading': 'Wird geladen...',
   'common.image.loading': 'Bild wird geladen',

@@ -37,6 +37,7 @@ export function readFileEntry(db: SqliteConnection, turnID: string, entryID: str
 }
 
 export function initializeFileHistory(db: SqliteConnection) {
+  db.exec('CREATE TABLE IF NOT EXISTS file_actions (turn_id TEXT PRIMARY KEY, undone INTEGER NOT NULL)');
   db.exec('CREATE TABLE IF NOT EXISTS file_turns (sequence INTEGER PRIMARY KEY AUTOINCREMENT, turn_id TEXT NOT NULL UNIQUE, directory TEXT NOT NULL, revision INTEGER NOT NULL, error TEXT); CREATE TABLE IF NOT EXISTS file_changes (sequence INTEGER PRIMARY KEY AUTOINCREMENT, entry_id TEXT NOT NULL, turn_id TEXT NOT NULL, message_id TEXT NOT NULL, position INTEGER NOT NULL, data TEXT, UNIQUE(entry_id, message_id)); CREATE INDEX IF NOT EXISTS file_change_turn ON file_changes(turn_id, position)');
   if (!db.get("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'turn_diffs'")) return;
   db.transaction(() => {

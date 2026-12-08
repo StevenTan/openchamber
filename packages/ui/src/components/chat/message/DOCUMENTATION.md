@@ -2,6 +2,25 @@
 
 ## Ownership
 
+`TurnFileChangesCard` renders each completed reply's recorded file changes. Its
+header shows the unique file count, complete aggregate line statistics, and
+View changes. The card takes the transcript background with a subtle frame.
+Three file rows show by default; the remainder expands in place. File rows and
+the disclosure row span the card's inner width, including hover and click areas;
+horizontal text spacing belongs to each row.
+Expanding the file list anchors its timeline row before the card grows, so the
+card's top stays in place while the disclosure moves down with the added files.
+View changes opens the reply's complete file collection and retains the
+desktop view's disclosure state; mobile opens the reply's file list.
+Individual file rows fold the other desktop entries and reveal their own entry.
+The header's background opens the same reply view through a transparent button
+behind its presentation layer. File rows and action buttons are separate controls.
+Paths keep their directory prefix muted. Each file opens its recorded diff.
+Only the latest idle reply offers Undo or Reapply, using the host's persisted
+action state. Conflict results list affected paths and state that no workspace
+files changed. Historical cards retain navigation. VS Code omits this surface;
+web, desktop and mobile use the shared card and their existing Changes navigation.
+
 This module owns message bodies, transcript notices, selection menus, quote
 highlights, attachment previews and message exports. `body/` composes message
 actions and renderers. [Message parts](parts/DOCUMENTATION.md) owns individual
