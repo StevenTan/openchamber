@@ -56,7 +56,6 @@ import { createTrackedItemsPersistence } from '../tracked-items/persistence.js';
 import { registerTrackedItemsRoutes } from '../tracked-items/routes.js';
 import { registerOpenChamberSessionRoutes } from '../openchamber-sessions/routes.js';
 import { registerOpenChamberControlRoutes } from '../openchamber-control/routes.js';
-import { registerMarkdownImageGrantRoutes } from '../markdown-image-grants/routes.js';
 import { registerSkillRoutes } from '../opencode/skill-routes.js';
 import { registerPluginRoutes } from '../opencode/plugin-routes.js';
 import { getNpmInfo } from '../npm/npm-registry.js';
@@ -475,15 +474,6 @@ export const createFeatureRoutesRuntime = (dependencies: FeatureRuntimeDependenc
     });
 
     registerOpenChamberControlRoutes(app, { controlService: openChamberControlService, laterPages: laterPagesRuntime });
-
-    registerMarkdownImageGrantRoutes(app, {
-      fsPromises,
-      path,
-      crypto,
-      validateDirectoryPath,
-      buildOpenCodeUrl,
-      getOpenCodeAuthHeaders,
-    });
 
     registerConfigEntityRoutes(app, {
       resolveProjectDirectory,

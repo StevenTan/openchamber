@@ -2786,7 +2786,7 @@ async function main(options: WebUiServerOptions = {}) {
   app.use((req, res, next) => (spacesHost ? spacesHost.middleware(req, res, next) : next()));
   agentToolRuntime.registerQuestionFormRoutes(app, express);
   registerConversationEnvironmentRoutes(app, { readSettings: readSettingsFromDiskMigrated, projects: sanitizeProjectList, resolveDirectory: resolveProjectDirectory });
-  agentBackendHost.registerRoutes(app);
+  agentBackendHost.registerRoutes(app, { fsPromises, path, crypto, validateDirectoryPath, buildOpenCodeUrl, getOpenCodeAuthHeaders });
   registerChatDirectoryRoutes(app, chatDirectoryCleanupRuntime);
   server.prependListener('upgrade', (...args) => { spacesHost?.upgradeHandler(...args); });
   const startSpacesHost = (host: NonNullable<typeof spacesHost>) => {

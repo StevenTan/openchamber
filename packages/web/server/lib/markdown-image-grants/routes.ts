@@ -11,6 +11,7 @@ import type { DirectoryValidation } from '../projects/contracts.js';
 import type { Application } from '../shared/http-contracts.js';
 import type { JsonObject, JsonValue } from '../shared/json-values.js';
 import type { LocalImageInspection, LocalImageInspectionOptions } from './inspect-image.js';
+import type { BackendRegistry } from '../agent-backends/registry.js';
 
 type OutsideFileGrantOptions = NonNullable<Parameters<typeof mintOutsideFileGrant>[1]>;
 
@@ -21,9 +22,10 @@ export interface MarkdownImageGrantDependencies {
   validateDirectoryPath: (directory: string) => Promise<DirectoryValidation>;
   buildOpenCodeUrl: (route: string, prefix: string) => string;
   getOpenCodeAuthHeaders: () => Record<string, string>;
+  backendRegistry: Pick<BackendRegistry, 'ready' | 'forSession'>;
 }
 
-type MessageLookup = Pick<MarkdownImageGrantDependencies, 'buildOpenCodeUrl' | 'getOpenCodeAuthHeaders'> & {
+type MessageLookup = Pick<MarkdownImageGrantDependencies, 'buildOpenCodeUrl' | 'getOpenCodeAuthHeaders' | 'backendRegistry'> & {
   sessionId: string;
   messageId: string;
   directory: string;
@@ -263,7 +265,20 @@ const toolResultImageSources = (message: JsonObject) => {
   return sources;
 };
 
-const fetchMessage = async ({ sessionId, messageId, directory, buildOpenCodeUrl, getOpenCodeAuthHeaders }: MessageLookup) => {
+const fetchMessage = async ({ sessionId, messageId, directory, buildOpenCodeUrl, getOpenCodeAuthHeaders, backendRegistry }: MessageLookup) => {
+  await backendRegistry.ready;
+  const backend = backendRegistry.forSession(sessionId);
+  if (backend.id !== 'opencode') {
+    const message = await backend.conversations({ directory }).message(sessionId, messageId);
+    if (!message) return null;
+    const content: JsonValue[] = message.parts.flatMap((part): JsonValue[] => {
+      if (part.type === 'text') return [{ type: 'text', text: part.text }];
+      if (part.type !== 'tool' || part.state.status === 'pending') return [];
+      return [{ type: 'tool', id: part.callID, name: part.tool, state: { status: part.state.status, input: part.state.input,
+        content: part.state.status === 'completed' ? [{ type: 'text', text: part.state.output }] : [] } }];
+    });
+    return { id: message.info.id, type: message.info.role, content };
+  }
   const url = new URL(buildOpenCodeUrl(
     `/api/session/${encodeURIComponent(sessionId)}/message/${encodeURIComponent(messageId)}`,
     '',
@@ -292,6 +307,7 @@ export const registerMarkdownImageGrantRoutes = (app: Application, dependencies:
     validateDirectoryPath,
     buildOpenCodeUrl,
     getOpenCodeAuthHeaders,
+    backendRegistry,
   } = dependencies;
 
   app.post(
@@ -320,6 +336,7 @@ export const registerMarkdownImageGrantRoutes = (app: Application, dependencies:
           directory: validatedDirectory.directory,
           buildOpenCodeUrl,
           getOpenCodeAuthHeaders,
+          backendRegistry,
         });
         if (!message || message.id !== messageId || message.type !== 'assistant') {
           return res.status(404).json({ error: 'Assistant message not found' });

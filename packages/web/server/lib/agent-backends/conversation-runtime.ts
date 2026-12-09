@@ -59,6 +59,9 @@ export function createConversationRuntime(store: ConversationStorage, notify: (e
       if (message?.info.role !== 'assistant') throw new Error('Active reply not found');
       const error = result.outcome === 'interrupted' ? { type: 'MessageAbortedError', message: 'The running turn was interrupted.' } : result.error;
       publish([
+        ...message.parts.flatMap((part): SyncEvent[] => (part.type === 'text' || part.type === 'reasoning') && part.time?.end === undefined
+          ? [{ type: 'message.part.updated', properties: { sessionID, part: { ...part, time: { start: part.time?.start ?? message.info.time.created, end: completed } } } }]
+          : []),
         { type: 'message.updated', properties: { info: { ...message.info, time: { ...message.info.time, completed }, finish: result.outcome === 'succeeded' ? 'stop' : 'error', ...error && { error } } } },
         { type: 'session.status', properties: { sessionID, status: { type: 'idle' } } },
         { type: 'session.idle', properties: { sessionID, outcome: result.outcome } },

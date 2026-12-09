@@ -11,6 +11,10 @@ the platform release from Google's manifest, checks its SHA-512 digest and place
 it under this backend's `bin` directory. Explicit executable overrides are used as configured. Web, Electron and
 mobile clients use the host routes; the VS Code extension uses OpenCode.
 
+The managed agent enables native `search_web` and `generate_image` tools alongside
+host MCP tools. Generated images remain in the native conversation's artifact
+directory and assistant Markdown uses the shared image authorization routes.
+
 ## Contracts
 
 Antigravity batch deletion uses the catalog's parent and linked-chat relationships
@@ -102,6 +106,8 @@ worker; removing a released session uses the stored record directly.
   `conversation-runtime.ts` records normalized message events and their insertion
   order before publishing them. History reads query these same messages. The latest
   assistant message for each input includes its native token and context measurements.
+  Completing a native reply closes its text and reasoning parts before publishing
+  the completed message, so settled media retains its owning session identity.
   Each admitted input records the selected model and variant for its reply,
   including inputs steered into an active turn.
   User-attached context is stored with its text, identity and metadata as synthetic
@@ -155,8 +161,8 @@ worker; removing a released session uses the stored record directly.
 - The custom main agent uses the supplied MCP servers. OpenChamber's MCP services
   perform approvals; ACP permission callbacks admit the call to those services.
 - The custom agent's system prompt is loaded from `antigravity-agent-prompt.txt`.
-  It describes OpenChamber's task, file, skill, background-command and interaction
-  behavior. Current tool definitions supply invocation names and schemas. Native
+  It describes OpenChamber's task, file, image-generation, skill, background-command
+  and interaction behavior. Current tool definitions supply invocation names and schemas. Native
   default prompt components remain excluded. The server build copies the prompt
   as a runtime text asset. Project rules, the skill catalog and host instructions
   are named context entries before the first user input. Later inputs carry only

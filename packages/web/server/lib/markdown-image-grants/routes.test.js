@@ -39,6 +39,7 @@ const createFixture = async ({ sources, markdown } = {}) => {
   vi.stubGlobal('fetch', fetchMock);
 
   let fullReadCount = 0;
+  const backendRegistry = { ready: Promise.resolve(), forSession: () => ({ id: 'opencode' }) };
   const app = express();
   registerMarkdownImageGrantRoutes(app, {
     fsPromises: {
@@ -56,12 +57,14 @@ const createFixture = async ({ sources, markdown } = {}) => {
       : { ok: false, error: 'Invalid directory' },
     buildOpenCodeUrl: (route) => `http://opencode.test${route}`,
     getOpenCodeAuthHeaders: () => ({ authorization: 'Basic test' }),
+    backendRegistry,
   });
   return {
     app,
     outsideRoot,
     directory,
     fetchMock,
+    backendRegistry,
     fullReadCount: () => fullReadCount,
     root,
     sources: requestedSources,
@@ -79,6 +82,21 @@ const preparePage = (app, directory, callId, sources) => request(app)
   .expect(200);
 
 describe('session image assets', () => {
+  it('authorizes native conversation image references through their owning backend', async () => {
+    const fixture = await createFixture();
+    const source = fixture.sources[0];
+    fixture.backendRegistry.forSession = () => ({ id: 'antigravity', conversations: () => ({ message: async () => ({
+      info: { id: 'msg_1', role: 'assistant' }, parts: [{ type: 'text', text: `![generated](${source})` }],
+    }) }) });
+    const response = await prepare(fixture.app, fixture.directory, [source]);
+    expect(response.body.results[0]).toMatchObject({ source, status: 'ready' });
+    expect(fixture.fetchMock).not.toHaveBeenCalled();
+    const unreferenced = path.join(fixture.outsideRoot, 'other.png');
+    await fs.writeFile(unreferenced, PNG);
+    const denied = await prepare(fixture.app, fixture.directory, [unreferenced]);
+    expect(denied.body.results[0].status).not.toBe('ready');
+  });
+
   it('percent-encodes the directory header on the message fetch', async () => {
     const fixture = await createFixture();
     await prepare(fixture.app, fixture.directory, ['image.png']);

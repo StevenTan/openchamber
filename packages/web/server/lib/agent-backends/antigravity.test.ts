@@ -149,7 +149,9 @@ test('ACP sessions retain streamed history and admit an async answer during a ru
   assert.ok(firstReply?.parts.some(part => part.type === 'tool' && part.state.status === 'completed' && Array.isArray(part.state.metadata?.files)));
   assert.deepEqual(firstTurn.inputs.slice(1).map(input => input.id), ['msg_answer']);
   const steered = await backend.message(session.id, 'msg_answer_assistant');
-  assert.equal(steered?.info.role === 'assistant' && steered.info.modelID, 'fixture');
+  assert.ok(steered?.info.role === 'assistant');
+  assert.equal(steered.info.modelID, 'fixture');
+  assert.equal(steered.parts.find(part => part.type === 'text')?.time?.end, steered.info.time.completed);
   assert.equal(firstReply?.info.role === 'assistant' && firstReply.info.modelID, 'second');
   assert.deepEqual((await backend.messages(session.id, { order: 'asc' })).items.flatMap(item => item.parts.flatMap(part => part.type === 'text' ? [part.text] : [])), ['working', 'working', 'answer']);
   const usageCompleted = new Promise<void>(resolve => { onCompleted = resolve; });

@@ -35,6 +35,7 @@ import { createConversationCatalog } from './conversation-catalog.js';
 import { createConversationInput } from './conversation-input.js';
 import type { createMessageQueueRuntime } from '../message-queue/runtime.js';
 import type { SyncEvent } from '@openchamber/sdk/conversations/events';
+import { registerMarkdownImageGrantRoutes } from '../markdown-image-grants/routes.js';
 
 interface Options {
   dataDir: string;
@@ -143,11 +144,12 @@ export function createAgentBackendHost(options: Options) {
   return {
     backend, registry, stream, input,
     async directoryReferences(backendID?: BackendID) { await backend.ready; return storage.catalog.directoryReferences(backendID); },
-    registerRoutes(app: Application) {
+    registerRoutes(app: Application, imageGrants: Omit<Parameters<typeof registerMarkdownImageGrantRoutes>[1], 'backendRegistry'>) {
       registerSkillCatalogRoute(app, express, { authorize: req => options.tools().authorizeRequest(req), directories: skillDirectories });
       stream.registerRoutes(app);
       registerAgentBackendRoutes(app, express, backend);
       registerConversationRoutes(app, express, { ...conversations, phase: 'native' });
+      registerMarkdownImageGrantRoutes(app, { ...imageGrants, backendRegistry: registry });
     },
     registerConversations(app: Application, requestFetch: typeof fetch) {
       conversationFetch = requestFetch;

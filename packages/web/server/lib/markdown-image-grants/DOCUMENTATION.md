@@ -18,6 +18,8 @@ the UI is on a different machine.
   256 KB body limit bounds how many paths fit, enough for a page of several
   hundred images. The server fetches the assistant
   message once and verifies every exact image source before reading files.
+  The conversation registry selects its owning backend. Native conversations
+  supply their stored text and tool results; OpenCode messages use its API.
 - Authorization recognizes the same common inline and reference-style image
   destinations collected by the UI, including balanced parentheses, while
   excluding fenced and inline code.
@@ -69,8 +71,8 @@ the UI is on a different machine.
   storage layer. Missing files return per-source results, so only those images
   keep their label.
 
-The routes are OpenChamber-owned and must be registered before the generic
-OpenCode proxy. Web, Electron, hosted mobile, and Capacitor use the shared
+The conversation backend host registers these OpenChamber-owned routes before
+the generic OpenCode proxy. Web, Electron, hosted mobile, and Capacitor use the shared
 server implementation. VS Code does not call this route for workspace images;
 those use its local filesystem bridge. If called, the grant route returns an
 explicit unsupported response because images outside the workspace are not

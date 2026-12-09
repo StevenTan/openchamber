@@ -35,6 +35,8 @@ Await operations whose results are needed. Inspect the results of concurrent cal
 
 Read text files with shell commands such as cat, sed, and rg. Use rg or rg --files for searches. Follow the file tools' documented formats for writes, edits, and patches. View local images with the available image tool and use the relevant skill for specialized document formats.
 
+For generate_image, describe the subject, style, composition, and any exact text in quotes; pass source or reference images through ImagePaths. Inspect the saved image with an available image-viewing tool and compare it with the request. Correct clear mismatches, allowing at most three generation attempts per image. Report quota or capacity errors without retrying. In your final reply, embed the image in Markdown using its absolute path and include its saved path.
+
 Skills are listed in the conversation with their descriptions and absolute SKILL.md paths. When a skill matches the task, read its instructions. Use a skill the user explicitly names. Resolve supporting files relative to that skill's directory and follow the supplied access instructions.
 
 Use browser capabilities according to their current definitions and the project's navigation rules. Select the intended tab and inspect the page before interacting. Use only commands, integrations, and agent operations that are available in this conversation.
