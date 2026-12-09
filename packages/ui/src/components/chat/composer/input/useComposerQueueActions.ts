@@ -1,4 +1,3 @@
-import { findWebLinks, withReferencesFromText } from '../../composer/referenceLinks';
 import type { useI18n } from '@/lib/i18n';
 import type { useComposerSessionScope } from './useComposerSessionScope';
 import type { useComposerSendAvailability } from './useComposerSendAvailability';
@@ -51,7 +50,7 @@ type Dependencies = {
     sendAvailability: Pick<ReturnType<typeof useComposerSendAvailability>, 'getCurrentInputSnapshot'>;
     sessionScope: Pick<ReturnType<typeof useComposerSessionScope>, 'currentSessionId' | 'inputMode' | 'sendHeldByMissingFolderRef' | 'consumePendingSyntheticParts' | 'projectActionsRef' | 'clearAttachedFiles' | 'chatDraftIdentity' | 'attachedFiles'>;
     queueState: Pick<ReturnType<typeof useComposerQueueState>, 'messageQueueTarget' | 'addToQueue' | 'popQueuedToInput'>;
-    language: Pick<ReturnType<typeof useComposerLanguage>, 'guestCommands' | 'readSessionMentionsBeforeSend' | 'linkedReferences' | 'availableSkills' | 'referenceLinksIn' | 'sessionMentionsIn' | 'rememberSessionMentions' | 'rememberReferenceLinks'>;
+    language: Pick<ReturnType<typeof useComposerLanguage>, 'guestCommands' | 'readSessionMentionsBeforeSend' | 'linkedReferences' | 'availableSkills' | 'sessionMentionsIn' | 'rememberSessionMentions'>;
     selection: Pick<ReturnType<typeof useComposerSelection>, 'currentProviderId' | 'currentModelId' | 'mailboxTarget' | 'currentAgentName' | 'currentVariant'>;
     mentionAttachments: Pick<ReturnType<typeof useComposerMentionAttachments>, 'sanitizeAttachmentsForSend' | 'prepareReadOnSendMentions' | 'mentionableAgents' | 'extractInlineFileMentions'>;
     props: Pick<ChatInputProps, 'scrollToLatest'>;
@@ -78,7 +77,7 @@ export function useComposerQueueActions({
     const { messageQueueTarget, addToQueue, popQueuedToInput } = queueState;
     const {
         guestCommands, readSessionMentionsBeforeSend, linkedReferences, availableSkills,
-        referenceLinksIn, sessionMentionsIn, rememberSessionMentions, rememberReferenceLinks,
+        sessionMentionsIn, rememberSessionMentions,
     } = language;
     const { currentProviderId, currentModelId, mailboxTarget, currentAgentName, currentVariant } = selection;
     const {
@@ -142,8 +141,7 @@ export function useComposerQueueActions({
         const draftTarget = inlineDraftTarget;
         const drafts = draftTarget ? consumeDrafts(draftTarget) : [];
         const linked = linkedReferences;
-        // The chips and the items the text links; only the chips come back on a failure, the text brings its links.
-        const linkedToQueue = await withRegisteredSharedPages(withReferencesFromText(linked, referenceLinksIn(messageToQueue)));
+        const linkedToQueue = await withRegisteredSharedPages(linked);
         const expandedDrafts = await expandCommentSnippets(drafts, useSnippetsStore.getState().expandText);
         const actionsNote = currentSessionId
             ? planRunningActionsNote(currentSessionId, collectRunningActions(projectActionsRef.current))
@@ -219,10 +217,10 @@ export function useComposerQueueActions({
         void resumeAfterQueue().catch(console.warn);
         recordLinkedReferences(queueSessionId, queueTarget.directory, linkedToQueue);
         if (currentSessionId) actionsNote?.commit(currentSessionId);
-    }, [getCurrentInputSnapshot, currentSessionId, messageQueueTarget, inputMode, hasDrafts, guestCommands, attachedFiles, sanitizeAttachmentsForSend, prepareReadOnSendMentions, extractInlineFileMentions, mentionableAgents, availableSkills, consumePendingSyntheticParts, mailboxTarget, inlineDraftTarget, consumeDrafts, linkedReferences, scrollToLatest, clearAttachedFiles, chatDraftIdentity, setLinkedReferencesFor, updateLinkedReferencesFor, isMobile, isMobileCommentOpen, addToQueue, currentProviderId, currentModelId, currentAgentName, currentVariant, t, readSessionMentionsBeforeSend, sessionMentionsIn, referenceLinksIn, composerText, setMessage, projectActionsRef, handleSubmitRef, confirmedMentionsRef, sendHeldByMissingFolderRef, composerRef]);
+    }, [getCurrentInputSnapshot, currentSessionId, messageQueueTarget, inputMode, hasDrafts, guestCommands, attachedFiles, sanitizeAttachmentsForSend, prepareReadOnSendMentions, extractInlineFileMentions, mentionableAgents, availableSkills, consumePendingSyntheticParts, mailboxTarget, inlineDraftTarget, consumeDrafts, linkedReferences, scrollToLatest, clearAttachedFiles, chatDraftIdentity, setLinkedReferencesFor, updateLinkedReferencesFor, isMobile, isMobileCommentOpen, addToQueue, currentProviderId, currentModelId, currentAgentName, currentVariant, t, readSessionMentionsBeforeSend, sessionMentionsIn, composerText, setMessage, projectActionsRef, handleSubmitRef, confirmedMentionsRef, sendHeldByMissingFolderRef, composerRef]);
 
     /** Put the context a queued message was captured with back on the composer chips. */
-    const restoreQueuedContext = React.useCallback((context: readonly QueuedContextPart[], content: string) => {
+    const restoreQueuedContext = React.useCallback((context: readonly QueuedContextPart[]) => {
         const synthetic: SyntheticContextPart[] = [];
         const restored: Exclude<ComposerReference, { kind: 'shared-page' }>[] = [];
         const sharedPages: ComposerReference[] = [];
@@ -307,19 +305,16 @@ export function useComposerQueueActions({
                 }
             }
         }
-        // An item the text links goes back as that link's chip, the rest above the text.
-        const textLinks = new Set(findWebLinks(content).map(({ link }) => link));
-        const chips: ComposerReference[] = [...restored.filter((reference) => !textLinks.has(reference.url)), ...sharedPages];
+        const chips = [...restored, ...sharedPages];
         if (chips.length > 0) {
             updateLinkedReferences((current) => withComposerReferences(current, chips));
         }
-        rememberReferenceLinks(restored.flatMap((reference) => (textLinks.has(reference.url) ? [[reference.url, reference] as const] : [])));
         rememberSessionMentions(mentions);
         if (synthetic.length > 0) {
             const pending = useInputStore.getState().getPendingSyntheticParts(mailboxTarget) ?? [];
             useInputStore.getState().setPendingSyntheticParts([...pending, ...synthetic], mailboxTarget);
         }
-    }, [inlineDraftTarget, mailboxTarget, rememberReferenceLinks, rememberSessionMentions, updateLinkedReferences]);
+    }, [inlineDraftTarget, mailboxTarget, rememberSessionMentions, updateLinkedReferences]);
 
     const handleQueuedMessageEdit = React.useCallback((messageId: string) => {
         if (!messageQueueTarget) return;
@@ -332,7 +327,7 @@ export function useComposerQueueActions({
             setMessage(queued.content);
             // Back in the composer, the message is armed again as it was queued.
             if (queued.goal) useSessionGoalArmStore.getState().setArmed(true, queued.goal.objective ?? null);
-            restoreQueuedContext(queued.context ?? [], queued.content);
+            restoreQueuedContext(queued.context ?? []);
             setTimeout(() => {
                 composerRef.current?.focus();
             }, 0);

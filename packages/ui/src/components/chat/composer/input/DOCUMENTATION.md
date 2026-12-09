@@ -58,9 +58,10 @@ preferences are inputs to these owners.
 - Mentioned documents and images convert at send or queue time because later
   queue delivery cannot read those sources. Queue capture resolves confirmed
   mentions, snippets and context against what the user saw when typing.
-- Session-link and reference resolution publishes results synchronously to refs
-  so an immediate send sees them. A second send cannot overtake an outstanding
-  resolution, and an unreadable link remains literal text.
+- Session-link resolution publishes results synchronously to refs so an immediate
+  send sees them. A second send cannot overtake an outstanding resolution, and
+  an unreadable session link remains literal text. Repository and tracker links
+  pasted into the composer remain text without reading or attaching their items.
 - Shared-page keys go only to server intake and never remain in queued or sent
   text. A pasted shared page replaces a selection directly; wrapping it as a
   Markdown link could leave its key in the draft.

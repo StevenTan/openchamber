@@ -40,7 +40,6 @@ import { toast } from '@/components/ui';
 import { isVSCodeRuntime } from '@/lib/desktop';
 import { collectRunningActions, planRunningActionsNote } from '../../lib/runningActionsNote';
 import { composerReferenceKey, toContextReference } from '../../composer/composerReferences';
-import { withReferencesFromText } from '../../composer/referenceLinks';
 import { type FormRequest } from '@/lib/opencode/model';
 import { postTrackerSessionStarted } from '@/lib/trackers/sessionStatus';
 import { runGuestCommand } from '@/lib/guests/run-command';
@@ -79,7 +78,7 @@ type Dependencies = {
     sessionLifecycle: Pick<ReturnType<typeof useComposerSessionLifecycle>, 'sessionPhase' | 'autoReviewRunning'>;
     queueState: Pick<ReturnType<typeof useComposerQueueState>, 'messageQueueTarget' | 'takeForSend'>;
     selection: Pick<ReturnType<typeof useComposerSelection>, 'effectiveBtwSelection' | 'currentProviderId' | 'currentModelId' | 'currentAgentName' | 'currentVariant' | 'mailboxTarget'>;
-    language: Pick<ReturnType<typeof useComposerLanguage>, 'readSessionMentionsBeforeSend' | 'guestCommands' | 'availableSkills' | 'linkedReferences' | 'referenceLinksIn' | 'sessionMentionsIn'>;
+    language: Pick<ReturnType<typeof useComposerLanguage>, 'readSessionMentionsBeforeSend' | 'guestCommands' | 'availableSkills' | 'linkedReferences' | 'sessionMentionsIn'>;
     preferences: Pick<ReturnType<typeof useComposerPreferences>, 'isMobile'>;
     expansion: Pick<ReturnType<typeof useComposerExpansion>, 'setExpandedInput'>;
     permissionSettings: Pick<ReturnType<typeof useComposerPermissionSettings>, 'pendingBtwPermissionMode'>;
@@ -122,7 +121,7 @@ export function useComposerSubmission({
     } = selection;
     const {
         readSessionMentionsBeforeSend, guestCommands, availableSkills, linkedReferences,
-        referenceLinksIn, sessionMentionsIn,
+        sessionMentionsIn,
     } = language;
     const { isMobile } = preferences;
     const { setExpandedInput } = expansion;
@@ -418,9 +417,8 @@ export function useComposerSubmission({
 
         const expandedDrafts = await expandCommentSnippets(drafts, useSnippetsStore.getState().expandText);
 
-        const sentComposerText = !queuedOnly && inputSnapshot.hasContent ? inputSnapshot.message : '';
         // A page chip whose link the server is still taking goes out with its id.
-        const linkedReferencesToSend = await withRegisteredSharedPages(withReferencesFromText(linkedReferences, referenceLinksIn(sentComposerText)));
+        const linkedReferencesToSend = await withRegisteredSharedPages(linkedReferences);
 
         const outgoing = buildOutgoingMessage({
             queued: queuedMessagesToSend,

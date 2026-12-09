@@ -1607,33 +1607,14 @@ goes as its own context part (`sessionReferences.ts`, kinds `session` and
 
 ## Linked issues and PRs in the text
 
-A pasted link to an issue, change request or tracker item (`referenceLinks.ts`)
-is read the way the picker reads a chosen item (`resolveReferenceLink` in
-`components/references/resolveComposerReferences.ts`), through the project the
-picker uses, and then draws as a chip where it stands: its number and title.
+Issue, change-request and tracker links pasted into the composer remain literal
+text. Pasting performs no repository or tracker reads and attaches no context.
+The attachment picker and explicit item attachments supply reference context.
 
-- The text decides what is sent, as with session links: each linked item once,
-  after the chips above the composer, as the same context part the picker
-  sends, and the session records it as a linked issue. An item a picker chip
-  already carries keeps the chip's version, so its diff choice stands. A link
-  deleted from the text is not sent. The model reads the link where the user
-  put it. A send waits for a paste still being read, so a quick Enter never
-  sends the link bare; a second Enter meanwhile does nothing.
-- Only a paste that lands in the text reads a link, afresh each time, as the
-  picker does; a large paste that goes as a file reads none. A link
-  typed by hand stays text: typing passes through `/issues/1` on the way to
-  `/issues/12`, and a read per keystroke would attach the wrong item. This
-  holds for an extension's review-portal address too (`urls.resolve`): only a
-  paste asks the extension to convert it, and only a change request comes
-  back as a chip, which opens that change request rather than the portal
-  address. A pasted link read again that now finds no item, or another one,
-  loses its earlier result, including the item a restored queued message
-  attached to it (unless another link in the text still names that item); a
-  failed read keeps it.
-  A link this composer has read before draws as its chip again wherever it reappears
-  (typed or restored), with that read.
-- Editing a queued message puts each item its text links back as that link's
-  chip, the rest above the text.
+- Editing a queued message restores its references as attachments owned by the
+  current draft. Sending or clearing that draft consumes those attachments.
+  Inline reference chips are derived from those attachments, without a separate
+  URL-to-context store.
 - The sent message draws the same chips where the links stand
   (`message/parts/referenceLinkChips.tsx`, from the message's context parts;
   in Markdown mode through `MarkdownLink`, by the link's `href`). A link names
@@ -1649,24 +1630,12 @@ picker uses, and then draws as a chip where it stands: its number and title.
   An item drawn inline leaves the attachment row; one the text does not link,
   or links only inside code, stays there. Both chips open the item in the
   Tracker (`useOpenTrackerItem`), Cmd or Ctrl its page.
-- A link on another host than the project's, or one no account can read, stays
-  text with the picker's attach-failed toast. A link past the project's fork
-  network is read again as a linked item, as the Tracker does. Discussions stay
-  text. A change request goes without its diff, the picker's default.
-- `/btw` and VS Code read no links, as they take no picker chips.
 
 ### Why portal MR links stay with their context
 
 The canonical MR address cannot recover the portal addresses that named it.
 An optional source-link list on the existing MR context keeps that association
 through send and reload, without another resolver, cache or persisted store.
-
-### Why inline chips and not picker chips
-
-The picker's chips sit above the text, apart from the sentence. A pasted link
-is part of the sentence ("compare this with that"); turning it into a chip
-above the composer would cut the sentence apart. The maintainer chose the chip
-in place.
 
 ## Paste routing
 

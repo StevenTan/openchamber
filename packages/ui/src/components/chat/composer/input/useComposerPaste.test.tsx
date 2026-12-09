@@ -85,14 +85,14 @@ describe('useComposerPaste large-text choice', () => {
         offer = state.largeTextPasteOffer;
         const paste = useComposerPaste({
             sessionScope: {
-                inputMode: 'normal', isBtwActive: false, canEdit: true,
+                inputMode: 'normal', canEdit: true,
                 addAttachedFile: async (file) => {
                     attachedFiles.push(file);
                     return attachmentResult;
                 },
             },
             language: {
-                sessionLinkOrigins: [], resolveSessionLinks: async () => {}, readPastedReferenceLinks: async () => {},
+                sessionLinkOrigins: [], resolveSessionLinks: async () => {},
                 pastedSessionIds,
             },
             editorState: { composerRef: editorRef },
