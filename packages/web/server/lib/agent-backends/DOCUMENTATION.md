@@ -14,6 +14,8 @@ mobile clients use the host routes; the VS Code extension uses OpenCode.
 The managed agent enables native `search_web` and `generate_image` tools alongside
 host MCP tools. Generated images remain in the native conversation's artifact
 directory and assistant Markdown uses the shared image authorization routes.
+Each ACP MCP server entry requests `forceAllToolsEager` so the model receives all
+connected MCP tool definitions directly, including on resumed conversations.
 
 ## Contracts
 

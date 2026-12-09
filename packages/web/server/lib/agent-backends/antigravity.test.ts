@@ -332,11 +332,11 @@ test('ACP sessions retain streamed history and admit an async answer during a ru
   await host.backend.wait(injected.id, new AbortController().signal);
   const catalog = (await host.backend.messages(injected.id, { limit: 1 })).items[0]?.parts.flatMap(part => part.type === 'text' ? [JSON.parse(part.text)] : []).flat();
   assert.deepEqual(catalog, [
-    { name: 'openchamber', path: '/api/openchamber/code-mode/mcp' },
-    { name: 'openchamber_commands', path: '/api/openchamber/command-tool/mcp' },
-    { name: 'file', path: '/api/openchamber/file-tool/mcp' },
-    { name: 'browser', path: '/api/openchamber/browser-tool/mcp' },
-    { name: 'request', path: '/api/openchamber/async-question/mcp' },
+    { name: 'openchamber', path: '/api/openchamber/code-mode/mcp', eager: true },
+    { name: 'openchamber_commands', path: '/api/openchamber/command-tool/mcp', eager: true },
+    { name: 'file', path: '/api/openchamber/file-tool/mcp', eager: true },
+    { name: 'browser', path: '/api/openchamber/browser-tool/mcp', eager: true },
+    { name: 'request', path: '/api/openchamber/async-question/mcp', eager: true },
   ]);
   await host.backend.send(injected.id, { id: 'msg_skill_catalog', text: 'skill catalog', files: [], context: [] });
   await host.backend.wait(injected.id, new AbortController().signal);

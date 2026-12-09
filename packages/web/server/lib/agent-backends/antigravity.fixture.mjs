@@ -81,7 +81,7 @@ const connection = new AgentSideConnection(client => ({
       return { stopReason: 'end_turn' };
     }
     const text = command === 'mcp-catalog'
-      ? JSON.stringify(sessions.get(input.sessionId).mcpServers.map(server => ({ name: server.name, path: new URL(server.url).pathname })))
+      ? JSON.stringify(sessions.get(input.sessionId).mcpServers.map(server => ({ name: server.name, path: new URL(server.url).pathname, eager: server._meta?.antigravity?.forceAllToolsEager })))
       : input.prompt.filter(part => part.type === 'text').map(part => part.text).join('');
     if (text === 'usage') {
       mkdirSync(path.dirname(usagePath), { recursive: true });

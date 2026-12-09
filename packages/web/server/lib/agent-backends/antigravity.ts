@@ -176,13 +176,14 @@ export function createAntigravityBackend(options: Options) {
       loaded.delete(id);
     }
   };
+  const mcpServers = (sessionID: string) => options.mcpServers(sessionID).map(server => ({ ...server, _meta: { antigravity: { forceAllToolsEager: true } } }));
   const withSession = async <T>(session: AcpConversation, operation: (acp: ClientSideConnection) => Promise<T>): Promise<T> => {
     const acp = await connect();
     inUse.set(session.id, (inUse.get(session.id) ?? 0) + 1);
     try {
       if (!loaded.has(session.id)) {
         const selected = session.config.filter(option => option.category === 'model' || option.category === 'thought_level');
-        const state = await acp.loadSession({ sessionId: session.nativeID, cwd: session.directory, mcpServers: options.mcpServers(session.id) });
+        const state = await acp.loadSession({ sessionId: session.nativeID, cwd: session.directory, mcpServers: mcpServers(session.id) });
         session.config = state.configOptions ?? [];
         for (const category of ['model', 'thought_level']) {
           const option = selected.find(item => item.category === category);
@@ -205,7 +206,7 @@ export function createAntigravityBackend(options: Options) {
     if (draft) return withSession(draft, async () => draft);
     const id = requestedID ?? `ses_ag_${randomUUID().replaceAll('-', '')}`;
     const acp = await connect();
-    const native = await acp.newSession({ cwd: directory, mcpServers: options.mcpServers(id) });
+    const native = await acp.newSession({ cwd: directory, mcpServers: mcpServers(id) });
     const now = Date.now();
     const session: StoredConversation = { id, nativeID: native.sessionId, directory, title: 'New session', created: now, updated: now, draft: true, config: native.configOptions ?? [], turns: [], forms: [] };
     conversations.set(id, session);
