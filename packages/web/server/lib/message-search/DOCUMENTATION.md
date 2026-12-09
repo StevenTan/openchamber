@@ -87,6 +87,8 @@ overlays before the file closes under them.
 - `sqlite.ts` opens the builtin SQLite (`node:sqlite` on Node and Electron,
   `bun:sqlite` on Bun). No dependency; without either the runtime reports
   itself unavailable and the route answers 503.
+  Transactions use deferred mode by default; an explicit `immediate` mode
+  acquires the write transaction before executing its callback.
 - `store.ts` owns the file `<dataDir>/message-search.sqlite`: `sessions`,
   `messages`, and an external-content FTS5 index with the trigram tokenizer
   (any 3+ characters inside a word, any script, case-insensitive). The schema

@@ -113,9 +113,14 @@ test('staged history edits survive restart and commit native and display history
   const storage = createConversationStorage(directory);
   const history = createAntigravityHistoryFixture(storage);
   const session: StoredConversation = { id: 'ses_ag_rewind', nativeID: 'native-rewind', directory, title: 'Rewind', created: 1, updated: 2, draft: false, config: [], forms: [], turns: [] };
+  const context = [
+    { id: 'quote_1', text: 'Quoted selection', metadata: { openchamberContext: { kind: 'chat-quote', quote: 'Quoted selection', text: '' } } },
+    { id: 'terminal_1', text: 'Selected output', metadata: { openchamberContext: { kind: 'terminal', terminalId: 'terminal', terminalLabel: 'Terminal', startLine: 1, endLine: 1, output: 'Selected output' } } },
+  ];
   for (let index = 0; index < 3; index++) history.save(session, {
     id: `user_${index}`, assistantID: `assistant_${index}`, modelID: 'model', text: `Prompt ${index}`, files: [],
     created: index, completed: index + 1, updates: [], followups: [],
+    inputContext: index === 1 ? context : [],
   });
   const nativeFile = path.join(directory, 'agent-backends', 'antigravity', 'profile', 'antigravity-acp', 'conversations', `${session.nativeID}.db`);
   await fs.mkdir(path.dirname(nativeFile), { recursive: true });
@@ -135,16 +140,27 @@ test('staged history edits survive restart and commit native and display history
   const make = () => createAntigravityBackend({ runtime: createConversationRuntime(storage), storage, dataDir: directory, turnDiffs: { begin: async () => {}, finish: async () => {}, remove: async () => {} }, environment: () => process.env, mcpServers: () => [], reassignSession: () => {}, initializeSession: async () => {}, readInstructions: async () => [], publish: event => events.push(event), publishForm: () => {} });
   const backend = make();
   assert.deepEqual(await backend.stageRevert(session.id, 'user_1'), { messageID: 'user_1' });
-  assert.equal((await backend.messages(session.id, {})).items.length, 6);
+  assert.equal((await backend.messages(session.id, {})).items.length, 8);
   assert.equal(native.prepare('SELECT COUNT(*) AS count FROM steps').get()?.count, 6);
   await backend.clearRevert(session.id);
   assert.equal((await backend.get(session.id)).revert, undefined);
-  await backend.stageRevert(session.id, 'user_1');
+  assert.deepEqual(await backend.stageRevert(session.id, 'quote_1'), { messageID: 'quote_1' });
+  await backend.clearRevert(session.id);
+  await assert.rejects(backend.stageRevert(session.id, 'assistant_1'), /Rewind requires/);
+  await backend.stageRevert(session.id, 'terminal_1');
   await backend.close();
   const reopened = make();
   t.after(async () => { await reopened.close(); storage.close(); });
-  assert.deepEqual((await reopened.get(session.id)).revert, { messageID: 'user_1' });
-  await reopened.commitRevert(session.id);
+  assert.deepEqual((await reopened.get(session.id)).revert, { messageID: 'terminal_1' });
+  native.exec('BEGIN IMMEDIATE');
+  await assert.rejects(reopened.commitRevert(session.id), { errcode: 5 });
+  assert.equal((await reopened.messages(session.id, {})).items.length, 8);
+  assert.equal(native.prepare('SELECT COUNT(*) AS count FROM steps').get()?.count, 6);
+  assert.deepEqual((await reopened.get(session.id)).revert, { messageID: 'terminal_1' });
+  const commitError = reopened.commitRevert(session.id).then(() => undefined, error => error);
+  await new Promise<void>(resolve => setImmediate(resolve));
+  native.exec('ROLLBACK');
+  assert.equal(await commitError, undefined);
   assert.deepEqual((await reopened.messages(session.id, { order: 'asc' })).items.map(item => item.info.id), ['user_0', 'assistant_0']);
   assert.equal((await reopened.get(session.id)).nativeID, session.nativeID);
   assert.equal((await reopened.get(session.id)).revert, undefined);
@@ -154,6 +170,7 @@ test('staged history edits survive restart and commit native and display history
   assert.equal(await fs.readFile(file, 'utf8'), 'Current workspace content');
   const committed = events.find(event => event.type === 'reverted');
   assert.ok(committed?.type === 'reverted');
+  assert.equal(committed.messageID, 'quote_1');
   assert.equal(antigravityEvents(committed)[0]?.type, 'session.revert.committed');
   await reopened.stageRevert(session.id, 'user_0');
   const executable = path.join(directory, 'agy');

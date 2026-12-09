@@ -25,7 +25,7 @@ export interface SqliteConnection {
   iterate(sql: string, params?: SQLInputValue[]): IterableIterator<SqliteRow>;
   get(sql: string, params?: SQLInputValue[]): SqliteRow | null;
   run(sql: string, params?: SQLInputValue[]): void;
-  transaction<T>(work: () => T): T;
+  transaction<T>(work: () => T, mode?: 'immediate'): T;
   close(): void;
 }
 
@@ -51,8 +51,8 @@ const wrap = (db: SqliteDatabase, prepare: (sql: string) => SqliteStatement): Sq
     run: (sql, params = []) => {
       statement(sql).run(...params);
     },
-    transaction: <T>(work: () => T) => {
-      db.exec('BEGIN');
+    transaction: <T>(work: () => T, mode?: 'immediate') => {
+      db.exec(mode === 'immediate' ? 'BEGIN IMMEDIATE' : 'BEGIN');
       try {
         const result = work();
         db.exec('COMMIT');

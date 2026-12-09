@@ -219,9 +219,14 @@ worker; removing a released session uses the stored record directly.
 - Session creation applies the host's default approval mode. Draft submission
   awaits the selected mode before dispatching the first prompt.
 - History edits use the shared stage, clear and commit routes. Antigravity stores
-  the staged user-message boundary in host metadata. Commit closes that native
-  worker, truncates its SQLite steps and generation metadata together with the
+  the staged message boundary in host metadata. A boundary can be a user message
+  or one of its recorded context IDs; commit removes the owning input and its
+  attached context together. Commit closes that native worker and acquires an
+  immediate write transaction before truncating its SQLite steps and generation metadata together with the
   host display history, and reloads the same native identity on the next prompt.
+  SQLite busy errors wait asynchronously in 25 ms intervals for up to 2 seconds
+  while the worker releases the database. Each attempt reacquires the session
+  database; a failed attempt retains both histories and the staged edit.
   Rewinding an input added during a running turn retains the earlier portion of
   that turn using its input and reply identities and native input indices.
   Workspace files and recorded file diffs stay unchanged. OpenCode delegates

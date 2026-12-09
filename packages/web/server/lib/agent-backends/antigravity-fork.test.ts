@@ -233,7 +233,7 @@ test('native forks copy history and file diffs with independent identities and l
   assert.equal(retained.length, 8);
   assert.equal(retained.at(-2)?.parts.some(part => part.type === 'text' && part.text === 'Quoted sourceworking'), true);
   assert.equal(retained.some(record => record.info.role === 'synthetic' && record.info.text === 'Follow-up quote'), false);
-  await backend.stageRevert(source.id, 'steering');
+  await backend.stageRevert(source.id, 'followup_quote');
   await backend.commitRevert(source.id);
   const original = await backend.turn(source.id, 'running');
   assert.ok(original);

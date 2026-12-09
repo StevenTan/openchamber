@@ -3,6 +3,8 @@ import type { SqliteConnection } from '../message-search/sqlite.js';
 import { OpenChamberControlError } from '../openchamber-control/error.js';
 import { parseProto } from './vendor/protobuf.js';
 import type { AcpTurn } from '@openchamber/sdk/agent-backends';
+import type { ConversationStorage } from './conversation-storage.js';
+import { setTimeout as wait } from 'node:timers/promises';
 
 export function rewindAntigravityHistory(db: SqliteConnection, nativePath: string, messageID: string, forkNoticeID?: string) {
   const row = z.object({ sequence: z.number(), data: z.string() }).parse(db.get(`SELECT sequence, data FROM turns WHERE EXISTS
@@ -41,9 +43,21 @@ export function rewindAntigravityHistory(db: SqliteConnection, nativePath: strin
         db.run('DELETE FROM turns WHERE sequence > ?', [row.sequence]);
         db.run('UPDATE turns SET data = ?, summary = ? WHERE sequence = ?', [JSON.stringify(turn), JSON.stringify(turn), row.sequence]);
       }
-    });
+    }, 'immediate');
   } finally {
     db.exec('DETACH DATABASE native_history');
   }
   return { messageID: cutoff, forkNotice };
+}
+
+export async function commitAntigravityHistory(storage: ConversationStorage, sessionID: string, nativePath: string, messageID: string, forkNoticeID: string) {
+  const deadline = performance.now() + 2000;
+  for (;;) {
+    try {
+      return storage.session(sessionID, db => rewindAntigravityHistory(db, nativePath, messageID, forkNoticeID));
+    } catch (error) {
+      if (!z.object({ errcode: z.literal(5) }).safeParse(error).success || performance.now() >= deadline) throw error;
+      await wait(25);
+    }
+  }
 }

@@ -24,7 +24,7 @@ import type { MessageListOptions } from '@openchamber/sdk/conversations/http';
 import type { ConversationStorage } from './conversation-storage.js';
 import { acpSession } from '@openchamber/sdk/conversations/antigravity';
 import { instructionUpdateForInput } from './antigravity-instructions.js';
-import { rewindAntigravityHistory } from './antigravity-history.js';
+import { commitAntigravityHistory } from './antigravity-history.js';
 import { OpenChamberControlError } from '../openchamber-control/error.js';
 import { copyAntigravityDatabase, copyAntigravityHistory, FORK_NOTICE } from './antigravity-fork.js';
 import type { ConversationRuntime } from './conversation-runtime.js';
@@ -226,8 +226,8 @@ export function createAntigravityBackend(options: Options) {
       await acp.closeSession({ sessionId: session.nativeID });
       loaded.delete(id);
     }
-    const reverted = options.storage.session(id, db => rewindAntigravityHistory(db,
-      path.join(root, 'profile', 'antigravity-acp', 'conversations', `${session.nativeID}.db`), boundary.messageID, `msg_fork_notice_${id}`));
+    const reverted = await commitAntigravityHistory(options.storage, id,
+      path.join(root, 'profile', 'antigravity-acp', 'conversations', `${session.nativeID}.db`), boundary.messageID, `msg_fork_notice_${id}`);
     const notice = reverted.forkNotice && { id: reverted.forkNotice, text: FORK_NOTICE, description: 'Fork notice' };
     if (notice) options.runtime.stageContext(id, notice);
     session.turns = history().summaries(id);
@@ -506,7 +506,11 @@ export function createAntigravityBackend(options: Options) {
       const session = await get(id);
       await prompts.get(id);
       const message = history().message(id, messageID);
-      if (message?.info.role !== 'user') throw new OpenChamberControlError('Rewind requires a user message', 400);
+      if (message?.info.role !== 'user' && !options.storage.readSession(id, db => db.get(`SELECT 1 FROM turns,
+        json_each(turns.data, '$.inputs') AS input, json_each(input.value, '$.contextIDs') AS context
+        WHERE context.value = ? LIMIT 1`, [messageID]))) {
+        throw new OpenChamberControlError('Rewind requires a user message or its attached context', 400);
+      }
       session.revert = { messageID };
       await save(session);
       options.publish({ type: 'session', session });
