@@ -42,6 +42,8 @@ test('managed requests share directory-scoped transport and recover pending card
   try {
     const standard = createConversationHttpClient('opencode', createOpenCodeBackend().runtime);
     const native = createAntigravityAdapter();
+    await native.client.viewSession(form.sessionID, 42, '/repo');
+    expect(calls.pop()).toEqual({ path: '/api/conversations/ses_ag_native/view', directory: '/repo', method: 'POST', body: { idle: 42 } });
     expect(await standard.listPendingForms()).toEqual({ data: [], unavailableBackends: [] });
     expect(calls).toHaveLength(0);
     expect(await native.runtime.listPendingForms({ directories: ['/repo/', '/repo'] })).toEqual({ data: [form], unavailableBackends: [] });

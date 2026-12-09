@@ -33,6 +33,7 @@ export const conversationClient: ConversationClient = {
   captureSessionCleanup: (directory, runtimeKey, backendID) => getAgentBackend(backendID ?? 'opencode').client.captureSessionCleanup(directory, runtimeKey),
   deleteSession: (id, directory) => getSessionBackend(id).client.deleteSession(id, directory),
   renameSession: (id, title, directory) => getSessionBackend(id).client.renameSession(id, title, directory),
+  viewSession: (id, idle, directory) => getSessionBackend(id).client.viewSession(id, idle, directory),
   getSessionMessages: (id, options, directory) => getSessionBackend(id).client.getSessionMessages(id, options, directory),
   getSessionMessage: (id, messageID, directory) => getSessionBackend(id).client.getSessionMessage(id, messageID, directory),
   getToolContentMessage: (id, messageID, directory) => getSessionBackend(id).client.getToolContentMessage(id, messageID, directory),

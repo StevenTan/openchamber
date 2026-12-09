@@ -68,8 +68,8 @@ export function createAntigravityBackend(options: Options) {
     const history = createAntigravityStorage(options.storage);
     storage = history;
     for (const session of history.sessions()) {
-      history.save(session);
       session.turns = history.summaries(session.id);
+      history.save(session);
       conversations.set(session.id, session);
       options.registerSession?.(session.id);
     }
@@ -477,6 +477,12 @@ export function createAntigravityBackend(options: Options) {
       options.publish({ type: 'session', session });
     },
     async rename(id: string, title: string) { const session = await get(id); session.title = title; options.storage.catalog.change(id, acpSession(session), { title }); await save(session); options.publish({ type: 'session', session }); },
+    async view(id: string, idle: number) {
+      const session = await get(id);
+      session.viewed = Math.max(session.viewed ?? 0, idle);
+      await save(session);
+      options.publish({ type: 'session', session });
+    },
     archive: {
       async setArchived(id: string, archived: boolean) {
         const session = await get(id);

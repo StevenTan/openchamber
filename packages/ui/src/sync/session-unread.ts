@@ -2,7 +2,7 @@
 import { useCallback } from "react"
 import { z } from "zod"
 import { compact, type Metadata, type Session } from "@/lib/opencode/model"
-import { opencodeClient } from "@/lib/opencode/client"
+import { conversationClient } from "@/lib/agent/active"
 import { getRuntimeKey } from "@/lib/runtime-switch"
 import { resolveGlobalSessionDirectory, useGlobalSessionsStore } from "@/stores/useGlobalSessionsStore"
 import { requestSessionMetadataUpdate } from "./session-archive-batch"
@@ -153,7 +153,7 @@ export const markSessionsUnreadSeen = (sessionIds: Iterable<string>, options: Ma
 
   for (const { session, idle } of views) {
     const sessionId = session.id
-    void opencodeClient.viewSession(sessionId, idle, session.directory)
+    void conversationClient.viewSession(sessionId, idle, session.directory)
       .catch((error) => {
         console.warn("[session-unread] failed to record a view", error)
         if (runtimeKey !== getRuntimeKey()) return

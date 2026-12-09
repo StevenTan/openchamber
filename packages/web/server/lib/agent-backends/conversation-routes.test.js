@@ -8,6 +8,7 @@ import express from 'express';
 import { createOpenCodeClient } from '../openchamber-sessions/opencode-client.js';
 import { createAntigravityBackend } from './antigravity.js';
 import { createAntigravityAdapter } from './antigravity-adapter.js';
+import { antigravityEvents } from './antigravity-events.js';
 import { createOpenCodeAdapter } from './opencode-adapter.js';
 import { createBackendRegistry } from './registry.js';
 import { registerConversationRoutes } from './conversation-routes.js';
@@ -30,6 +31,7 @@ test('conversation HTTP normalizes both backends and adopts the prepared native 
   const owners = new Map();
   const delivered = Promise.withResolvers();
   const cancellation = Promise.withResolvers();
+  const nativeEvents = [];
   const storage = createConversationStorage(directory);
   let queue;
   const native = createAntigravityBackend({
@@ -37,6 +39,7 @@ test('conversation HTTP normalizes both backends and adopts the prepared native 
     dataDir: directory, initializeSession: async () => {}, readInstructions: async () => [],
     environment: () => process.env, mcpServers: () => [], reassignSession: () => {},
     publish: event => {
+      if (event.type === 'session') nativeEvents.push(...antigravityEvents(event));
       if (event.type === 'turn') queue?.sessionStatus(event.sessionID, event.turn.completed ? 'idle' : 'busy');
       if (event.type !== 'turn' || !event.turn.completed) return;
       const record = storage.message(event.sessionID, event.turn.inputs.at(-1).id);
@@ -72,7 +75,7 @@ test('conversation HTTP normalizes both backends and adopts the prepared native 
     if (req.path === '/api/session/active') return statusFailure ? res.status(503).json({ _tag: 'ServiceUnavailableError', message: 'Statuses unavailable' }) : res.json({ data: standardBusy ? { [wire.id]: { type: 'running' } } : {} });
     if (req.path.endsWith('/inbox')) return res.json({ data: nativeInbox });
     if (req.path.includes('/inbox/') && req.method === 'DELETE') { nativeInbox = nativeInbox.filter(item => item.id !== req.path.split('/').at(-1)); return res.status(204).end(); }
-    if (/\/(model|agent)$/.test(req.path) && req.method === 'POST') return res.status(204).end();
+    if (/\/(model|agent|view)$/.test(req.path) && req.method === 'POST') return res.status(204).end();
     if (req.path === '/api/config') return res.json([{ type: 'document', info: { default_agent: 'build', model: 'codex/gpt' } }, { type: 'document', info: { default_agent: 'codex' } }]);
     if (req.path === '/api/form' || req.path === '/api/permission/request') {
       if (pendingFailure) return res.status(503).json({ _tag: 'ServiceUnavailableError', message: 'Pending requests unavailable' });
@@ -203,6 +206,9 @@ test('conversation HTTP normalizes both backends and adopts the prepared native 
   assert.equal(messages.cursor.next, 'more');
   assert.equal(calls.findLast(call => call.path.endsWith('/message')).query.order, 'asc');
   assert.equal((await request(`${root}/${standard.id}/message/msg_standard`)).info.role, 'user');
+  await request(`${root}/${standard.id}/view${folder}`, 'POST', { idle: 4 });
+  assert.equal(calls.at(-1).path, `/api/session/${standard.id}/view`);
+  assert.deepEqual(calls.at(-1).body, { idle: 4 });
   const control = createOpenChamberControlService({
     backendRegistry: registry, readSettingsFromDiskMigrated: async () => ({}), sanitizeProjects: () => [],
     buildOpenCodeUrl: route => `http://127.0.0.1:${upstreamServer.address().port}${route}`, getOpenCodeAuthHeaders: () => ({}),
@@ -213,6 +219,15 @@ test('conversation HTTP normalizes both backends and adopts the prepared native 
   const context = await request(`${root}/${created.id}/context`, 'POST', { text: 'Context: ' });
   await request(`${root}/${created.id}/prompt`, 'POST', { id: 'msg_native', text: 'Hello', files: [], context, agents: [], skills: [{ id: 'http-skill' }] });
   await native.wait(created.id, new AbortController().signal);
+  const finished = await request(`${root}/${created.id}`);
+  assert.equal(finished.time.idle, (await native.get(created.id)).turns.at(-1).completed);
+  assert.ok(Number.isFinite(finished.time.idle));
+  assert.equal(finished.time.viewed, undefined);
+  await request(`${root}/${created.id}/view`, 'POST', { idle: finished.time.idle });
+  const viewed = await request(`${root}/${created.id}`);
+  assert.equal(viewed.time.viewed, finished.time.idle);
+  assert.equal(viewed.time.updated, finished.time.updated);
+  assert.ok(nativeEvents.some(event => event.type === 'session.patched' && event.properties.sessionID === created.id && event.properties.patch.time?.viewed === finished.time.idle));
   const history = await request(`${root}/${created.id}/message`);
   assert.deepEqual(history.items.map(item => item.info.role), ['assistant', 'user', 'synthetic', 'synthetic']);
   assert.ok(history.items[0].parts[0].text.startsWith('Context: Skill: http-skill'));

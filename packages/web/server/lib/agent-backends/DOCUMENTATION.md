@@ -42,6 +42,12 @@ worker; removing a released session uses the stored record directly.
 - Both adapters use the SDK's shared projections for HTTP records and the UI's
   event contracts. OpenCode transport retains owned-state overlays, hidden-session
   filtering, space routing and message-part shells.
+- Session `time.idle` identifies the latest completed turn. Antigravity derives
+  it from the stored turn's completion and persists `viewed` in its session
+  metadata. `POST /api/conversations/:id/view` records the completion the client
+  saw through the owning backend, keeps viewed time monotonic and publishes a
+  session patch without changing update-time ordering. OpenCode delegates the
+  operation to its native session view endpoint.
 - A prepared native session belongs to a draft and becomes the first conversation
   when sent. Its ACP configuration supplies the model and thinking-level catalog.
 - The host registry selects an adapter from the shared conversation index. Its

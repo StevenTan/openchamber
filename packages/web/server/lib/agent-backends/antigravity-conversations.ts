@@ -61,6 +61,7 @@ export function createAntigravityConversations(backend: ReturnType<typeof create
     get: async id => acpSession(await backend.get(id)),
     remove: id => backend.remove(id),
     rename: (id, title) => backend.rename(id, title),
+    view: (id, idle) => backend.view(id, idle),
     messages: (id, input) => backend.messages(id, input),
     async message(id, messageID) {
       const message = await backend.message(id, messageID);

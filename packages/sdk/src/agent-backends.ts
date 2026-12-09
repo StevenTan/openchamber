@@ -75,6 +75,7 @@ export interface AcpConversation {
   title: string;
   created: number;
   updated: number;
+  viewed?: number;
   draft: boolean;
   config: NonNullable<NewSessionResponse['configOptions']>;
   turns: AcpTurn[];

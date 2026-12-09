@@ -43,6 +43,9 @@ Bootstrap disposal, stream reconnect and the watchdog share recovery state for t
 
 ## Invariants
 
+- Unread activity compares the server's completed-turn timestamp with the
+  completion last viewed. View writes use the conversation's owning backend and
+  retain that observed timestamp, so another completed turn remains unread.
 - Confirmed session deletion requests managed chat-directory cleanup from the
   host. The server decides whether any backend still references the directory;
   unloaded, partial or stale client lists cannot authorize file deletion.

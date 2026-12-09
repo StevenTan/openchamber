@@ -57,6 +57,9 @@ selection and temporary scoped operations observe the same directory.
   events and persisted records establish runtime-scoped ownership. Operations
   on a known session use its owning backend even when another backend is selected.
   Persisted records without `backendID` belong to OpenCode.
+- Viewing a completed turn records its idle timestamp through the session's
+  owning backend. Managed clients use the shared conversation view route;
+  VS Code delegates to OpenCode's SDK.
 - OpenChamber supplies the workspace catalog and filesystem location. Antigravity's
   model catalog belongs to its draft or native conversation and does not replace
   OpenCode's provider configuration. VS Code uses OpenCode alone.

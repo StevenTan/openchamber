@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { AcpConversationEvent } from '@openchamber/sdk/agent-backends';
+import { acpSession } from '@openchamber/sdk/conversations/antigravity';
 import { createAntigravityBackend } from './antigravity.js';
 import { createBackendMcpIdentity } from './mcp-identity.js';
 import { EventEmitter, once } from 'node:events';
@@ -145,6 +146,10 @@ test('ACP sessions retain streamed history and admit an async answer during a ru
   await assert.rejects(fs.stat(path.join(directory, 'turn-diffs', session.id, 'active', 'msg_first')));
   const firstTurn = await backend.turn(session.id, 'msg_first');
   assert.ok(firstTurn);
+  assert.ok(firstTurn.completed !== undefined);
+  assert.equal(acpSession(session).time.idle, firstTurn.completed);
+  await backend.view(session.id, firstTurn.completed);
+  assert.equal(acpSession(session).time.viewed, firstTurn.completed);
   const firstReply = await backend.message(session.id, firstTurn.inputs[0]?.assistantID ?? '');
   assert.ok(firstReply?.parts.some(part => part.type === 'tool' && part.state.status === 'completed' && Array.isArray(part.state.metadata?.files)));
   assert.deepEqual(firstTurn.inputs.slice(1).map(input => input.id), ['msg_answer']);
@@ -156,6 +161,8 @@ test('ACP sessions retain streamed history and admit an async answer during a ru
   assert.deepEqual((await backend.messages(session.id, { order: 'asc' })).items.flatMap(item => item.parts.flatMap(part => part.type === 'text' ? [part.text] : [])), ['working', 'working', 'answer']);
   const usageCompleted = new Promise<void>(resolve => { onCompleted = resolve; });
   await backend.send(session.id, { id: 'msg_measurement', text: 'working', files: [], context: [] });
+  assert.equal(acpSession(await backend.get(session.id)).time.idle, firstTurn.completed);
+  assert.equal(storage.catalog.get(session.id)?.time.idle, firstTurn.completed);
   await backend.model(session.id, 'second');
   await backend.send(session.id, { id: 'msg_usage', text: 'usage', files: [], context: [] });
   await usageCompleted;
@@ -366,6 +373,15 @@ test('ACP sessions retain streamed history and admit an async answer during a ru
   const reopened = make();
   cleanups.push(() => reopened.close());
   assert.deepEqual((await reopened.get(session.id)).turns, session.turns);
+  const restored = acpSession(await reopened.get(session.id));
+  assert.equal(restored.time.viewed, firstTurn.completed);
+  assert.equal(storage.catalog.get(session.id)?.time.idle, restored.time.idle);
+  assert.equal(storage.catalog.get(session.id)?.time.viewed, restored.time.viewed);
+  assert.ok(restored.time.idle !== undefined && restored.time.viewed !== undefined);
+  assert.ok(restored.time.idle > restored.time.viewed);
+  await reopened.view(session.id, restored.time.idle);
+  await reopened.view(session.id, firstTurn.completed);
+  assert.equal(acpSession(await reopened.get(session.id)).time.viewed, restored.time.idle);
   assert.equal(await reopened.archive.readArchivedAt(session.id), archivedAt);
   await reopened.archive.setArchived(session.id, false);
   assert.equal(await reopened.archive.readArchivedAt(session.id), null);
@@ -376,6 +392,7 @@ test('ACP sessions retain streamed history and admit an async answer during a ru
   assert.equal((await reopened.turn(session.id, 'msg_stop'))?.inputs[0]?.modelID, 'fixture');
   assert.deepEqual(reopened.statuses(), {});
   assert.equal((await reopened.turn(session.id, 'msg_stop'))?.outcome, 'interrupted');
+  assert.equal(acpSession(await reopened.get(session.id)).time.idle, (await reopened.turn(session.id, 'msg_stop'))?.completed);
   const interrupted = (await reopened.messages(session.id, { limit: 1 })).items[0];
   assert.equal(interrupted?.info.role === 'assistant' && interrupted.info.error?.type, 'MessageAbortedError');
   assert.ok(events.some(event => event.type === 'session.idle' && event.properties.outcome === 'interrupted'));
@@ -383,6 +400,7 @@ test('ACP sessions retain streamed history and admit an async answer during a ru
     await reopened.send(session.id, { id: `msg_${text}`, text, files: [], context: [] });
     await reopened.wait(session.id, new AbortController().signal);
     assert.equal((await reopened.turn(session.id, `msg_${text}`))?.outcome, 'failed');
+    assert.equal(acpSession(await reopened.get(session.id)).time.idle, (await reopened.turn(session.id, `msg_${text}`))?.completed);
     const failedReply: import('@openchamber/sdk/conversations/http').MessageRecord | undefined = (await reopened.messages(session.id, { limit: 1 })).items[0];
     assert.equal(failedReply?.info.role === 'assistant' && failedReply.info.finish, 'error');
   }

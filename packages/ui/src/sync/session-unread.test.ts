@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test"
 import type { Session } from "@/lib/opencode/model"
-import { opencodeClient } from "@/lib/opencode/client"
+import { conversationClient } from "@/lib/agent/active"
 import { useGlobalSessionsStore } from "@/stores/useGlobalSessionsStore"
 import * as metadataRoute from "./session-archive-batch"
 import {
@@ -45,10 +45,10 @@ describe("isSessionUnread", () => {
 })
 
 describe("markSessionUnreadSeen", () => {
-  let view = spyOn(opencodeClient, "viewSession")
+  let view = spyOn(conversationClient, "viewSession")
 
   beforeEach(() => {
-    view = spyOn(opencodeClient, "viewSession")
+    view = spyOn(conversationClient, "viewSession")
     useGlobalSessionsStore.getState().applySnapshot([session("a", { idle: 10, viewed: 5 })], [], "ready")
   })
 
@@ -57,7 +57,7 @@ describe("markSessionUnreadSeen", () => {
     useGlobalSessionsStore.getState().resetForRuntimeSwitch()
   })
 
-  test("clears the mark at once and records the view in OpenCode once", async () => {
+  test("clears the mark at once and records the view through its backend once", async () => {
     view.mockResolvedValue(undefined)
     markSessionUnreadSeen("a")
     markSessionUnreadSeen("a")
@@ -116,11 +116,11 @@ describe("markSessionUnreadSeen", () => {
 const marked = (at = 50) => ({ metadata: { openchamber: { markedUnread: { at } } } })
 
 describe("sessions the user marked unread", () => {
-  let view = spyOn(opencodeClient, "viewSession")
+  let view = spyOn(conversationClient, "viewSession")
   let update = spyOn(metadataRoute, "requestSessionMetadataUpdate")
 
   beforeEach(() => {
-    view = spyOn(opencodeClient, "viewSession").mockResolvedValue(undefined)
+    view = spyOn(conversationClient, "viewSession").mockResolvedValue(undefined)
     update = spyOn(metadataRoute, "requestSessionMetadataUpdate")
       .mockImplementation(async (_id, patch) => ({ outcome: "updated", metadata: patch }))
     releaseKeptUnreadMarks()

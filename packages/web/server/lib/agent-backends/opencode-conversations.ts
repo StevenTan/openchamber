@@ -21,6 +21,7 @@ export function createOpenCodeConversations({ client, directory }: ConversationC
     get: async (id, options) => projectSession(await client.session.get({ sessionID: id }, options)),
     remove: async id => { await client.session.remove({ sessionID: id }); history.remove(id); },
     rename: async (id, title) => { await client.session.update({ sessionID: id, title }); },
+    view: async (id, idle) => { await client.session.view({ sessionID: id, idle }); },
     async messages(id, options) {
       const native = await client.message.list({ sessionID: id, limit: options.limit ?? 100, cursor: options.cursor, order: options.cursor ? undefined : options.order });
       const page = { items: history.mergeMessages(projectMessages(native.data, id).map(item => ({ info: item.message, parts: item.parts })), false), cursor: cursor(native.cursor) };

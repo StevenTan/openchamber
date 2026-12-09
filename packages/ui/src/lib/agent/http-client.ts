@@ -22,7 +22,7 @@ const root = '/api/conversations'
 const catalogRoot = '/api/conversation-catalog'
 const runtimeRoot = '/api/conversation-runtime'
 type RuntimeClient = Pick<AgentRuntime, 'listPendingForms' | 'listPendingPermissions' | 'getLocation' | 'getConfiguration' | 'listProjects' | 'getVcs' | 'getActiveSessionStatuses' | 'getFilesystemHome'>
-type ConversationBody = CreateConversation | ModelSelection | ConversationContext | ConversationPrompt | { title: string } | { agent: string } | { names: readonly string[] } | { decision: 'once' | 'always' | 'reject'; message?: string } | { answer: Record<string, FormValue> } | { message?: string } | { messageID: string } | { before?: string }
+type ConversationBody = CreateConversation | ModelSelection | ConversationContext | ConversationPrompt | { title: string } | { agent: string } | { names: readonly string[] } | { decision: 'once' | 'always' | 'reject'; message?: string } | { answer: Record<string, FormValue> } | { message?: string } | { messageID: string } | { before?: string } | { idle: number }
 
 export function createConversationHttpClient(backendID: string, runtime: Pick<AgentRuntime, 'getDirectory'>): ConversationClient & RuntimeClient {
   const catalogs = new Map<string, Promise<ProviderCatalog>>()
@@ -85,6 +85,7 @@ export function createConversationHttpClient(backendID: string, runtime: Pick<Ag
     },
     deleteSession: (id, directory) => request(sessionPath(id), directoryOf(directory), 'DELETE'),
     renameSession: async (id, title, directory) => { await request(sessionPath(id), directoryOf(directory), 'PATCH', { title }) },
+    viewSession: async (id, idle, directory) => { await request(sessionPath(id, '/view'), directoryOf(directory), 'POST', { idle }) },
     getSessionMessages: (id, options, directory) => request(sessionPath(id, '/message'), directoryOf(directory), 'GET', undefined, options),
     getSessionMessage: (id, messageID, directory) => request(sessionPath(id, `/message/${encodeURIComponent(messageID)}`), directoryOf(directory)),
     async getToolContentMessage(id, messageID, directory) {

@@ -9,10 +9,11 @@ export function acpSession(session: AcpConversation): Session {
   const model = session.config.find(option => option.category === 'model' && option.type === 'select');
   const thought = session.config.find(option => option.category === 'thought_level' && option.type === 'select');
   const outcome = session.turns.at(-1)?.outcome;
+  const idle = session.turns.reduce<number | undefined>((idle, turn) => turn.completed ?? idle, undefined);
   return { id: session.id, ...outcome && { outcome }, backendID: 'antigravity', projectID: session.directory, directory: session.directory,
     title: session.title, agent: 'antigravity', cost: 0, tokens: session.tokens ?? emptyUsage(), metadata: session.metadata ? z.record(z.string(), z.json()).parse(session.metadata) : undefined,
     ...model?.type === 'select' && { model: { id: model.currentValue, providerID: 'antigravity', ...thought?.type === 'select' && { variant: thought.currentValue } } },
-    time: { created: session.created, updated: session.updated, ...session.archived != null && { archived: session.archived } },
+    time: { created: session.created, updated: session.updated, ...session.archived != null && { archived: session.archived }, ...idle !== undefined && { idle }, ...session.viewed !== undefined && { viewed: session.viewed } },
     ...session.revert && { revert: session.revert },
     ...session.fork && { fork: session.fork } };
 }

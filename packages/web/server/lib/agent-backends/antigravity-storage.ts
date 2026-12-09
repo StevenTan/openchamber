@@ -74,7 +74,9 @@ export function createAntigravityStorage(messages: ConversationStorage) {
       SELECT MAX(turns.sequence) FROM turns, json_each(turns.data, '$.usage') AS sample
       WHERE session_id = ? AND json_extract(sample.value, '$.modelID') IS NOT NULL
       GROUP BY json_extract(sample.value, '$.modelID')
-    ) OR sequence = (SELECT MAX(sequence) FROM turns) ORDER BY sequence`, [id])) ?? []).map(row => JSON.parse(z.string().parse(row.summary)));
+    ) OR sequence = (SELECT MAX(sequence) FROM turns)
+      OR sequence = (SELECT MAX(sequence) FROM turns WHERE json_extract(summary, '$.completed') IS NOT NULL)
+      ORDER BY sequence`, [id])) ?? []).map(row => JSON.parse(z.string().parse(row.summary)));
     },
     inputCount(id: string): number {
       projectHistory(id);

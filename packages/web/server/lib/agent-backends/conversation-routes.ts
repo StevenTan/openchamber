@@ -80,6 +80,7 @@ export function registerConversationRoutes(app: Application, express: Pick<Expre
   router.get(`${sessionRoot}/:id`, handle((api, req) => api.get(req.params.id)));
   router.delete(`${sessionRoot}/:id`, handle(async (api, req) => { await api.remove(req.params.id); return true; }));
   router.patch(`${sessionRoot}/:id`, express.json({ limit: '1mb' }), handle(async (api, req) => { await api.rename(req.params.id, z.object({ title: z.string() }).parse(req.body).title); return null; }));
+  router.post(`${sessionRoot}/:id/view`, express.json({ limit: '1mb' }), handle(async (api, req) => { await api.view(req.params.id, z.object({ idle: z.number() }).parse(req.body).idle); return null; }));
   router.get(`${sessionRoot}/:id/message`, handle((api, req) => api.messages(req.params.id, page.parse(req.query))));
   router.get(`${sessionRoot}/:id/message/:messageID`, handle((api, req) => api.message(req.params.id, req.params.messageID)));
   router.get(`${sessionRoot}/:id/inbox`, handle((api, req) => options.input.inbox(api, req.params.id)));

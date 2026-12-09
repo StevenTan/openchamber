@@ -24,6 +24,7 @@ export interface ConversationApi extends ConversationDeliveryApi {
   get(id: string, options?: { signal: AbortSignal }): Promise<Session>;
   remove(id: string): Promise<void>;
   rename(id: string, title: string): Promise<void>;
+  view(id: string, idle: number): Promise<void>;
   messages(id: string, options: MessageListOptions): Promise<MessagePage>;
   message(id: string, messageID: string): Promise<MessageRecord>;
   inbox(id: string): Promise<Array<{ delivery?: 'queue' | 'steer'; info: import('@openchamber/sdk/conversations/model').UserMessage | import('@openchamber/sdk/conversations/model').SyntheticMessage; parts: import('@openchamber/sdk/conversations/model').Part[] | null }>>;
