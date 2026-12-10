@@ -16,9 +16,27 @@ kept at this root in `types.ts` and `utils.tsx`.
 - `recent/` owns the In work and timeline row projections and session
   locations (the name predates the removal of Recent).
 - `folders/` owns folder DnD, bulk actions, archived folders, and folder UI.
+- Full-sidebar folder header context menus and More menus share New session, Rename, New
+  folder and Delete. New sessions target that folder; new folders retain its
+  scope and parent identity, expand the parent and enter inline rename. Header
+  hover actions are New session, Rename and More. Archived date buckets expose
+  their existing archived-session deletion action only. Menus keep deletion
+  confirmation and transfer focus to the input opened by their action.
 - Chats reads folder scopes from both the configured and legacy managed roots,
   including empty folders. Both roots share the `openchamber:chats` folder owner
   for drag/drop authority; persisted folder scope keys keep their original paths.
+- Folder rows show their own names. Each child folder increases display depth
+  by one; its sessions and filed worktrees begin one level below it. Collapsing
+  a folder hides all of its descendants while retaining their stored placement.
+- In compact tree rows at the same depth, folder icons and session titles start
+  in the same column after the chevron slot.
+- Active folders reveal their direct root sessions in project-sized batches,
+  using the shared Show more/Show less row and per-folder temporary counts.
+  Counts belong to scope and folder identity, survive folding and list grouping
+  changes, and reset through Show less.
+  Runs spend one slot; subsessions follow their root. Child folders and filed
+  worktrees keep their own lists. Hidden roots retain activity and zone selection.
+  Archived folders list every session.
 - `sessionSidebarRowModel.ts` owns the ordered, mode-neutral projection for
   Chats, In work, projects, groups, folders, sessions, status notices, empty
   states, and reveal controls. `SessionSidebarRows.tsx` is the shared desktop

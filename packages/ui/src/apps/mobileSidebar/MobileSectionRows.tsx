@@ -212,7 +212,8 @@ export const MobileFolderRow: React.FC<{
       style={{ paddingInlineStart: geometry.slotLeft(row.depth), touchAction: 'manipulation' }}
     >
       {row.empty ? <span aria-hidden className="size-3.5 shrink-0" /> : <FileTreeChevron expanded={expanded} />}
-      <Icon name={expanded && !row.empty ? 'folder-open' : 'folder'} className="mx-px size-3 shrink-0 text-muted-foreground" />
+      <Icon name={expanded && !row.empty ? 'folder-open' : 'folder'} className="me-px size-3 shrink-0 text-muted-foreground"
+        style={{ marginInlineStart: `calc(${geometry.textLeft(row.depth) - geometry.slotLeft(row.depth)}px - 1rem * var(--padding-scale, 1))` }} />
       <span className="block min-w-0 flex-1 truncate typography-ui-label font-medium oc-group-label">{row.displayName}</span>
       {project ? <span className="min-w-0 shrink-[2] truncate typography-micro text-muted-foreground">{formatProjectLabel(project.label?.trim() || project.path)}</span> : null}
     </button>

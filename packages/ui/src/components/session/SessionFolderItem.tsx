@@ -4,6 +4,8 @@ import type { SessionFolder } from '@/stores/useSessionFoldersStore';
 import { useI18n } from '@/lib/i18n';
 import { Icon } from "@/components/icon/Icon";
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from '@/components/ui/context-menu';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { CollapsedActivityIndicator } from './sidebar/sessions/collapsedActivityIndicator';
 import { FileTreeChevron } from '@/components/views/files/FileTreeRowParts';
 import { sessionTreeRowPaddingLeft } from './sidebar/sessions/sessionTreeGeometry';
@@ -35,6 +37,7 @@ interface SessionFolderItemProps<TSessionNode> {
   droppableRef?: (node: HTMLElement | null) => void;
   isDropTarget?: boolean;
   onNewSession?: () => void;
+  onNewFolder?: () => void;
   depth?: number;
   canExpand?: boolean;
   hideActions?: boolean;
@@ -65,6 +68,7 @@ const SessionFolderItemBase = <TSessionNode,>({
   droppableRef,
   isDropTarget = false,
   onNewSession,
+  onNewFolder,
   depth = 0,
   canExpand = true,
   hideActions = false,
@@ -74,6 +78,7 @@ const SessionFolderItemBase = <TSessionNode,>({
   const [localRenaming, setLocalRenaming] = React.useState(false);
   const [localDraft, setLocalDraft] = React.useState('');
   const inputRef = React.useRef<HTMLInputElement | null>(null);
+  const restoreMenuFocusRef = React.useRef(true);
 
 
   const renaming = isRenaming || localRenaming;
@@ -133,14 +138,49 @@ const SessionFolderItemBase = <TSessionNode,>({
 
   const folderIconName = isCollapsed ? 'folder' : 'folder-open';
   const toggleable = !renaming && canExpand;
+  const finalMenuFocus = () => {
+    const restore = restoreMenuFocusRef.current;
+    restoreMenuFocusRef.current = true;
+    return restore;
+  };
+  const renderMenuItems = (Item: React.ElementType) => (
+    <>
+      {!archivedBucket && onNewSession ? (
+        <Item onClick={() => { restoreMenuFocusRef.current = false; onNewSession(); }}>
+          <Icon name="add" className="me-1.5 size-4" />
+          {t('sessions.sidebar.project.actions.newSession')}
+        </Item>
+      ) : null}
+      {!archivedBucket ? (
+        <Item onClick={() => { restoreMenuFocusRef.current = false; handleStartRename(); }}>
+          <Icon name="pencil-ai" className="me-1.5 size-4" />
+          {t('sessions.sidebar.session.menu.rename')}
+        </Item>
+      ) : null}
+      {!archivedBucket && onNewFolder ? (
+        <Item onClick={() => { restoreMenuFocusRef.current = false; if (isCollapsed) onToggle(); onNewFolder(); }}>
+          <Icon name="folder-add" className="me-1.5 size-4" />
+          {t('sessions.sidebar.folders.newFolderEllipsis')}
+        </Item>
+      ) : null}
+      <Item onClick={onDelete} className="text-destructive focus:text-destructive">
+        <Icon name="delete-bin" className="me-1.5 size-4" />
+        {archivedBucket
+          ? t('sessions.sidebar.folderItem.deleteArchivedInFolderAria', { folderName: folder.name })
+          : t('sessions.sidebar.bulkActions.delete')}
+      </Item>
+    </>
+  );
 
   return (
     <div className="oc-folder">
-      <div
+      <ContextMenu disabled={renaming}>
+      <ContextMenuTrigger
+        render={<div />}
         ref={droppableRef}
         style={{ paddingInlineStart: sessionTreeRowPaddingLeft(depth) }}
         className={cn(
-          'group/folder relative flex items-center justify-between gap-1.5 py-1 min-w-0 rounded-md',
+          'group/folder relative flex items-center justify-between gap-1.5 py-1 min-w-0 rounded-md select-none',
           'cursor-pointer',
           isDropTarget && 'bg-primary/10 ring-1 ring-inset ring-primary/30',
         )}
@@ -174,7 +214,7 @@ const SessionFolderItemBase = <TSessionNode,>({
           {canExpand
             ? <FileTreeChevron expanded={!isCollapsed} />
             : <span aria-hidden className="size-3.5 flex-shrink-0" />}
-          <Icon name={folderIconName} className={cn('mx-px h-3.5 w-3.5 flex-shrink-0', isDropTarget ? 'text-primary' : 'text-muted-foreground')} />
+          <Icon name={folderIconName} className={cn('ms-1 me-px h-3.5 w-3.5 flex-shrink-0', isDropTarget ? 'text-primary' : 'text-muted-foreground')} />
 
           {renaming ? (
             <form
@@ -191,7 +231,7 @@ const SessionFolderItemBase = <TSessionNode,>({
                 ref={inputRef}
                 value={draft}
                 onChange={(event) => handleDraftChange(event.target.value)}
-                className="flex-1 min-w-0 bg-transparent typography-ui-label outline-none placeholder:text-muted-foreground"
+                className="flex-1 min-w-0 bg-transparent typography-ui-label outline-none placeholder:text-muted-foreground select-text"
                 autoFocus
                 placeholder={t('sessions.sidebar.folderItem.namePlaceholder')}
                 onClick={(event) => event.stopPropagation()}
@@ -291,23 +331,30 @@ const SessionFolderItemBase = <TSessionNode,>({
                   <Icon name="pencil-ai" className="h-3 w-3" />
                 </button>
               ) : null}
-              <button
-                type="button"
-                onClick={(event) => {
-                  event.stopPropagation();
-                  onDelete();
-                }}
-                className="inline-flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground hover:text-destructive hover:bg-interactive-hover/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                aria-label={archivedBucket
-                  ? t('sessions.sidebar.folderItem.deleteArchivedInFolderAria', { folderName: folder.name })
-                  : t('sessions.sidebar.folderItem.deleteFolderAria', { folderName: folder.name })}
-              >
-                <Icon name="delete-bin" className="h-3 w-3" />
-              </button>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <button
+                    type="button"
+                    onClick={(event) => event.stopPropagation()}
+                    onKeyDown={(event) => event.stopPropagation()}
+                    className="inline-flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground hover:text-foreground hover:bg-interactive-hover/50"
+                    aria-label={t('sessions.sidebar.header.actions.more')}
+                  >
+                    <Icon name="more" className="size-3.5" />
+                  </button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" finalFocus={finalMenuFocus} onClick={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}>
+                  {renderMenuItems(DropdownMenuItem)}
+                </DropdownMenuContent>
+              </DropdownMenu>
             </div>
           </div>
         ) : null}
-      </div>
+      </ContextMenuTrigger>
+      <ContextMenuContent finalFocus={finalMenuFocus}>
+        {renderMenuItems(ContextMenuItem)}
+      </ContextMenuContent>
+      </ContextMenu>
 
       {!isCollapsed && renderBody ? (
         <div className="pb-1">

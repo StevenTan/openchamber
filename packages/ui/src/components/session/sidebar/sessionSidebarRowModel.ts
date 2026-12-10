@@ -9,6 +9,7 @@ import { normalizeFolderRoots, selectFolderIdsForProjection, selectFolderRootNod
 import { getAuthoritativeSessionFolderOwnerKey, getGroupFolderOwnerKey, getSessionFolderIdentityKey, getSessionFolderScopes, isArchivedFolderScope, resolveSessionFolderOwnerKey } from './sessions/sessionFolderIdentity';
 import type { SessionRowOrderEntry, SessionRowOrderWork } from './sessions/sessionRowOrder';
 import { computeSessionTreeGuides, type SessionTreeGuide } from './sessions/sessionTreeGeometry';
+import { selectSidebarRevealEntries } from './sessionSidebarReveal';
 import { EMPTY_MULTI_RUN_INDEX, type MultiRunIndex, type MultiRunSummary } from '@/lib/multirun/runs';
 import { isGroupWork, worktreeFolderMemberId } from './works/sidebarWorks';
 import type { SessionDraft } from '@/stores/useSessionDraftsStore';
@@ -687,12 +688,12 @@ export const buildSessionSidebarRowModel = (args: SessionSidebarRowModelArgs): S
     }
 
     const renderedFolders = new Set<string>();
-    const appendFolder = (entry: FolderProjection, parentPath: string): void => {
+    const appendFolder = (entry: FolderProjection, depth: number): void => {
       const identity = getSessionFolderIdentityKey(entry.scopeKey, entry.folder.id);
       if (renderedFolders.has(identity)) return;
       renderedFolders.add(identity);
-      const displayName = parentPath ? `${parentPath} / ${entry.folder.name}` : entry.folder.name;
       const folderKey = `${rowKeyBase}:folder:${identity}`;
+      const folderContainerKey = `folder:${identity}`;
       const folderWorktrees = worktreesByMemberId
         ? entry.folder.sessionIds.flatMap((memberId) => worktreesByMemberId.get(memberId) ?? [])
         : [];
@@ -710,8 +711,8 @@ export const buildSessionSidebarRowModel = (args: SessionSidebarRowModelArgs): S
         && authority?.complete === true
         && authority.scopeKeys.includes(entry.scopeKey);
       push({
-        kind: 'folder-header', key: folderKey, estimateSize: HEADER_ESTIMATE, depth: contentDepth, group,
-        folder: entry.folder, displayName, scopeKey: entry.scopeKey, scopeDirectory: entry.scopeDirectory,
+        kind: 'folder-header', key: folderKey, estimateSize: HEADER_ESTIMATE, depth, group,
+        folder: entry.folder, displayName: entry.folder.name, scopeKey: entry.scopeKey, scopeDirectory: entry.scopeDirectory,
         ownerKey, nodes: entry.nodes, activityNodes, projectId, archived: group.isArchivedBucket === true,
         collapsed: folderCollapsed, empty: folderEmpty,
         deleteSessions,
@@ -726,34 +727,39 @@ export const buildSessionSidebarRowModel = (args: SessionSidebarRowModelArgs): S
         }
         return;
       }
-      appendSessions({ nodes: entry.nodes, containerKey: folderKey, projectId, groupDirectory: entry.scopeDirectory ?? group.directory, selectionScopeKey: ownerKey, zoneScopeKey: placement.zoneScopeKey, archived: group.isArchivedBucket === true, renderContext: 'project', indexedNodes: indexed, selectionPoolOffset, baseDepth: contentDepth + 1, detailedRoots: detailedWorks, secondaryMeta: detailedMeta, insideWork });
+      const batch = args.sessionBatchSize ?? (args.hideDirectoryControls ? 10 : SESSIONS_INITIAL_LIMIT);
+      const reveal = selectSidebarRevealEntries(collapseRunEntries(entry.nodes, runIndex, group.isArchivedBucket === true), {
+        initialLimit: batch, requestedCount: args.visibleCountByContainer.get(folderContainerKey), showAll: group.isArchivedBucket === true,
+      });
+      const hiddenNodes = reveal.hiddenEntries.flatMap(item => isRunEntry(item) ? item.lanes : [item]);
+      const options: AppendOptions = { nodes: entry.nodes, containerKey: folderKey, projectId, groupDirectory: entry.scopeDirectory ?? group.directory, selectionScopeKey: ownerKey, zoneScopeKey: placement.zoneScopeKey, archived: group.isArchivedBucket === true, renderContext: 'project', indexedNodes: indexed, selectionPoolOffset, baseDepth: depth + 1, detailedRoots: detailedWorks, secondaryMeta: detailedMeta, insideWork };
+      for (const item of reveal.visibleEntries) {
+        if (isRunEntry(item)) appendRun(item, options);
+        else appendTrees([item], depth + 1, options);
+      }
+      if (reveal.more && placement.zoneScopeKey) appendFoldedSelection(hiddenNodes, indexed, selectionPoolOffset, placement.zoneScopeKey, group.isArchivedBucket === true);
+      if (!group.isArchivedBucket && (reveal.more || reveal.fewer)) {
+        push({ kind: 'show-control', key: `${folderKey}:show`, estimateSize: STATUS_ESTIMATE, more: reveal.more, fewer: reveal.fewer, currentCount: reveal.currentCount, requestedCount: reveal.requestedCount, hiddenNodes, containerKey: folderContainerKey, increment: batch, depth: depth + 1, flat: false, detailed: detailedWorks });
+      }
       for (const worktree of folderWorktrees) {
         appendGroup(worktree.group, worktree.groupKey, projectId, false, undefined, {
-          keyPrefix: '', depth: contentDepth + 1, mixed: false, zoneScopeKey: placement.zoneScopeKey,
+          keyPrefix: '', depth: depth + 1, mixed: false, zoneScopeKey: placement.zoneScopeKey,
         });
       }
-      for (const child of childFolders.get(identity) ?? []) appendFolder(child, displayName);
+      for (const child of childFolders.get(identity) ?? []) appendFolder(child, depth + 1);
     };
-    for (const folder of roots) appendFolder(folder, '');
+    for (const folder of roots) appendFolder(folder, contentDepth);
     if (placement.foldersOnly) return;
 
     const sessionBatchSize = projectId ? args.sessionBatchSize : undefined;
     const initialLimit = limits?.initial ?? sessionBatchSize ?? (args.hideDirectoryControls ? 10 : SESSIONS_INITIAL_LIMIT);
     const increment = limits?.increment ?? sessionBatchSize ?? SESSIONS_INCREMENT;
-    const requested = Math.max(initialLimit, args.visibleCountByContainer.get(groupKey) ?? initialLimit);
     const isPinnedNode = (entry: ListedEntry): boolean => !isWorktreeEntry(entry) && !isRunEntry(entry) && limits?.pinnedAlwaysVisible === true
       && isSessionPinned(pinned, entry.session.directory ?? group.directory, entry.session.id);
     const ungroupedEntries = mergeWorktreeEntries(collapseRunEntries(ungrouped, runIndex, group.isArchivedBucket === true), listedWorktrees, args.sessionOrderIndex, args.worktreeArchiveAnchors ?? EMPTY_ARCHIVE_ANCHORS, args.liveSpaceIds ?? EMPTY_SPACE_IDS);
-    const limitedNodes = ungroupedEntries.filter((entry) => !isPinnedNode(entry));
-    let budget = requested;
-    const visibleEntries = group.isArchivedBucket
-      ? ungroupedEntries
-      : ungroupedEntries.filter((entry) => {
-        if (isPinnedNode(entry)) return true;
-        if (budget <= 0) return false;
-        budget -= 1;
-        return true;
-      });
+    const { visibleEntries, hiddenEntries, currentCount, requestedCount, more, fewer } = selectSidebarRevealEntries(ungroupedEntries, {
+      initialLimit, requestedCount: args.visibleCountByContainer.get(groupKey), showAll: group.isArchivedBucket === true, alwaysVisible: isPinnedNode,
+    });
     if (group.isMain) appendDrafts();
     let pendingNodes: SessionNode[] = [];
     const flushSessions = (): void => {
@@ -773,25 +779,17 @@ export const buildSessionSidebarRowModel = (args: SessionSidebarRowModelArgs): S
     }
     flushSessions();
     if (!group.isMain) appendDrafts();
-    const remaining = ungroupedEntries.length - visibleEntries.length;
-    const limitedVisibleCount = requested - budget;
-    const more = remaining > 0;
     if (more && placement.zoneScopeKey) {
-      const visibleSet = new Set(visibleEntries);
-      const hidden = ungroupedEntries.flatMap((entry) => (
-        visibleSet.has(entry) || isWorktreeEntry(entry) ? [] : isRunEntry(entry) ? entry.lanes : [entry]
-      ));
+      const hidden = hiddenEntries.flatMap((entry) => isWorktreeEntry(entry) ? [] : isRunEntry(entry) ? entry.lanes : [entry]);
       appendFoldedSelection(hidden, indexed, selectionPoolOffset, placement.zoneScopeKey, group.isArchivedBucket === true);
     }
-    const fewer = requested > initialLimit && limitedNodes.length > initialLimit;
     if (!group.isArchivedBucket && (more || fewer)) {
-      const visibleSet = new Set(visibleEntries);
-      const hiddenNodes = ungroupedEntries.filter((entry) => !visibleSet.has(entry)).flatMap((entry) => (
+      const hiddenNodes = hiddenEntries.flatMap((entry) => (
         isWorktreeEntry(entry)
           ? entry.listedWorktree.group.sessions.filter((node) => !isMovedToZone(node.session.id))
           : isRunEntry(entry) ? entry.lanes : [entry]
       ));
-      push({ kind: 'show-control', key: `${rowKeyBase}:show`, estimateSize: STATUS_ESTIMATE, more, fewer, hiddenNodes, containerKey: groupKey, currentCount: limitedVisibleCount, requestedCount: requested, increment, depth: contentDepth, flat: false, detailed: detailedWorks });
+      push({ kind: 'show-control', key: `${rowKeyBase}:show`, estimateSize: STATUS_ESTIMATE, more, fewer, hiddenNodes, containerKey: groupKey, currentCount, requestedCount, increment, depth: contentDepth, flat: false, detailed: detailedWorks });
     }
 
     if (sourceNodes.length === 0 && visibleFolders.length === 0) {

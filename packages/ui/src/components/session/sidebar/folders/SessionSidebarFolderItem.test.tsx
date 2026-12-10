@@ -5,14 +5,14 @@ import type { Session } from '@/lib/opencode/model';
 import { I18nProvider } from '@/lib/i18n';
 import { replaceGlobalSessionStatusById } from '@/sync/global-session-status';
 import { useGlobalSessionsStore } from '@/stores/useGlobalSessionsStore';
-import { SessionSidebarFolderItem } from './SessionSidebarFolderItem';
 
-test('a collapsed virtual folder shows live and unread descendants without mounting them', async () => {
+test('folder headers expose actions and show collapsed activity without mounting descendants', async () => {
   const dom = new Window({ url: 'http://localhost' });
   const originals = new Map<string, PropertyDescriptor | undefined>();
   for (const [name, value] of Object.entries({
     window: dom, document: dom.document, navigator: dom.navigator,
     Node: dom.Node, Element: dom.Element, HTMLElement: dom.HTMLElement,
+    MouseEvent: dom.MouseEvent, KeyboardEvent: dom.KeyboardEvent, DOMRect: dom.DOMRect,
     MutationObserver: dom.MutationObserver, ResizeObserver: dom.ResizeObserver,
     getComputedStyle: dom.getComputedStyle.bind(dom),
     requestAnimationFrame: dom.requestAnimationFrame.bind(dom),
@@ -22,9 +22,12 @@ test('a collapsed virtual folder shows live and unread descendants without mount
     Object.defineProperty(globalThis, name, { configurable: true, writable: true, value });
   }
   const { createRoot } = await import('react-dom/client');
+  const { SessionSidebarFolderItem } = await import('./SessionSidebarFolderItem');
   const container = document.createElement('div');
   document.body.append(container);
   const root = createRoot(container);
+  const actions: string[] = [];
+  let toggles = 0;
   const originalSessions = useGlobalSessionsStore.getState();
   const session = (id: string, parentID?: string): Session => ({
     id, parentID, title: id, directory: '/repo', projectID: 'project', cost: 0,
@@ -36,7 +39,8 @@ test('a collapsed virtual folder shows live and unread descendants without mount
       folder={{ id: 'folder', name: 'Folder', createdAt: 1, sessionIds: ['parent'] }}
       sessions={[]} activityNodes={sessions}
       isCollapsed={isCollapsed} archivedBucket={archivedBucket} renderBody={false}
-      onToggle={() => undefined} onRename={() => undefined} onDelete={() => undefined}
+      onToggle={() => { toggles += 1; }} onRename={(name) => actions.push(`rename:${name}`)} onDelete={() => actions.push('delete')}
+      onNewSession={() => actions.push('session')} onNewFolder={() => actions.push('folder')}
     ><div data-hidden-session="child">Child session</div></SessionSidebarFolderItem></I18nProvider>,
   );
   try {
@@ -60,6 +64,36 @@ test('a collapsed virtual folder shows live and unread descendants without mount
     expect(container.querySelector('[aria-label="Unread updates"]')).toBeNull();
     await act(async () => render(true, true));
     expect(container.querySelector('[aria-label="Unread updates"]')).toBeNull();
+    await act(async () => render());
+    const header = container.querySelector('[aria-label="Expand folder Folder"]');
+    expect(header).not.toBeNull();
+    expect(container.querySelector('button[aria-label="Delete folder Folder"]')).toBeNull();
+    await act(async () => header?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2, clientX: 30, clientY: 30 })));
+    const menuItems = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+    expect(menuItems.map((item) => item.textContent)).toEqual(['New session', 'Rename', 'New folder...', 'Delete']);
+    await act(async () => menuItems.find((item) => item.textContent === 'New folder...')?.click());
+    expect(actions).toEqual(['folder']);
+    expect(toggles).toBe(1);
+    await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="More"]')?.click());
+    const moreItems = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+    expect(moreItems.map((item) => item.textContent)).toEqual(['New session', 'Rename', 'New folder...', 'Delete']);
+    expect(toggles).toBe(1);
+    await act(async () => moreItems.find((item) => item.textContent === 'Delete')?.click());
+    expect(actions).toEqual(['folder', 'delete']);
+    expect(toggles).toBe(1);
+    await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="More"]')?.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'Enter' })));
+    expect(toggles).toBe(1);
+    await act(async () => header?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2 })));
+    await act(async () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((item) => item.textContent === 'Rename')?.click());
+    const renameInput = container.querySelector('input');
+    expect(renameInput).not.toBeNull();
+    const inputContextMenu = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2 });
+    await act(async () => renameInput?.dispatchEvent(inputContextMenu));
+    expect(inputContextMenu.defaultPrevented).toBe(false);
+    await act(async () => renameInput?.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'Escape' })));
+    await act(async () => render(true, true));
+    await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="More"]')?.click());
+    expect([...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].map((item) => item.textContent)).toEqual(['Delete archived sessions in folder Folder']);
   } finally {
     await act(async () => root.unmount());
     replaceGlobalSessionStatusById(new Map());

@@ -584,7 +584,7 @@ describe('buildSessionSidebarRowModel', () => {
     const rows = buildSessionSidebarRowModel(input).rows.filter((row) => row.kind === 'folder-header' || row.kind === 'session');
 
     expect(rows.map((row) => (row.kind === 'session' ? `${row.node.session.id}@${row.depth}` : row.displayName))).toEqual([
-      'Outer', 'Outer / Inner', 'in-folder@1', 'child@2', 'top-level@0',
+      'Outer', 'Inner', 'in-folder@2', 'child@3', 'top-level@0',
     ]);
   });
 
@@ -603,9 +603,10 @@ describe('buildSessionSidebarRowModel', () => {
     const model = buildSessionSidebarRowModel(input);
 
     expect(model.rows.filter((row) => row.kind === 'folder-header')).toHaveLength(1_250);
-    expect(model.rows.filter((row) => row.kind === 'session')).toHaveLength(25_000);
+    expect(model.rows.filter((row) => row.kind === 'session')).toHaveLength(8_750);
     expect(model.selectionDescendantIds).toHaveLength(25_000);
-    expect(model.rows).toHaveLength(26_251);
+    expect(model.rows.filter((row) => row.kind === 'show-control')).toHaveLength(1_250);
+    expect(model.rows).toHaveLength(11_251);
   });
 
   test('emits loading, failure, and permission status rows without treating them as empty success', () => {
@@ -997,6 +998,13 @@ describe('buildSessionSidebarRowModel', () => {
 
       expect(model.rows.filter((row) => row.kind === 'run')).toHaveLength(1);
       expect(model.rows.filter((row) => row.kind === 'session')).toHaveLength(6);
+
+      input.foldersMap = { '/repo': [{ id: 'folder-a', name: 'Folder', createdAt: 1, sessionIds: nodes.map(n => n.session.id) }] };
+      input.sessionBatchSize = 2;
+      const folderModel = buildSessionSidebarRowModel(input);
+      expect(folderModel.rows.filter(row => row.kind === 'run')).toHaveLength(1);
+      expect(folderModel.rows.filter(row => row.kind === 'session')).toHaveLength(1);
+      expect(folderModel.rows.find(row => row.kind === 'show-control')).toMatchObject({ currentCount: 2, increment: 2 });
     });
 
     test('an In work run row opens to its lanes as one-line rows and carries the sessions that block them', () => {

@@ -482,6 +482,7 @@ function SessionProjectScrollerComponent({ model, view, actions }: SessionProjec
             });
             actions.openNewSessionDraft({ selectedProjectId: row.projectId, directoryOverride: row.scopeDirectory ?? row.group.directory, targetFolderId: row.folder.id, target: row.group.draftTarget });
           }}
+          onNewFolder={() => model.groupProps.startFolderRename(row.scopeKey, useSessionFoldersStore.getState().createFolder(row.scopeKey, t('sessions.sidebar.folders.newFolderTitle'), row.folder.id))}
           archivedBucket={row.archived}
         />}
       </DroppableFolderWrapper>;

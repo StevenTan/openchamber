@@ -575,7 +575,7 @@ function SessionGroupSectionBase(props: SessionGroupSectionProps): React.ReactNo
 
   type FolderEntry = (typeof allFoldersForGroup)[number];
 
-  const renderOneFolderItem = (entry: FolderEntry, displayName: string): React.ReactNode => {
+  const renderOneFolderItem = (entry: FolderEntry, depth: number): React.ReactNode => {
     const { folder, scopeKey, scopeDirectory, nodes } = entry;
     const folderSessionsForDelete = folderSessionsForDeleteById.get(folder.id) ?? [];
     const isRenamingFolder = folderRename?.folderId === folder.id && folderRename?.scopeKey === scopeKey;
@@ -586,7 +586,7 @@ function SessionGroupSectionBase(props: SessionGroupSectionProps): React.ReactNo
         {(droppableRef, isDropTarget) => (
           <SessionFolderItem
             folder={folder}
-            displayName={displayName}
+            displayName={folder.name}
             sessions={nodes}
             isCollapsed={isFolderCollapsed}
             collapsedActivityState={collapsedActivityState}
@@ -633,7 +633,7 @@ function SessionGroupSectionBase(props: SessionGroupSectionProps): React.ReactNo
             onRenameCancel={clearFolderRename}
             droppableRef={droppableRef}
             isDropTarget={isDropTarget}
-            depth={0}
+            depth={depth}
             onNewSession={() => {
               if (projectId && projectId !== activeProjectId) setActiveProjectIdOnly(projectId);
               if (mobileVariant) setSessionSwitcherOpen(false);
@@ -644,10 +644,11 @@ function SessionGroupSectionBase(props: SessionGroupSectionProps): React.ReactNo
                  target: group.draftTarget,
                });
             }}
-            hideActions={false}
+            onNewFolder={() => props.startFolderRename(scopeKey, useSessionFoldersStore.getState().createFolder(scopeKey, t('sessions.sidebar.folders.newFolderTitle'), folder.id))}
             archivedBucket={group.isArchivedBucket === true}
           >
             {nodes.map((node) => <SessionTreeItem
+              depth={depth + 1}
               key={node.session.id}
               node={node}
               pinnedSessionIds={pinnedSessionIds}
@@ -698,16 +699,15 @@ function SessionGroupSectionBase(props: SessionGroupSectionProps): React.ReactNo
     }
     const out: React.ReactNode[] = [];
     const visited = new Set<string>();
-    const visit = (entry: FolderEntry, parentPath: string) => {
+    const visit = (entry: FolderEntry, depth: number) => {
       if (visited.has(entry.folder.id)) return;
       visited.add(entry.folder.id);
-      const displayName = parentPath ? `${parentPath} / ${entry.folder.name}` : entry.folder.name;
-      out.push(renderOneFolderItem(entry, displayName));
+      out.push(renderOneFolderItem(entry, depth));
       const isFolderCollapsed = collapsedFolderIds.has(entry.folder.id);
       if (isFolderCollapsed) return;
-      (childEntriesByParentId.get(entry.folder.id) ?? []).forEach((child) => visit(child, displayName));
+      (childEntriesByParentId.get(entry.folder.id) ?? []).forEach((child) => visit(child, depth + 1));
     };
-    rootFolders.forEach((entry) => visit(entry, ''));
+    rootFolders.forEach((entry) => visit(entry, 0));
     return out;
   };
   const groupHeaderRightPadding = alwaysShowActions ? 'pe-7' : cn('pe-2', '[--oc-actions-reserve:1.125rem]');
