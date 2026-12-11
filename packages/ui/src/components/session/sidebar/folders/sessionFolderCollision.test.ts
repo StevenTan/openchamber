@@ -32,6 +32,15 @@ const collide = (type: string, pointerY: number | null, rowTop = 120) => session
 }).map((collision) => collision.id);
 
 describe('sessionFolderCollision', () => {
+  test('a folder sorts only among its siblings, while sessions use the membership target', () => {
+    const sorted = [container('sibling', 'folder-sort', 'same-parent'), container('child', 'folder-sort', 'child-parent'), container('drop', 'folder')];
+    const droppableRects = new Map([['sibling', rect(200)], ['child', rect(0)], ['drop', rect(0)]]);
+    const hit = (type: string, sortGroup?: string) => sessionFolderCollision({
+      active: active(type, sortGroup), collisionRect: rect(0), droppableRects, droppableContainers: sorted, pointerCoordinates: { x: 100, y: 10 },
+    }).map((entry) => entry.id);
+    expect(hit('folder-sort', 'same-parent')).toEqual(['sibling']);
+    expect(hit('session')).toEqual(['drop']);
+  });
   test('a session drag lands in the folder under the pointer', () => {
     expect(collide('session', 10)).toEqual(['folder']);
   });

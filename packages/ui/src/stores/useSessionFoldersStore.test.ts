@@ -215,6 +215,22 @@ describe('useSessionFoldersStore folder assignments', () => {
     await settle();
   };
 
+  test('saves a folder reorder as a change and restores the saved order on hydration', withWindow(async () => {
+    const a = folder('a', 'A', ['s1']);
+    const b = folder('b', 'B');
+    respond = (request) => json({ exists: true, foldersMap: { '/repo': request.method === 'PATCH' ? [b, a] : [a, b] }, updatedAt: request.method === 'PATCH' ? 20 : 10 });
+    await connect(null, true);
+    requests.length = 0;
+    useSessionFoldersStore.getState().reorderFolder('/repo', 'b', 'a', 'before');
+    expect(names()).toEqual(['B', 'A']);
+    await settle(200);
+    expect(requests.find((request) => request.method === 'PATCH')?.body).toEqual({ changes: [{ type: 'reorder', scopeKey: '/repo', folderId: 'b', targetId: 'a', position: 'before' }] });
+    respond = () => json({ exists: true, foldersMap: { '/repo': [b, a] }, updatedAt: 20 });
+    await connect(null, true);
+    expect(names()).toEqual(['B', 'A']);
+    expect(useSessionFoldersStore.getState().getFoldersForScope('/repo')[1]?.sessionIds).toEqual(['s1']);
+  }));
+
   test('hands this device\'s own folders to the server once, then shows the server\'s', withWindow(async () => {
     storage.set('oc.sessions.folderDeletions.v2:runtime-a', JSON.stringify({ gone: 5 }));
     respond = (request) => (request.method === 'PATCH'

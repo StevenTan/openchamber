@@ -4,6 +4,7 @@ import type { SessionFolder, SessionFoldersMap } from '@/stores/useSessionFolder
 export type FolderChange =
   | { type: 'create'; scopeKey: string; folder: { id: string; name: string; parentId: string | null; createdAt: number } }
   | { type: 'rename'; scopeKey: string; folderId: string; name: string }
+  | { type: 'reorder'; scopeKey: string; folderId: string; targetId: string; position: 'before' | 'after' }
   | { type: 'delete'; scopeKey: string; folderIds: string[] }
   | { type: 'assign'; scopeKey: string; folderId: string; sessionIds: string[]; from?: ChatPlacement }
   | { type: 'unassign'; scopeKey: string; sessionIds: string[]; from?: ChatPlacement }
@@ -17,6 +18,7 @@ const chatPlacementSchema = z.record(z.string(), id.nullable());
 export const folderChangeSchema: z.ZodType<FolderChange> = z.discriminatedUnion('type', [
   z.object({ type: z.literal('create'), scopeKey: id, folder: z.object({ id, name: id, parentId: id.nullable(), createdAt: z.number() }) }),
   z.object({ type: z.literal('rename'), scopeKey: id, folderId: id, name: id }),
+  z.object({ type: z.literal('reorder'), scopeKey: id, folderId: id, targetId: id, position: z.enum(['before', 'after']) }),
   z.object({ type: z.literal('delete'), scopeKey: id, folderIds: z.array(id).min(1) }),
   z.object({ type: z.literal('assign'), scopeKey: id, folderId: id, sessionIds: z.array(id).min(1), from: chatPlacementSchema.optional() }),
   z.object({ type: z.literal('unassign'), scopeKey: id, sessionIds: z.array(id).min(1), from: chatPlacementSchema.optional() }),
@@ -100,6 +102,15 @@ export const applyFolderChange = (map: SessionFoldersMap, change: FolderChange):
       const folders = map[change.scopeKey];
       if (!folders?.some((folder) => folder.id === change.folderId && folder.name !== change.name)) return map;
       return withScope(map, change.scopeKey, folders.map((folder) => (folder.id === change.folderId ? { ...folder, name: change.name } : folder)));
+    }
+    case 'reorder': {
+      const folders = map[change.scopeKey] ?? [];
+      const source = folders.find((folder) => folder.id === change.folderId);
+      const target = folders.find((folder) => folder.id === change.targetId);
+      if (!source || !target || source === target || (source.parentId ?? null) !== (target.parentId ?? null)) return map;
+      const next = folders.filter((folder) => folder !== source);
+      next.splice(next.indexOf(target) + (change.position === 'after' ? 1 : 0), 0, source);
+      return next.every((folder, index) => folder === folders[index]) ? map : withScope(map, change.scopeKey, next);
     }
     case 'delete': {
       const folders = map[change.scopeKey];

@@ -46,6 +46,8 @@ Image capture still needs the page after its source fallback succeeds, so detach
 
 The library owns shared session metadata readers, runtime transport and credentials, project API clients, file and selection helpers, and device-local coordination. Subfolder documents own their specialized contracts. The OpenChamber server owns stored project data and execution; the native shells own privileged device operations; sync owns authoritative session and transcript state.
 
+`timing/onMeasuredFrame` samples a measurement on animation frames until it is available, calls its consumer once, and returns cancellation for pending work. Drag controllers use it to retain the source rectangle before changing the rendered subtree.
+
 ## Invariants
 
 ### Session identity and side conversations

@@ -21,6 +21,7 @@ const folderChangeSchema = z.discriminatedUnion('type', [
     folder: z.object({ id, name, parentId: id.nullable(), createdAt: z.number().finite() }),
   }),
   z.object({ type: z.literal('rename'), scopeKey: id, folderId: id, name }),
+  z.object({ type: z.literal('reorder'), scopeKey: id, folderId: id, targetId: id, position: z.enum(['before', 'after']) }),
   z.object({ type: z.literal('delete'), scopeKey: id, folderIds: ids.min(1) }),
   z.object({ type: z.literal('assign'), scopeKey: id, folderId: id, sessionIds: ids.min(1), from: chatPlacement.optional() }),
   z.object({ type: z.literal('unassign'), scopeKey: id, sessionIds: ids.min(1), from: chatPlacement.optional() }),
@@ -157,6 +158,16 @@ export const applyFolderChanges = (snapshot: StoredFolderSnapshot, changes: Fold
         const folders = foldersMap[change.scopeKey] ?? [];
         if (!folders.some((folder) => folder.id === change.folderId && folder.name !== change.name)) break;
         setScope(change.scopeKey, folders.map((folder) => (folder.id === change.folderId ? { ...folder, name: change.name } : folder)));
+        break;
+      }
+      case 'reorder': {
+        const folders = foldersMap[change.scopeKey] ?? [];
+        const source = folders.find((folder) => folder.id === change.folderId);
+        const target = folders.find((folder) => folder.id === change.targetId);
+        if (!source || !target || source === target || (source.parentId ?? null) !== (target.parentId ?? null)) break;
+        const next = folders.filter((folder) => folder !== source);
+        next.splice(next.indexOf(target) + (change.position === 'after' ? 1 : 0), 0, source);
+        setScope(change.scopeKey, next);
         break;
       }
       case 'delete':

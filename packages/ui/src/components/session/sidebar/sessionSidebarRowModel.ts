@@ -727,6 +727,7 @@ export const buildSessionSidebarRowModel = (args: SessionSidebarRowModelArgs): S
         }
         return;
       }
+      for (const child of childFolders.get(identity) ?? []) appendFolder(child, depth + 1);
       const batch = args.sessionBatchSize ?? (args.hideDirectoryControls ? 10 : SESSIONS_INITIAL_LIMIT);
       const reveal = selectSidebarRevealEntries(collapseRunEntries(entry.nodes, runIndex, group.isArchivedBucket === true), {
         initialLimit: batch, requestedCount: args.visibleCountByContainer.get(folderContainerKey), showAll: group.isArchivedBucket === true,
@@ -746,7 +747,6 @@ export const buildSessionSidebarRowModel = (args: SessionSidebarRowModelArgs): S
           keyPrefix: '', depth: depth + 1, mixed: false, zoneScopeKey: placement.zoneScopeKey,
         });
       }
-      for (const child of childFolders.get(identity) ?? []) appendFolder(child, depth + 1);
     };
     for (const folder of roots) appendFolder(folder, contentDepth);
     if (placement.foldersOnly) return;

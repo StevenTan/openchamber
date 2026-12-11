@@ -8,7 +8,9 @@ import {
   toggleActivityZone,
   toggleProjectsCaption,
 } from '@/components/session/sidebar/projects/sessionProjectListActions';
-import { SessionSidebarRows } from '@/components/session/sidebar/SessionSidebarRows';
+import { SessionSidebarRows, type SessionSidebarHeldRow } from '@/components/session/sidebar/SessionSidebarRows';
+import { SortableSessionFolder } from '@/components/session/sidebar/folders/SortableSessionFolder';
+import { useSidebarBlockDragStore } from '@/components/session/sidebar/list/blockDrag';
 import type { SessionSidebarRow } from '@/components/session/sidebar/sessionSidebarRowModel';
 import { isGroupWork } from '@/components/session/sidebar/works/sidebarWorks';
 import type { SessionNode } from '@/components/session/sidebar/types';
@@ -24,6 +26,7 @@ import { useMobileSidebarActions, useMobileSidebarRowsStore } from './mobileSide
 import { MobileShowControl } from './mobileRowParts';
 import { ScrollableOverlay } from '@/components/ui/ScrollableOverlay';
 import { SidebarConversationRow, SidebarSearchArchivedCaption, SidebarSearchShowMore, SidebarSearchMore } from '@/components/session/sidebar/SidebarConversationRow';
+import { MobileFolderSorting } from './MobileFolderSorting';
 
 const FLAT_TEXT_INSET_PX = 12;
 const NO_FIRST_VISIBLE = (): void => undefined;
@@ -59,6 +62,8 @@ export const MobileSessionList: React.FC<SessionProjectListProps> = ({ model, vi
   const geometry = MOBILE_TREE_GEOMETRY;
   const [scrollElement, setScrollElement] = React.useState<HTMLElement | null>(null);
   const rows = model.rowModel.rows;
+  const heldRowRef = React.useRef<SessionSidebarHeldRow | null>(null);
+  const draggedRowKey = useSidebarBlockDragStore((state) => state.kind === 'folder' ? state.rowKey : null);
 
   React.useEffect(() => {
     useMobileSidebarRowsStore.getState().forgetUnlisted((key) => model.rowModel.rowIndexByKey.has(key));
@@ -66,9 +71,11 @@ export const MobileSessionList: React.FC<SessionProjectListProps> = ({ model, vi
 
   const renamingKey = useMobileSidebarRowsStore((state) => state.renamingKey);
   const pinnedRowIndexes = React.useMemo(() => {
-    const index = renamingKey ? model.rowModel.rowIndexByKey.get(renamingKey) : undefined;
-    return new Set(index === undefined ? [] : [index]);
-  }, [model.rowModel.rowIndexByKey, renamingKey]);
+    return new Set([renamingKey, draggedRowKey].flatMap((key) => {
+      const index = key ? model.rowModel.rowIndexByKey.get(key) : undefined;
+      return index === undefined ? [] : [index];
+    }));
+  }, [model.rowModel.rowIndexByKey, renamingKey, draggedRowKey]);
 
   const [scrollRequest, setScrollRequest] = React.useState<{ index: number; id: number } | null>(null);
   const rowsRef = React.useRef(rows);
@@ -116,7 +123,9 @@ export const MobileSessionList: React.FC<SessionProjectListProps> = ({ model, vi
           ? <MobileWorktreeRow row={row} geometry={geometry} onToggle={actions.group.onToggleCollapsedGroup} />
           : <MobileGroupHeader row={row} geometry={geometry} onToggle={actions.group.onToggleCollapsedGroup} />;
       case 'folder-header':
-        return <MobileFolderRow row={row} geometry={geometry} />;
+        return <SortableSessionFolder folderId={row.folder.id} scopeKey={row.scopeKey} parentId={row.folder.parentId ?? null} rowKey={row.key} disabled={view.hasSessionSearchQuery || row.archived || renamingKey !== null}>
+          <MobileFolderRow row={row} geometry={geometry} />
+        </SortableSessionFolder>;
       case 'session':
         return <MobileSessionRow row={row} geometry={geometry} toggleParent={model.groupProps.toggleParent} />;
       case 'search-result':
@@ -153,10 +162,11 @@ export const MobileSessionList: React.FC<SessionProjectListProps> = ({ model, vi
           {row.emptyKind === 'section' ? t('sessions.sidebar.sections.empty') : t('sessions.sidebar.group.empty.noArchivedSessions')}
         </div>;
     }
-  }, [actions, childStores, geometry, model, phone, t, view.homeDirectory]);
+  }, [actions, childStores, geometry, model, phone, renamingKey, t, view.homeDirectory, view.hasSessionSearchQuery]);
 
   return (
     <ScrollableOverlay ref={setScrollElement} outerClassName="min-h-0 flex-1" className="px-3 pb-4 [overflow-anchor:none]" useScrollShadow disableHorizontal>
+      <MobileFolderSorting rows={rows} scrollElement={scrollElement} heldRowRef={heldRowRef}>
       <SessionSidebarRows
         model={model.rowModel}
         scrollElement={scrollElement}
@@ -165,7 +175,9 @@ export const MobileSessionList: React.FC<SessionProjectListProps> = ({ model, vi
         onFirstVisibleIndexChange={NO_FIRST_VISIBLE}
         guideSlotStartPx={geometry.base}
         scrollRequest={scrollRequest}
+        heldRowRef={heldRowRef}
       />
+      </MobileFolderSorting>
     </ScrollableOverlay>
   );
 };

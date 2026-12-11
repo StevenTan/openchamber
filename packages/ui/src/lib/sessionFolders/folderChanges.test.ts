@@ -5,6 +5,25 @@ const folder = (id: string, sessionIds: string[] = []) => ({ id, name: id, sessi
 const map = (holding: Record<string, string[]>) => ({ '/repo': Object.entries(holding).map(([id, sessionIds]) => folder(id, sessionIds)) });
 const heldBy = (result: ReturnType<typeof applyFolderChange>, sessionId: string) => chatPlacement(result['/repo'], [sessionId])[sessionId];
 
+describe('folder order', () => {
+  test('moves siblings before or after one another, preserving hierarchy and membership', () => {
+    const a = folder('a', ['s1']);
+    const b = folder('b');
+    const children = ['a1', 'a2'].map((id) => ({ ...folder(id, [id]), parentId: 'a' }));
+    const start = { '/repo': [a, ...children, b], '/other': [folder('other')] };
+    const move = (folderId: string, targetId: string, position: 'before' | 'after'): FolderChange => ({ type: 'reorder', scopeKey: '/repo', folderId, targetId, position });
+    const reordered = applyFolderChange(start, folderChangeSchema.parse(JSON.parse(JSON.stringify(move('b', 'a', 'before')))));
+    expect(reordered['/repo']?.map((entry) => entry.id)).toEqual(['b', 'a', 'a1', 'a2']);
+    expect(reordered['/other']).toBe(start['/other']);
+    expect(reordered['/repo']?.find((entry) => entry.id === 'a')).toBe(a);
+    const nested = applyFolderChange(reordered, move('a1', 'a2', 'after'));
+    expect(nested['/repo']?.map((entry) => entry.id)).toEqual(['b', 'a', 'a2', 'a1']);
+    expect(nested['/repo']?.find((entry) => entry.id === 'a1')).toBe(children[0]);
+    expect(applyFolderChange(nested, move('a1', 'b', 'before'))).toBe(nested);
+    expect(applyFolderChange(nested, move('a1', 'a2', 'after'))).toBe(nested);
+  });
+});
+
 describe('a move with the place it started from', () => {
   test('applies while the chat is still there', () => {
     const start = map({ p: ['s1'], x: [] });

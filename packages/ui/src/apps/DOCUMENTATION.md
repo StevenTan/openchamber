@@ -6,6 +6,8 @@
 
 `MobileShell` in `MobileApp` owns the phone and tablet surfaces, Settings among them.
 
+`mobileSidebar` renders the shared sidebar row model with touch-sized rows. Folder headers use long-press sibling sorting with the shared folder-change store; quick swipes scroll and taps expand. Dragged folder rows remain mounted across virtualization, and temporary subtree folding retains the device's saved collapse state.
+
 `mobileConnections` owns saved mobile instances and their connect, password and reconnect flows. The welcome screen and Instances are one view (`MobileConnectionsView`) over its controller. Runtime HTTP authentication remains in `lib/runtime-auth` and `lib/runtime-fetch`.
 
 `ElectronMiniChatApp` owns the desktop mini-chat renderer. `AppEffects` coordinates shared application effects. `deepLinks` owns the pure URL vocabulary; `deepLinkNavigation` applies parsed intents and connects native entry points to shell navigation. Native widgets consume snapshots built here; their rendering and persistence belong to `packages/mobile`.

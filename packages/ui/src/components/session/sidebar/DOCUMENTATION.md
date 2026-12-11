@@ -28,6 +28,12 @@ kept at this root in `types.ts` and `utils.tsx`.
 - Folder rows show their own names. Each child folder increases display depth
   by one; its sessions and filed worktrees begin one level below it. Collapsing
   a folder hides all of its descendants while retaining their stored placement.
+- Child folders precede their parent's direct sessions and filed worktrees.
+  Folder headers sort among siblings in the same rendered container, using
+  saved array order. During a folder drag, sibling contents are temporarily
+  folded so header-sized sortable rows represent each subtree; saved collapse
+  state is retained. Mouse movement, keyboard sorting and touch long-press use
+  the sidebar's shared sensors; a quick touch swipe scrolls the list.
 - In compact tree rows at the same depth, folder icons and session titles start
   in the same column after the chevron slot.
 - Active folders reveal their direct root sessions in project-sized batches,

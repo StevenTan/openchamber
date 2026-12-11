@@ -38,6 +38,7 @@ membership belongs to archive/restore and is not copied to a new active fork.
 
 ## Invariants
 
+- Folder array order defines sibling order. A `reorder` change places one folder before or after a target with the same parent and scope, retaining parent ids and session membership.
 - Writes are serialized; each one reads the current file, applies, and
   replaces the file through a temp file and rename.
 - `updatedAt` is a revision that only grows: a write sets it to the server

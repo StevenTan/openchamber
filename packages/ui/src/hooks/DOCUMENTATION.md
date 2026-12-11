@@ -10,6 +10,8 @@ A hook here owns the lifetime of what it subscribes to. Mechanics that another m
 
 ## Invariants
 
+- Mobile folder sorting owns pending drag measurements and their cancellation on unmount. Folding starts after the drag source has a measured rectangle; drop and cancel restore the saved folder expansion state.
+
 ### Session activity and queued sends
 
 - A pending permission or a form that still holds the turn makes a session idle, so the send button stays a send and the user can supersede the prompt. A form whose tool call has ended holds nothing, and the turn keeps Stop and Queue.

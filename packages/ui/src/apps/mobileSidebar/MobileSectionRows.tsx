@@ -199,6 +199,7 @@ export const MobileFolderRow: React.FC<{
   return (
     <button
       type="button"
+      data-row-drag=""
       className="flex min-h-10 w-full items-center gap-0.5 py-1 pe-3 text-start focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
       onClick={() => {
         if (!putAwayRevealed() && !row.empty) useSessionFoldersStore.getState().toggleFolderCollapse(row.folder.id);

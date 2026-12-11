@@ -37,6 +37,7 @@ interface SessionFoldersActions {
   getFoldersForScope: (scopeKey: string) => SessionFolder[];
   createFolder: (scopeKey: string, name: string, parentId?: string | null, id?: string) => SessionFolder;
   renameFolder: (scopeKey: string, folderId: string, name: string) => void;
+  reorderFolder: (scopeKey: string, folderId: string, targetId: string, position: 'before' | 'after') => void;
   deleteFolder: (scopeKey: string, folderId: string) => void;
   addSessionToFolder: (scopeKey: string, folderId: string, sessionId: string) => void;
   addSessionsToFolder: (scopeKey: string, folderId: string, sessionIds: string[]) => void;
@@ -674,6 +675,10 @@ export const useSessionFoldersStore = create<SessionFoldersStore>()(
           const trimmed = name.trim();
           if (!trimmed || !scopeKey) return;
           commit({ type: 'rename', scopeKey, folderId, name: trimmed });
+        },
+
+        reorderFolder: (scopeKey, folderId, targetId, position): void => {
+          commit({ type: 'reorder', scopeKey, folderId, targetId, position });
         },
 
         deleteFolder: (scopeKey: string, folderId: string): void => {

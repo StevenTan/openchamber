@@ -427,6 +427,25 @@ describe('session folders routes', () => {
   describe('changes', () => {
     const create = (scopeKey, id, name, parentId = null) => ({ type: 'create', scopeKey, folder: { id, name, parentId, createdAt: 1 } });
 
+    it('persists root and nested sibling order without changing folder contents', async () => {
+      const routes = createPersistingRoutes(undefined);
+      await routes.patch([
+        create('/repo', 'a', 'A'), create('/repo', 'b', 'B'),
+        create('/repo', 'a1', 'A1', 'a'), create('/repo', 'a2', 'A2', 'a'),
+        { type: 'assign', scopeKey: '/repo', folderId: 'a1', sessionIds: ['s1'] },
+      ]);
+      const response = await routes.patch([
+        { type: 'reorder', scopeKey: '/repo', folderId: 'b', targetId: 'a', position: 'before' },
+        { type: 'reorder', scopeKey: '/repo', folderId: 'a1', targetId: 'a2', position: 'after' },
+      ]);
+      expect(response.statusCode).toBe(200);
+      const saved = await routes.get();
+      expect(saved.foldersMap['/repo'].map((entry) => entry.id)).toEqual(['b', 'a', 'a2', 'a1']);
+      expect(saved.foldersMap['/repo'].find((entry) => entry.id === 'a1')).toMatchObject({ parentId: 'a', sessionIds: ['s1'] });
+      await routes.patch([{ type: 'reorder', scopeKey: '/repo', folderId: 'a1', targetId: 'b', position: 'before' }]);
+      expect((await routes.get()).updatedAt).toBe(saved.updatedAt);
+    });
+
     it('applies a create, a move and a rename, and announces each write once', async () => {
       const onChanged = vi.fn();
       const routes = createPersistingRoutes(undefined, { onChanged, now: () => 1_000 });
