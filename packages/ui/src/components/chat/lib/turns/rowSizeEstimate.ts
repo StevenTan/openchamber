@@ -9,6 +9,7 @@ export type RowSizeMetrics = {
     lineHeight: number;
     showReasoningTraces: boolean;
     collapsibleThinkingBlocks: boolean;
+    viewportHeight: number;
 };
 
 const TEXT_LINE_PX = 26;
@@ -128,8 +129,9 @@ export const estimateTimelineRowSize = (row: TimelineRow, metrics: RowSizeMetric
     switch (row.kind) {
         case 'ungrouped': return UNGROUPED_PX;
         case 'turn-head': height = promptHeight(row.entry.turn.userMessage, metrics); break;
-        case 'turn-activity':
-        case 'turn-fold': height = FOLD_HEADER_PX; break;
+        case 'turn-activity': height = FOLD_HEADER_PX; break;
+        case 'turn-fold': height = FOLD_HEADER_PX + Math.min(720, metrics.viewportHeight * 0.75,
+            row.children.reduce((total, child) => total + (messageRowHeight(child, metrics) ?? 320), 0)); break;
         case 'turn-message': {
             const message = messageRowHeight(row, metrics);
             return message === undefined ? undefined : Math.round(message);

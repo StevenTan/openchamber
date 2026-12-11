@@ -49,26 +49,9 @@ import { useChatColumnActions } from './chatColumnSession';
 import { MessageSelectionMark } from './messageSelection/MessageSelectionMark';
 import { MESSAGE_SELECT_UNIT_ATTRIBUTE } from './messageSelection/useMessageSelectionClicks';
 import { useMessageSelectionEntry } from './messageSelection/useMessageSelectionEntry';
+import { readExpandedToolsCache, writeExpandedToolsCache } from './message/messageExpansionCache';
 
 const ToolOutputDialog = lazyWithChunkRecovery(() => import('./message/ToolOutputDialog'));
-
-const EXPANDED_TOOLS_CACHE_MAX = 4000;
-const expandedToolsStateCache = new Map<string, Set<string>>();
-
-const readExpandedToolsCache = (messageId: string): Set<string> => {
-    const cached = expandedToolsStateCache.get(messageId);
-    return cached ? new Set(cached) : new Set();
-};
-
-const writeExpandedToolsCache = (messageId: string, value: Set<string>): void => {
-    if (expandedToolsStateCache.size >= EXPANDED_TOOLS_CACHE_MAX && !expandedToolsStateCache.has(messageId)) {
-        const oldest = expandedToolsStateCache.keys().next().value;
-        if (typeof oldest === 'string') {
-            expandedToolsStateCache.delete(oldest);
-        }
-    }
-    expandedToolsStateCache.set(messageId, new Set(value));
-};
 
 function useStickyDisplayValue<T>(value: T | null | undefined): T | null | undefined {
     const [stickyValue, setStickyValue] = React.useState<T | null | undefined>(value);
@@ -538,7 +521,7 @@ const ChatMessage: React.FC<ChatMessageProps> = ({
             } else {
                 next.add(toolId);
             }
-            writeExpandedToolsCache(message.info.id, next);
+            writeExpandedToolsCache(message.info.id, toolId, next.has(toolId));
             return next;
         });
     }, [message.info.id]);

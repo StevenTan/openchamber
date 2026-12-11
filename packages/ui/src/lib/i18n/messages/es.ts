@@ -80,6 +80,9 @@ import { tooltipsPanelI18n } from './tooltips-panel.i18n';
 import { tooltipsChatI18n } from './tooltips-chat.i18n';
 import { turnFileChangesI18n } from './turn-file-changes.i18n';
 import { userMessageAttachmentsI18n } from './user-message-attachments.i18n';
+import { activityToolLabelsI18n } from './activity-tool-labels.i18n';
+import { activitySessionLabelsI18n } from './activity-session-labels.i18n';
+import { activityResourceLabelsI18n } from './activity-resource-labels.i18n';
 
 export const dict: Record<I18nKey, string> = {
   'quota.family.zen': 'Modelos Zen',
@@ -248,6 +251,9 @@ export const dict: Record<I18nKey, string> = {
   ...usageToolI18n.es,
   ...openchamberToolsLayoutI18n.es,
   ...openchamberToolOutputI18n.es,
+  ...activityToolLabelsI18n.es,
+  ...activitySessionLabelsI18n.es,
+  ...activityResourceLabelsI18n.es,
   ...opencodeToolOutputI18n.es,
   ...agentStatusI18n.es,
   ...androidWidgetsI18n.es,

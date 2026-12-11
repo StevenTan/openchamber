@@ -6,7 +6,7 @@ import { buildTimelineRows, type TimelineRow } from './timelineRows';
 import type { TimelineEntry } from './timelineEntries';
 import type { ChatMessageEntry } from './types';
 
-const metrics: RowSizeMetrics = { columnWidth: 360, lineHeight: 36, showReasoningTraces: true, collapsibleThinkingBlocks: true };
+const metrics: RowSizeMetrics = { columnWidth: 360, lineHeight: 36, showReasoningTraces: true, collapsibleThinkingBlocks: true, viewportHeight: 800 };
 
 const text = (id: string, value: string): TextPart => ({ type: 'text', id, text: value, sessionID: 'session', messageID: 'message', time: { start: 1, end: 2 } });
 const reasoning = (id: string, value: string): ReasoningPart => ({ type: 'reasoning', id, text: value, sessionID: 'session', messageID: 'message', time: { start: 1, end: 2 } });
@@ -91,4 +91,13 @@ test('reasoning drawn as text when thinking blocks do not fold', () => {
     const open = estimateTimelineRowSize(messageRow(rows, 'step'), { ...metrics, collapsibleThinkingBlocks: false })!;
     expect(folded).toBe(72);
     expect(open).toBeGreaterThan(400);
+});
+
+test('an expanded activity estimates only its bounded viewport', () => {
+    const raw = rowsOf([assistant('step', Array.from({ length: 100 }, (_, index) => tool(`read-${index}`, 'read'))), assistant('answer', [text('done', 'Done.')])]);
+    const entry = raw[0].entry;
+    const rows = buildTimelineRows([entry], { collapsedActivity: true, expandedTurns: new Map([['fold:step:read-0', true]]), showReasoningTraces: true }, []);
+    const fold = rows.find(row => row.kind === 'turn-fold')!;
+    expect(estimateTimelineRowSize(fold, metrics)).toBe(640);
+    expect(estimateTimelineRowSize(fold, { ...metrics, viewportHeight: 1200 })).toBe(760);
 });

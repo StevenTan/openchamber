@@ -31,10 +31,15 @@ export const useTurnExpansion = (activityRenderMode: string) => {
         setTurnExpansion(readTurnExpansionCache(activityRenderMode));
     }, [activityRenderMode]);
 
-    const toggleTurnActivity = React.useCallback((turnId: string, expanded: boolean) => {
+    const toggleTurnActivity = React.useCallback((turnId: string, expanded: boolean, collapsedKeys: readonly string[] = []) => {
         setTurnExpansion((previous) => {
+            const next = new Map(previous);
+            for (const key of collapsedKeys) {
+                writeTurnExpansionCache(key, false);
+                next.set(key, false);
+            }
             writeTurnExpansionCache(turnId, expanded);
-            return new Map(previous).set(turnId, expanded);
+            return next.set(turnId, expanded);
         });
     }, []);
 

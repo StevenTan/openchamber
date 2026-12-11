@@ -8,6 +8,7 @@ import { isStandaloneTool } from '../../message/parts/toolRenderUtils';
 import { isToolRowShown } from './activityRows';
 import type { TimelineEntry } from './timelineEntries';
 import type { ChatMessageEntry } from './types';
+import { activityToolKinds } from './activityToolSummary';
 
 type TurnEntry = Extract<TimelineEntry, { kind: 'turn' }>;
 type UngroupedEntry = Extract<TimelineEntry, { kind: 'ungrouped' }>;
@@ -22,20 +23,22 @@ export type MessageSlice = {
     onlyMessageEnd?: boolean;
 };
 
+export type TimelineMessageRow = {
+    kind: 'turn-message';
+    key: string;
+    messageId: string;
+    slice: MessageSlice | null;
+    pageIds: string[];
+    activityDetail?: boolean;
+    prose?: boolean;
+} & TurnRowFields;
+
 export type TimelineRow =
     | { kind: 'ungrouped'; key: string; entry: UngroupedEntry }
     | ({ kind: 'turn-head'; key: string } & TurnRowFields)
     | ({ kind: 'turn-activity'; key: string; expanded: boolean; hidden: TimelineRow[] } & TurnRowFields)
-    | ({ kind: 'turn-fold'; key: string; tools: Map<string, number>; messages: Map<string, ChatMessageEntry>; expanded: boolean } & TurnRowFields)
-    | ({
-        kind: 'turn-message';
-        key: string;
-        messageId: string;
-        slice: MessageSlice | null;
-        pageIds: string[];
-        activityDetail?: boolean;
-        prose?: boolean;
-    } & TurnRowFields);
+    | ({ kind: 'turn-fold'; key: string; tools: Map<string, number>; messages: Map<string, ChatMessageEntry>; expanded: boolean; children: TimelineMessageRow[] } & TurnRowFields)
+    | TimelineMessageRow;
 
 type TurnRowFields = {
     entry: TurnEntry;
@@ -87,10 +90,10 @@ const turnRows = (entry: TurnEntry, options: TimelineRowsOptions): TimelineRow[]
             if (name) {
                 if (!group) {
                     const key = `fold:${messageId}:${part.id}`;
-                    group = { kind: 'turn-fold', key, ...fields, tools: new Map(), messages: new Map(),
+                    group = { kind: 'turn-fold', key, ...fields, tools: new Map(), messages: new Map(), children: [],
                         expanded: options.expandedTurns.get(key) ?? false };
                 }
-                group.tools.set(name, (group.tools.get(name) ?? 0) + 1);
+                for (const kind of activityToolKinds(part)) group.tools.set(kind, (group.tools.get(kind) ?? 0) + 1);
                 let grouped = group.messages.get(messageId);
                 if (!grouped) {
                     grouped = { info: message.info, parts: [] };
@@ -130,7 +133,8 @@ const turnRows = (entry: TurnEntry, options: TimelineRowsOptions): TimelineRow[]
             }
             const from = segment.from;
             const to = segments[index + 1]?.from;
-            rows.push({ kind: 'turn-message', key: from ? `step:${messageId}:${from.partId}:${from.offset}` : `step:${messageId}`,
+            const target = segment.group ? segment.group.children : rows;
+            target.push({ kind: 'turn-message', key: from ? `step:${messageId}:${from.partId}:${from.offset}` : `step:${messageId}`,
                 ...fields, messageId, pageIds: segment.pageIds, activityDetail: Boolean(segment.group), prose: segment.prose, slice: segments.length === 1 ? null : { from, to, index, count: segments.length } });
         });
     }
@@ -179,7 +183,9 @@ const isSameRow = (previous: TimelineRow, next: TimelineRow): boolean => {
     }
     if (previous.kind === 'turn-activity' && next.kind === 'turn-activity') return previous.expanded && next.expanded;
     if (previous.kind === 'turn-fold' && next.kind === 'turn-fold') return previous.expanded === next.expanded
-        && previous.tools.get('reasoning') === next.tools.get('reasoning');
+        && previous.tools.get('reasoning') === next.tools.get('reasoning')
+        && previous.children.length === next.children.length
+        && previous.children.every((child, index) => child.key === next.children[index].key && isSameRow(child, next.children[index]));
     return true;
 };
 

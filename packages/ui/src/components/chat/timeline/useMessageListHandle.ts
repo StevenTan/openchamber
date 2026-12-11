@@ -10,6 +10,7 @@ import {
 import type { MessageListHandle } from './types';
 import type { useTimelineRowIndexes } from './useTimelineRowIndexes';
 import { useNavigationSettle } from './useNavigationSettle';
+import { revealActivityRow } from './activityGroupNavigation';
 
 
 export const useMessageListHandle = (
@@ -52,18 +53,26 @@ export const useMessageListHandle = (
         if (!container) {
             return null;
         }
+        revealActivityRow(container, { messageId, reasoning: isReasoningRevealTarget(messageId), groups: (isReasoningRevealTarget(messageId) ? reasoningGroups : hiddenGroups).get(messageId) ?? [] });
         if (isReasoningRevealTarget(messageId)) {
             const reasoning = container.querySelector<HTMLElement>(`[data-reasoning-message-id="${messageId}"]`);
             if (reasoning) return reasoning;
         }
         return container.querySelector(`[data-message-id="${messageId}"]`);
-    }, [resolveScrollContainer]);
+    }, [resolveScrollContainer, reasoningGroups, hiddenGroups]);
 
-    const findAnchorElement = React.useCallback((anchor: MessageViewportAnchor): HTMLElement | null => (
-        anchor.slice && rowIndexByKey.has(`step:${anchor.messageId}:${anchor.slice}`)
-            ? resolveScrollContainer()?.querySelector<HTMLElement>(`[data-message-id="${anchor.messageId}"][data-message-slice="${anchor.slice}"]`) ?? null
-            : findMessageElement(anchor.messageId)
-    ), [findMessageElement, resolveScrollContainer, rowIndexByKey]);
+    const findAnchorElement = React.useCallback((anchor: MessageViewportAnchor): HTMLElement | null => {
+        if (anchor.activity) {
+            const region = resolveScrollContainer()?.querySelector<HTMLElement>(`[data-activity-scroll="${anchor.activity.key}"]`) ?? null;
+            if (region) region.scrollTop = anchor.activity.scrollTop;
+            return region;
+        }
+        if (!anchor.slice || !rowIndexByKey.has(`step:${anchor.messageId}:${anchor.slice}`)) return findMessageElement(anchor.messageId);
+        const container = resolveScrollContainer();
+        if (!container) return null;
+        revealActivityRow(container, { messageId: anchor.messageId, slice: anchor.slice, groups: hiddenGroups.get(`step:${anchor.messageId}:${anchor.slice}`) ?? [] });
+        return container.querySelector<HTMLElement>(`[data-message-id="${anchor.messageId}"][data-message-slice="${anchor.slice}"]`);
+    }, [findMessageElement, resolveScrollContainer, rowIndexByKey, hiddenGroups]);
 
     const scrollHistoryIndexIntoView = React.useCallback((index: number) => {
         if (index < 0 || index >= rows.length) {

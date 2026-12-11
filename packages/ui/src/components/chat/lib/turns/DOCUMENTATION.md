@@ -46,6 +46,7 @@ height estimates.
   its parts and leaves the stored error alone; previous and unmatched errors
   remain terminal.
 - Collapsed activity groups consecutive tool and visible reasoning parts across assistant records in the same turn. Visible prose, standalone calls, attachments and interactive cards end a group. Groups are keyed by their first part and expand independently. Prose streams at its recorded position and remains there at completion.
+- Activity summaries count the separately recorded tool calls inside a script, excluding the script container itself. Counts use localized operation names, including command waits, command input, browser operations and application actions.
 - Tool metadata parsing accepts only fields with meanings established by the
   edit and patch renderers, including older MCP and plugin field names.
   Malformed fields cannot discard unrelated valid calls. Tool paths are already

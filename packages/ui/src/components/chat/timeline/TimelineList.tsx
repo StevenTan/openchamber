@@ -54,7 +54,7 @@ export const TimelineList = React.memo(({
     const isAtEndRef = React.useRef(true);
     const [touchLayout] = React.useState(isTouchLayout);
 
-    const sizeMetricsRef = React.useRef<RowSizeMetrics>({ columnWidth: 0, lineHeight: 32, showReasoningTraces, collapsibleThinkingBlocks });
+    const sizeMetricsRef = React.useRef<RowSizeMetrics>({ columnWidth: 0, lineHeight: 32, showReasoningTraces, collapsibleThinkingBlocks, viewportHeight: window.innerHeight });
     sizeMetricsRef.current.showReasoningTraces = showReasoningTraces;
     sizeMetricsRef.current.collapsibleThinkingBlocks = collapsibleThinkingBlocks;
     const sizeMetrics = React.useCallback((): RowSizeMetrics => {
@@ -68,7 +68,7 @@ export const TimelineList = React.memo(({
     const estimatesRef = React.useRef(new WeakMap<RenderRow, { metrics: string; size: number | undefined }>());
     const estimateRowSize = React.useCallback((row: RenderRow): number | undefined => {
         const metrics = sizeMetrics();
-        const signature = `${metrics.columnWidth}|${metrics.lineHeight}|${metrics.showReasoningTraces}|${metrics.collapsibleThinkingBlocks}`;
+        const signature = `${metrics.columnWidth}|${metrics.lineHeight}|${metrics.showReasoningTraces}|${metrics.collapsibleThinkingBlocks}|${metrics.viewportHeight}`;
         const cached = estimatesRef.current.get(row);
         if (cached && cached.metrics === signature) return cached.size;
         const size = estimateTimelineRowSize(row, metrics);
@@ -80,6 +80,7 @@ export const TimelineList = React.memo(({
         if (!scrollerNode) return;
         const observer = new ResizeObserver(() => {
             sizeMetricsRef.current.columnWidth = Math.round(readColumnWidth(scrollerNode));
+            sizeMetricsRef.current.viewportHeight = window.innerHeight;
         });
         observer.observe(scrollerNode);
         return () => observer.disconnect();

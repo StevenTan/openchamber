@@ -16,6 +16,9 @@ import ReasoningPart, { ReasoningTimelineBlock } from './ReasoningPart';
 import type { StreamPhase } from '../types';
 import { onRowExpand } from '@/components/chat/lib/scroll/timelineScrollIntent';
 import { loadMarkdownRendererModule } from '../../markdownRendererLoader';
+import { resetMessageDetails } from '../messageExpansionCache';
+import { requestReasoningReveal } from '../../search/reasoningReveal';
+import { useUIStore } from '@/stores/useUIStore';
 
 const { TimelineNotice } = await import('../TimelineNotice');
 
@@ -43,6 +46,35 @@ const TestProviders = ({ children }: { children: React.ReactNode }) => (
 );
 
 type ReasoningPartFixture = Extract<Part, { type: 'reasoning' }>;
+
+test('reopened activity keeps existing live reasoning closed and allows new reasoning and new searches', async () => {
+  const dom = installDomStub();
+  const root = createRoot(dom.container);
+  const previous = useUIStore.getState().expandReasoningWhileStreaming;
+  useUIStore.setState({ expandReasoningWhileStreaming: true });
+  const messageId = 'reasoning-collapse-reset';
+  const part: ReasoningPartFixture = { type: 'reasoning', id: 'existing-live', messageID: messageId, sessionID: 's', text: 'Reasoning content', time: { start: 1 } };
+  requestReasoningReveal(messageId);
+  resetMessageDetails([{
+    info: { id: messageId, sessionID: 's', role: 'assistant', time: { created: 1 }, modelID: 'm', providerID: 'p', agent: 'build', cost: 0,
+      tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } } }, parts: [part],
+  }]);
+  const expanded = async (candidate: ReasoningPartFixture) => {
+    await act(async () => root.render(<TestProviders><ReasoningPart key={candidate.id} part={candidate} messageId={messageId} streamPhase="streaming" /></TestProviders>));
+    return dom.container.querySelector('[data-reasoning-block-id] [aria-expanded]')?.getAttribute('aria-expanded');
+  };
+  try {
+    expect(await expanded(part)).toBe('false');
+    expect(await expanded({ ...part, id: 'new-live' })).toBe('true');
+    await act(async () => requestReasoningReveal(messageId));
+    expect(await expanded(part)).toBe('true');
+  } finally {
+    await act(async () => root.unmount());
+    requestReasoningReveal(null);
+    useUIStore.setState({ expandReasoningWhileStreaming: previous });
+    dom.restore();
+  }
+});
 
 describe('compaction model attribution', () => {
   const message = {

@@ -131,7 +131,12 @@ function Harness({ record, working = false, retired = false, changedFiles, isLat
                 <I18nProvider>
                     {rows.map(row => {
                         if (row.kind === 'turn-activity') return <TurnActivityHeader key={row.key} turn={record} working={working} expanded={row.expanded} onToggle={() => setExpanded(new Map(expanded).set(row.key, !row.expanded))} />;
-                        if (row.kind === 'turn-fold') return <ActivityGroup key={row.key} row={row} onToggle={(key, value) => setExpanded(new Map(expanded).set(key, value))} />;
+                        if (row.kind === 'turn-fold') return <React.Fragment key={row.key}>
+                            <ActivityGroup row={row} onToggle={(key, value) => setExpanded(new Map(expanded).set(key, value))} />
+                            {row.children.map(child => <MessageSliceContext.Provider key={child.key} value={child.slice}>
+                                {renderMessage(record.assistantMessages.find(item => item.info.id === child.messageId)!)}
+                            </MessageSliceContext.Provider>)}
+                        </React.Fragment>;
                         if (row.kind !== 'turn-message') return null;
                         const message = record.assistantMessages.find(item => item.info.id === row.messageId)!;
                         return <MessageSliceContext.Provider key={row.key} value={row.slice}>{renderMessage(message)}</MessageSliceContext.Provider>;
@@ -184,6 +189,30 @@ describe('live Activity with the real message body', () => {
         await act(async () => root.unmount());
         
         restore();
+    });
+
+    test('shows Chinese names for real script tools while the script itself has no count', async () => {
+        useI18nStore.getState().setLocale('zh-CN');
+        const script: Part = { ...readPart, id: 'script', tool: 'openchamber_execute' };
+        await act(async () => root.render(<Harness record={turn([assistant('tools', [script])])} />));
+        const group = container.querySelector('[data-activity-group]')!;
+        expect(group.textContent).toBe('活动');
+        const command: Part = { ...readPart, id: 'command', tool: 'openchamber_commands_exec_command' };
+        const wait: Part = { ...readPart, id: 'wait', tool: 'openchamber_commands_write_stdin', state: { ...readPart.state, input: { chars: '' } } };
+        await act(async () => root.render(<Harness record={turn([assistant('tools', [script, command, wait, { ...command, id: 'command-2' }])])} />));
+        expect(group.textContent).toContain('运行命令 ×2');
+        expect(group.textContent).toContain('等待命令');
+        expect(/Script|Openchamber|stdin/i.test(group.textContent ?? '')).toBe(false);
+    });
+
+    test('names running application actions without success wording or internal action identifiers', async () => {
+        useI18nStore.getState().setLocale('zh-CN');
+        const tool: Part = { ...readPart, tool: 'openchamber_control', state: { status: 'running', input: { action: 'session.create', parameters: { title: '检查布局' } }, time: { start: 2 } } };
+        await act(async () => root.render(<Harness record={turn([assistant('creating', [tool])])} working />));
+        const header = container.querySelector('[data-turn-activity]')!;
+        expect(header.textContent).toContain('创建会话');
+        expect(header.textContent).toContain('检查布局');
+        expect(/session\.create|已|创建了/.test(header.textContent ?? '')).toBe(false);
     });
 
     test('streams prose between independently collapsible tool runs and keeps it mounted at completion', async () => {

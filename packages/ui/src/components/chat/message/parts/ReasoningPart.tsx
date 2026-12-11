@@ -16,6 +16,7 @@ import { useStreamingTextThrottle } from '../../hooks/useStreamingTextThrottle';
 import type { StreamPhase } from '../types';
 import { useReasoningReveal } from '@/components/chat/search/reasoningReveal';
 import { dispatchRowExpand } from '@/components/chat/lib/scroll/timelineScrollIntent';
+import { readCollapsedReasoningRequest } from '../messageExpansionCache';
 
 const TOOL_ROW_TEXT_CLASS = '!text-[length:var(--text-meta)] !leading-5 sm:!leading-6 tracking-normal';
 const TOOL_ROW_TITLE_CLASS = cn('typography-meta font-normal', TOOL_ROW_TEXT_CLASS);
@@ -472,6 +473,7 @@ const ReasoningPart = React.memo(({
     streamPhase,
 }: ReasoningPartProps) => {
     const expandWhileStreaming = useUIStore((state) => state.expandReasoningWhileStreaming);
+    const collapsedRequest = readCollapsedReasoningRequest(messageId, part.id);
     const revealRequest = useReasoningReveal(messageId);
     const partWithText = part as PartWithText;
     const rawText = partWithText.text || partWithText.content || '';
@@ -495,8 +497,8 @@ const ReasoningPart = React.memo(({
             blockId={part.id || `${messageId}-reasoning`}
             time={time}
             isStreaming={isStreaming}
-            expandWhileStreaming={expandWhileStreaming}
-            revealRequest={revealRequest}
+            expandWhileStreaming={expandWhileStreaming && collapsedRequest === undefined}
+            revealRequest={revealRequest > (collapsedRequest ?? 0) ? revealRequest : 0}
             reasoningMessageId={messageId}
         />
     );

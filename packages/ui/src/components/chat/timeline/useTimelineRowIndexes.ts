@@ -26,8 +26,8 @@ export const useTimelineRowIndexes = (rows: RenderRow[]) => React.useMemo(() => 
                     hiddenGroups.set(child.key, parent);
                 }
                 if (child.kind !== 'turn-fold') continue;
-                const groups = child.expanded ? parent : [...parent, child.key];
-                if (!groups.length) continue;
+                const groups = [...parent, child.key];
+                for (const detail of child.children) rowIndexes.set(detail.key, index);
                 for (const [id, message] of child.messages) {
                     if (!messageIndexes.has(id)) messageIndexes.set(id, index);
                     if (!hiddenGroups.has(id)) hiddenGroups.set(id, groups);

@@ -81,6 +81,9 @@ import { typographyI18n } from './typography.i18n';
 import type { dict as englishDict } from './en';
 import { turnFileChangesI18n } from './turn-file-changes.i18n';
 import { userMessageAttachmentsI18n } from './user-message-attachments.i18n';
+import { activityToolLabelsI18n } from './activity-tool-labels.i18n';
+import { activitySessionLabelsI18n } from './activity-session-labels.i18n';
+import { activityResourceLabelsI18n } from './activity-resource-labels.i18n';
 
 export const dict = {
   'quota.family.zen': 'نماذج Zen',
@@ -4013,6 +4016,9 @@ export const dict = {
   ...usageToolI18n.ar,
   ...openchamberToolsLayoutI18n.ar,
   ...openchamberToolOutputI18n.ar,
+  ...activityToolLabelsI18n.ar,
+  ...activitySessionLabelsI18n.ar,
+  ...activityResourceLabelsI18n.ar,
   ...opencodeToolOutputI18n.ar,
   ...agentStatusI18n.ar,
   ...androidWidgetsI18n.ar,

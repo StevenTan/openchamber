@@ -70,4 +70,20 @@ describe('captureMessageViewportAnchor', () => {
 
         expect(captureMessageViewportAnchor(container)).toBeNull();
     });
+
+    test('captures the visible activity pane and its scroll position, excluding clipped overscan', () => {
+        const { container, addMessage } = createTimeline();
+        const pane = document.createElement('div');
+        pane.dataset.activityScroll = 'fold:step:read';
+        pane.scrollTop = 300;
+        placeAt(pane, { top: 160, height: 400 });
+        container.append(pane);
+        addMessage('clipped', { top: 110, height: 40 }, pane);
+        const visible = addMessage('step', { top: 150, height: 100 }, pane);
+        visible.dataset.messageSlice = 'read-24:0';
+        expect(captureMessageViewportAnchor(container)).toEqual({
+            messageId: 'step', offsetTop: 60, slice: 'read-24:0',
+            activity: { key: 'fold:step:read', scrollTop: 300 },
+        });
+    });
 });

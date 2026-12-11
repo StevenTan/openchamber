@@ -18,6 +18,7 @@ import { useUserSendAnimation } from './timeline/useUserSendAnimation';
 import { useTimelineListBinding } from './timeline/useTimelineListBinding';
 import { useTimelineRowIndexes } from './timeline/useTimelineRowIndexes';
 import { useMessageListHandle } from './timeline/useMessageListHandle';
+import { resetActivityDetails } from './timeline/resetActivityDetails';
 import type {
     ListMetrics,
     MessageListHandle,
@@ -108,6 +109,10 @@ const MessageList = React.forwardRef<MessageListHandle, MessageListProps>(({
     const { shouldAnimateUserMessage, onUserAnimationConsumed } = useUserSendAnimation(sessionKey, messages);
 
     const indexes = useTimelineRowIndexes(rows);
+    const handleToggleTurnActivity = useStableEvent((key: string, expanded: boolean) => {
+        const row = rows.find(candidate => candidate.key === key)!;
+        toggleTurnActivity(key, expanded, expanded ? [] : resetActivityDetails(row, rows));
+    });
     useMessageListHandle(ref, {
         sessionKey,
         listRef,
@@ -118,7 +123,7 @@ const MessageList = React.forwardRef<MessageListHandle, MessageListProps>(({
 
     const rowContext = React.useMemo(() => ({
         scrollToBottom: stableScrollToBottom,
-        onToggleTurnActivity: toggleTurnActivity,
+        onToggleTurnActivity: handleToggleTurnActivity,
         shouldAnimateUserMessage,
         onUserAnimationConsumed,
         reviewTransferDirection,
@@ -136,7 +141,7 @@ const MessageList = React.forwardRef<MessageListHandle, MessageListProps>(({
         sessionIsWorking,
         shouldAnimateUserMessage,
         stableScrollToBottom,
-        toggleTurnActivity,
+        handleToggleTurnActivity,
         trailingStreamingEntry?.key,
     ]);
 

@@ -15,6 +15,8 @@ export const requestReasoningReveal = (messageId: string | null): void => {
 
 export const isReasoningRevealTarget = (messageId: string): boolean => target?.messageId === messageId;
 
+export const getReasoningRevealRequest = (messageId: string): number => target?.messageId === messageId ? target.serial : 0;
+
 const subscribe = (listener: () => void) => {
     listeners.add(listener);
     return () => {

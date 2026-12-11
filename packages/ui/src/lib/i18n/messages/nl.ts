@@ -80,6 +80,9 @@ import { tooltipsChatI18n } from './tooltips-chat.i18n';
 import { typographyI18n } from './typography.i18n';
 import { turnFileChangesI18n } from './turn-file-changes.i18n';
 import { userMessageAttachmentsI18n } from './user-message-attachments.i18n';
+import { activityToolLabelsI18n } from './activity-tool-labels.i18n';
+import { activitySessionLabelsI18n } from './activity-session-labels.i18n';
+import { activityResourceLabelsI18n } from './activity-resource-labels.i18n';
 
 export const dict = {
   'quota.family.zen': 'Zen-modellen',
@@ -238,6 +241,9 @@ export const dict = {
   ...usageToolI18n.nl,
   ...openchamberToolsLayoutI18n.nl,
   ...openchamberToolOutputI18n.nl,
+  ...activityToolLabelsI18n.nl,
+  ...activitySessionLabelsI18n.nl,
+  ...activityResourceLabelsI18n.nl,
   ...opencodeToolOutputI18n.nl,
   ...agentStatusI18n.nl,
   ...androidWidgetsI18n.nl,

@@ -113,7 +113,8 @@ describe('buildTimelineRows', () => {
         const rows = buildTimelineRows([entry], collapsed, []);
         expect(rows.map((row) => row.key)).toEqual(['turn:user', 'activity:user', 'fold:step:read', 'step:answer']);
         const opened = buildTimelineRows([entry], { ...collapsed, expandedTurns: new Map([['fold:step:read', true]]) }, []);
-        expect(opened.map((row) => row.key)).toEqual(['turn:user', 'activity:user', 'fold:step:read', 'step:step', 'step:answer']);
+        expect(opened.map((row) => row.key)).toEqual(['turn:user', 'activity:user', 'fold:step:read', 'step:answer']);
+        expect(opened[2].kind === 'turn-fold' && opened[2].children.map(row => row.key)).toEqual(['step:step']);
     });
 
     test('joins calls across records until prose and keeps the next run independent', () => {
@@ -125,7 +126,8 @@ describe('buildTimelineRows', () => {
         const folds = closed.filter(row => row.kind === 'turn-fold');
         expect(folds.map(row => row.tools.get('read'))).toEqual([2, 1]);
         const open = buildTimelineRows([entry], { ...collapsed, expandedTurns: new Map([[folds[0].key, true]]) }, closed);
-        expect(open.map(row => row.key)).toEqual(['turn:user', 'activity:user', 'fold:step:read', 'step:step', 'step:next', 'step:next:note:0', 'fold:next:third']);
+        expect(open.map(row => row.key)).toEqual(['turn:user', 'activity:user', 'fold:step:read', 'step:next:note:0', 'fold:next:third']);
+        expect(open[2].kind === 'turn-fold' && open[2].children.map(row => row.key)).toEqual(['step:step', 'step:next']);
     });
 
     test('keeps the row objects that did not change', () => {
@@ -134,5 +136,26 @@ describe('buildTimelineRows', () => {
         expect(buildTimelineRows([entry], summary, first)).toBe(first);
         const opened = buildTimelineRows([entry], { ...summary, collapsedActivity: true }, first);
         expect(opened[0]).toBe(first[0]);
+    });
+
+    test('keeps a long expanded activity in sliced children with the answer outside', () => {
+        const calls = Array.from({ length: 480 }, (_, index) => ({ ...readPart, id: `read-${index}`, callID: `read-${index}` }));
+        const rows = buildTimelineRows([turnEntry([
+            assistant('step', calls, 'tool-calls'), assistant('answer', [textPart('final', 'Done')], 'stop'),
+        ])], { ...collapsed, expandedTurns: new Map([['fold:step:read-0', true]]) }, []);
+        expect(rows.map(row => row.kind)).toEqual(['turn-head', 'turn-activity', 'turn-fold', 'turn-message']);
+        const fold = rows[2];
+        expect(fold.kind === 'turn-fold' && fold.children.length).toBe(20);
+        expect(fold.kind === 'turn-fold' && fold.children.at(-1)?.slice?.from?.partId).toBe('read-456');
+    });
+
+    test('counts actual tools as they arrive under a script without counting the script container', () => {
+        const script = { ...readPart, id: 'script', tool: 'openchamber_execute', state: { ...readPart.state, input: { code: 'await tools.openchamber_commands.exec_command({cmd: "pwd"})' } } };
+        const pending = buildTimelineRows([turnEntry([assistant('step', [script])])], collapsed, []);
+        expect(pending[2].kind === 'turn-fold' && [...pending[2].tools]).toEqual([]);
+        const command = { ...readPart, id: 'command', tool: 'openchamber_commands_exec_command' };
+        const wait = { ...readPart, id: 'wait', tool: 'openchamber_commands_write_stdin', state: { ...readPart.state, input: { session_id: 'command', chars: '' } } };
+        const rows = buildTimelineRows([turnEntry([assistant('step', [script, command, wait, { ...command, id: 'command-2' }])])], collapsed, []);
+        expect(rows[2].kind === 'turn-fold' && [...rows[2].tools]).toEqual([['shell', 2], ['wait_command', 1]]);
     });
 });

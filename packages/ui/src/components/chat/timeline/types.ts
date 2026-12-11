@@ -39,7 +39,7 @@ export interface MessageListHandle {
     restoreViewportAnchor: (anchor: MessageViewportAnchor) => boolean;
     alignViewportAnchor: (anchor: MessageViewportAnchor) => ViewportAnchorAlignment;
     hasMessageRow: (messageId: string) => boolean;
-    holdViewportAnchor: (anchor: { messageId: string; offsetTop: number }) => void;
+    holdViewportAnchor: (anchor: MessageViewportAnchor) => void;
     isHistoryVirtualized: () => boolean;
     scrollToBottom: () => void;
 }
