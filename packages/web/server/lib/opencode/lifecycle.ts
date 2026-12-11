@@ -910,7 +910,7 @@ export const createOpenCodeLifecycleRuntime = (deps: OpenCodeLifecycleDependenci
         OPENCODE_PASSWORD: openCodePassword ?? undefined,
         OPENCODE_SERVER_PASSWORD: openCodePassword ?? undefined,
       },
-    ))));
+    ), Boolean(process.env.OPENCHAMBER_BUNDLED_OPENCODE_BIN && resolvedBinary === process.env.OPENCHAMBER_BUNDLED_OPENCODE_BIN))));
     managedProcessEnv = processEnv;
 
     let serverInstance;

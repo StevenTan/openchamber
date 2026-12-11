@@ -815,7 +815,7 @@ export function createOpenCodeManager(context: vscode.ExtensionContext): OpenCod
       const port = await allocateManagedOpenCodePort();
       startup.signal.throwIfAborted();
       userOwnsOpenCodeConfig = (process.env.OPENCODE_CONFIG ?? '').trim().length > 0;
-      serverEnv = prepareManagedOpenCodeEnv({ ...process.env });
+      serverEnv = prepareManagedOpenCodeEnv({ ...process.env }, false);
       applyPluginSwitchPolicies(serverEnv, serverWorkingDirectory(), { userOwnsConfig: userOwnsOpenCodeConfig });
       server = spawnManagedOpenCodeServer(serverCwd, port, READY_CHECK_TIMEOUT_MS, startup.signal, serverEnv);
       await server.ready;

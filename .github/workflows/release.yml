@@ -202,6 +202,7 @@ jobs:
         run: |
           bun run build:web-assets
           bun run prepare:ripgrep
+          bun run prepare:opencode
           bun run bundle:main
           # npmRebuild=false in package.json, so electron-builder won't
           # recompile native deps on its own — we must rebuild against the
@@ -329,6 +330,7 @@ jobs:
           OPENCHAMBER_TARGET_ARCH: ${{ matrix.arch }}
         run: |
           bun run prepare:ripgrep
+          bun run prepare:opencode
 
       - name: Bundle main process
         working-directory: packages/electron
@@ -435,6 +437,7 @@ jobs:
           set -euo pipefail
           bun run build:web-assets
           bun run prepare:ripgrep
+          bun run prepare:opencode
           bun run bundle:main
           bun run rebuild:native
           node ./scripts/package.mjs --linux --${{ matrix.arch }} --publish=never

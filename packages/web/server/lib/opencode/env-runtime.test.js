@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createOpenCodeEnvRuntime } from './env-runtime.js';
+import { prepareManagedOpenCodeEnv } from './managed-opencode-env.js';
 
 const originalOpencodeBinary = process.env.OPENCODE_BINARY;
 const originalComSpec = process.env.ComSpec;
@@ -13,6 +14,7 @@ const originalWslBinary = process.env.WSL_BINARY;
 const originalOpenChamberWslBinary = process.env.OPENCHAMBER_WSL_BINARY;
 const originalPlatform = process.platform;
 const originalRuntime = process.env.OPENCHAMBER_RUNTIME;
+const originalBundledOpenCode = process.env.OPENCHAMBER_BUNDLED_OPENCODE_BIN;
 const tempDirs = [];
 const itIf = (condition) => condition ? it : it.skip;
 
@@ -29,6 +31,8 @@ const setPlatform = (platform) => {
 };
 
 afterEach(() => {
+  if (originalBundledOpenCode === undefined) delete process.env.OPENCHAMBER_BUNDLED_OPENCODE_BIN;
+  else process.env.OPENCHAMBER_BUNDLED_OPENCODE_BIN = originalBundledOpenCode;
   if (originalRuntime === undefined) delete process.env.OPENCHAMBER_RUNTIME;
   else process.env.OPENCHAMBER_RUNTIME = originalRuntime;
   Object.defineProperty(process, 'platform', {
@@ -125,12 +129,43 @@ describe('OpenCode env runtime', () => {
     process.env.OPENCHAMBER_RUNTIME = 'desktop';
     delete process.env.OPENCODE_BINARY;
     const binary = createExecutable('openchamber-explicit-opencode-');
+    process.env.OPENCHAMBER_BUNDLED_OPENCODE_BIN = createExecutable('openchamber-bundled-opencode-');
     if (source === 'env') process.env.OPENCODE_BINARY = binary;
     const { runtime, state } = createRuntime(source === 'settings' ? { opencodeBinary: binary } : {});
     await runtime.applyOpencodeBinaryFromSettings({ strict: true });
     expect(runtime.ensureOpencodeCliEnv()).toBe(binary);
     expect(state.resolvedOpencodeBinarySource).toBe(source);
     expect(process.env.OPENCODE_BINARY).toBe(binary);
+    expect(prepareManagedOpenCodeEnv(process.env, state.resolvedOpencodeBinarySource === 'bundled').OPENCODE_DISABLE_AUTOUPDATE).toBeUndefined();
+  });
+
+  it('uses the bundled CLI before PATH without exporting its path to child environments', () => {
+    process.env.OPENCHAMBER_RUNTIME = 'desktop';
+    delete process.env.OPENCODE_BINARY;
+    const binary = createExecutable('openchamber-bundled-opencode-');
+    process.env.OPENCHAMBER_BUNDLED_OPENCODE_BIN = binary;
+    const pathBinary = createExecutable('openchamber-system-opencode-');
+    process.env.PATH = path.dirname(pathBinary);
+    const { runtime, state } = createRuntime({});
+    expect(runtime.ensureOpencodeCliEnv()).toBe(binary);
+    expect(runtime.ensureOpencodeCliEnv()).toBe(binary);
+    expect(state.resolvedOpencodeBinarySource).toBe('bundled');
+    expect(process.env.OPENCODE_BINARY).toBeUndefined();
+    expect(process.env.PATH).toBe(path.dirname(pathBinary));
+    expect(prepareManagedOpenCodeEnv(process.env, state.resolvedOpencodeBinarySource === 'bundled').OPENCODE_DISABLE_AUTOUPDATE).toBe('true');
+  });
+
+  it('uses the bundled CLI after clearing an explicit settings selection', async () => {
+    delete process.env.OPENCODE_BINARY;
+    const binary = createExecutable('openchamber-bundled-opencode-');
+    process.env.OPENCHAMBER_BUNDLED_OPENCODE_BIN = binary;
+    const settings = { opencodeBinary: createExecutable('openchamber-settings-opencode-') };
+    const { runtime } = createRuntime(settings);
+    await runtime.applyOpencodeBinaryFromSettings({ strict: true });
+    expect(runtime.ensureOpencodeCliEnv()).toBe(settings.opencodeBinary);
+    settings.opencodeBinary = '';
+    await runtime.applyOpencodeBinaryFromSettings({ strict: true });
+    expect(runtime.ensureOpencodeCliEnv()).toBe(binary);
   });
 
   it('exports the PATH binary for desktop', () => {

@@ -5,13 +5,14 @@ import path from 'node:path';
 import { readEnterprisePolicy } from '../enterprise-mode.js';
 import { clearAppImageArgv0FromProcessEnv } from '../inherited-env.js';
 import { mergePathValues } from './path-utils.js';
+import { activateResolvedOpenCodeBinary, resolveBundledOpenCodeBinary } from './opencode-resolution-runtime.js';
 import type { SpawnSyncOptionsWithStringEncoding } from 'node:child_process';
 import type { ManagedOpenCodeLaunchSpec } from './lifecycle.js';
 
 export interface OpenCodeEnvState {
   cachedLoginShellEnvSnapshot?: NodeJS.ProcessEnv | null | undefined;
   resolvedOpencodeBinary?: string | null;
-  resolvedOpencodeBinarySource?: 'policy' | 'settings' | 'env' | 'path' | 'fallback' | 'where' | 'shell' | 'wsl' | 'unknown' | null | undefined;
+  resolvedOpencodeBinarySource?: 'policy' | 'settings' | 'env' | 'path' | 'fallback' | 'where' | 'shell' | 'wsl' | 'unknown' | 'bundled' | null | undefined;
   resolvedNodeBinary?: string | null;
   resolvedBunBinary?: string | null;
   resolvedGitBinary?: string | null;
@@ -387,6 +388,9 @@ export const createOpenCodeEnvRuntime = (deps: OpenCodeEnvDependencies) => {
         return candidate;
       }
     }
+
+    const bundled = resolveBundledOpenCodeBinary(process.env, state, clearWslOpencodeResolution);
+    if (bundled) return bundled;
 
     const resolvedFromPath = searchPathFor('opencode');
     if (resolvedFromPath) {
@@ -1167,13 +1171,7 @@ export const createOpenCodeEnvRuntime = (deps: OpenCodeEnvDependencies) => {
         return resolved;
       }
 
-      process.env.OPENCODE_BINARY = resolved;
-      prependToPath(path.dirname(resolved));
-      ensureOpencodeShimRuntime(resolved);
-      state.resolvedOpencodeBinary = resolved;
-      state.resolvedOpencodeBinarySource = state.resolvedOpencodeBinarySource || 'unknown';
-      console.log(`Resolved opencode CLI: ${resolved}`);
-      return resolved;
+      return activateResolvedOpenCodeBinary(resolved, state, process.env, prependToPath, ensureOpencodeShimRuntime);
     }
 
     clearWslOpencodeResolution();

@@ -48,4 +48,13 @@ describe('OpenCode upgrade capability', () => {
       reason: null,
     });
   });
+
+  it('leaves the bundled CLI version to the desktop package', () => {
+    expect(resolveOpenCodeUpgradeCapability({
+      isExternal: false,
+      hasManagedProcess: true,
+      activeBinary: '/Applications/OpenChamber.app/Contents/Resources/opencode-cli/opencode',
+      bundled: true,
+    })).toEqual({ supported: false, manager: 'desktop', reason: 'bundled' });
+  });
 });

@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'bun:test';
 
 import { resolveManagedOpenCodeCwd } from './opencode-cwd.mjs';
+import { managedOpenCodeEnvironment } from './managed-opencode.mjs';
+import path from 'node:path';
 
 describe('resolveManagedOpenCodeCwd', () => {
   it('defaults managed OpenCode cwd to the user home directory', () => {
@@ -20,4 +22,17 @@ describe('resolveManagedOpenCodeCwd', () => {
       homedir: () => '/Users/example',
     })).toBe('/Users/example');
   });
+  it('supplies the packaged CLI and workspace cwd together', () => {
+    expect(managedOpenCodeEnvironment({ env: {}, homedir: () => '/home/example', packaged: true, resourcesPath: '/app/resources' })).toEqual({
+      OPENCHAMBER_OPENCODE_CWD: '/home/example',
+      OPENCHAMBER_BUNDLED_OPENCODE_BIN: path.join('/app/resources', 'opencode-cli', process.platform === 'win32' ? 'opencode.exe' : 'opencode'),
+    });
+  });
+
+  it('leaves development CLI discovery to the host', () => {
+    expect(managedOpenCodeEnvironment({ env: {}, homedir: () => '/home/example', packaged: false, resourcesPath: '/app/resources' })).toEqual({
+      OPENCHAMBER_OPENCODE_CWD: '/home/example',
+    });
+  });
+
 });

@@ -1,6 +1,6 @@
 import { isString } from '../shared/object-guards.js';
 import type { OpenCodeEnvState, createOpenCodeEnvRuntime } from './env-runtime.js';
-import type path from 'node:path';
+import path from 'node:path';
 
 export type OpenCodeResolutionDependencies = Pick<ReturnType<typeof createOpenCodeEnvRuntime>,
   'resolveOpencodeCliPath' | 'applyOpencodeBinaryFromSettings' | 'ensureOpencodeCliEnv' | 'resolveManagedOpenCodeLaunchSpec'> & {
@@ -79,4 +79,30 @@ export const createOpenCodeResolutionRuntime = (dependencies: OpenCodeResolution
   return {
     getOpenCodeResolutionSnapshot,
   };
+};
+
+export const resolveBundledOpenCodeBinary = (env: NodeJS.ProcessEnv, state: OpenCodeEnvState, clearWsl: () => void) => {
+  const binary = env.OPENCHAMBER_BUNDLED_OPENCODE_BIN;
+  if (!binary) return null;
+  clearWsl();
+  state.resolvedOpencodeBinarySource = 'bundled';
+  return binary;
+};
+
+export const activateResolvedOpenCodeBinary = (
+  binary: string,
+  state: OpenCodeEnvState,
+  env: NodeJS.ProcessEnv,
+  prependToPath: (directory: string) => void,
+  ensureRuntime: (binary: string) => void,
+) => {
+  if (state.resolvedOpencodeBinarySource !== 'bundled') {
+    env.OPENCODE_BINARY = binary;
+    prependToPath(path.dirname(binary));
+  }
+  ensureRuntime(binary);
+  state.resolvedOpencodeBinary = binary;
+  state.resolvedOpencodeBinarySource = state.resolvedOpencodeBinarySource || 'unknown';
+  console.log(`Resolved opencode CLI: ${binary}`);
+  return binary;
 };

@@ -13,6 +13,7 @@ resources/ripgrep/*
 !resources/ripgrep/.gitkeep
 .cache/
 resources/workspace-runtime-bundle/
+resources/opencode-cli/
 
 # OS-specific
 .DS_Store

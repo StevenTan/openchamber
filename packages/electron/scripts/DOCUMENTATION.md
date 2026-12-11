@@ -6,6 +6,8 @@ These scripts own desktop asset staging, Electron bundling and native-module rep
 
 ## Invariants
 
+- `prepare:opencode` compiles the checked-out `vendor/opencode` submodule for the package architecture. Its frozen dependency install and source edits belong to that submodule. The executable, upstream license and build identity ship outside ASAR in `Resources/opencode-cli`; package validation requires the configured version and target architecture.
+
 - Packaging requires both each unpacked Git helper bootstrap and its sibling
   runtime. The helpers are launched from their physical unpacked paths.
 

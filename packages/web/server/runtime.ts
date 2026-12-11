@@ -1899,17 +1899,15 @@ const getOpenCodeCompatibility = async () => {
   return describeOpenCodeCompatibility(version, 'managed', supportsOpenCodeV2Install() && !pinnedByPolicy, binary || null);
 };
 
-const getOpenCodeUpgradeCapability = () => {
-  const activeBinary = lastOpenCodeLaunchDiagnostics?.sourceBinary
+const getOpenCodeUpgradeCapability = () => resolveOpenCodeUpgradeCapability({
+  isExternal: isExternalOpenCode,
+  hasManagedProcess: Boolean(openCodeProcess),
+  activeBinary: lastOpenCodeLaunchDiagnostics?.sourceBinary
     || lastOpenCodeLaunchDiagnostics?.binary
-    || resolvedOpencodeBinary;
-  return resolveOpenCodeUpgradeCapability({
-    isExternal: isExternalOpenCode,
-    hasManagedProcess: Boolean(openCodeProcess),
-    activeBinary,
-    pinnedByPolicy: Boolean(readEnterprisePolicy().opencodeBinary),
-  });
-};
+    || resolvedOpencodeBinary,
+  pinnedByPolicy: Boolean(readEnterprisePolicy().opencodeBinary),
+  bundled: resolvedOpencodeBinarySource === 'bundled',
+});
 
 const restartOpenCode: typeof openCodeLifecycleRuntime.restartOpenCode = (...args) => openCodeLifecycleRuntime.restartOpenCode(...args);
 const waitForOpenCodeReady: typeof openCodeLifecycleRuntime.waitForOpenCodeReady = (...args) => openCodeLifecycleRuntime.waitForOpenCodeReady(...args);

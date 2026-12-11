@@ -3,7 +3,8 @@
 Electron desktop runtime for OpenChamber on macOS, Windows, and Linux.
 
 This custom distribution's desktop update check always reports no update.
-OpenCode runs from an installed CLI or a configured external server.
+Packaged desktop builds include an OpenCode CLI built from `vendor/opencode`.
+Explicit CLI selections and configured external servers remain supported.
 
 On macOS, managed main windows enable Electron's `scrollBounce`. Chromium owns
 scroll elasticity. The desktop stylesheet contains scrolling at each viewport
@@ -350,6 +351,7 @@ That runs, in order:
 1. `build:web-assets` to build the web UI and copy it into `packages/electron/resources/web-dist`.
 2. `prepare:ripgrep` to download/cache the target architecture's ripgrep and copy it into `packages/electron/resources/ripgrep`.
    `prepare:workspace-runtime` packages the target Python PDF runtime in `resources/workspace-runtime-bundle`.
+   `prepare:opencode` builds the target CLI from the `vendor/opencode` submodule and stages it in `resources/opencode-cli` with its license and build identity. Initialize the source with `git submodule update --init vendor/opencode`; its build requires Bun 1.4.4 or newer.
 3. `bundle:main` to create `packages/electron/dist-bundle/{entry,main,early-startup}.mjs`.
 4. `rebuild:native` to rebuild native modules for Electron.
 5. `package.mjs` to run `electron-builder`; its `afterPack` hook stages the compiled macOS icon asset catalog and gives the macOS main executable its own UUID.
@@ -494,16 +496,20 @@ host and session names remain literal.
 
 ## OpenCode runtime
 
-OpenChamber requires an installed OpenCode 2.x CLI or a configured external server.
+Packaged desktop builds use the CLI compiled from the `vendor/opencode` submodule.
+The executable ships outside ASAR in `Resources/opencode-cli`, uses the existing
+OpenCode account and session storage, and updates with OpenChamber. Its automatic
+updater is disabled. Development uses an installed CLI or a configured external server.
 
 Managed local Desktop startup prefers OpenCode binaries in this order:
 
 0. `opencodeBinary` in the machine policy file, when an administrator pinned one. It has no fallback: an unusable pin stops startup instead of trying the entries below (see `packages/web/server/lib/enterprise-mode.js`).
 1. `settings.opencodeBinary`.
 2. Environment overrides: `OPENCODE_BINARY`, `OPENCODE_PATH`, `OPENCHAMBER_OPENCODE_PATH`, or `OPENCHAMBER_OPENCODE_BIN`.
-3. System installs discovered from PATH.
-4. Known npm/Bun/Homebrew/Scoop/Chocolatey and other standard install locations.
-5. Platform discovery through `where opencode` on Windows or a login shell on macOS/Linux.
+3. The packaged CLI supplied by the desktop shell.
+4. System installs discovered from PATH in development and standalone web runs.
+5. Known npm/Bun/Homebrew/Scoop/Chocolatey and other standard install locations.
+6. Platform discovery through `where opencode` on Windows or a login shell on macOS/Linux.
 
 Use an explicit override when testing a different OpenCode CLI build or when a user needs to point Desktop at a custom binary. The configured path must point to the standalone CLI, not the OpenCode Desktop app executable.
 

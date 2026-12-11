@@ -242,7 +242,7 @@ export const registerOpenCodeRoutes = <Settings extends { opencodeBinary?: unkno
       if (!currentVersion || !latestVersion) {
         return res.json({ available: null, currentVersion, latestVersion: latestVersion || null, upgrade: capability });
       }
-      const available = capability.reason === 'policy'
+      const available = capability.reason === 'policy' || capability.reason === 'bundled'
         ? false
         : compareVersions(latestVersion, currentVersion) > 0;
       return res.json({

@@ -2,6 +2,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const WEB_PACKAGE = 'node_modules/@openchamber/web';
+const OPENCODE_VERSION = require('../opencode-build.json').version;
 
 const FORBIDDEN_DIRECTORIES = [`${WEB_PACKAGE}/dist`, `${WEB_PACKAGE}/server`, `${WEB_PACKAGE}/bin`];
 
@@ -107,6 +108,19 @@ const verifyPackagedAppContents = (resourcesPath, target) => {
   const ripgrep = path.join(resourcesPath, 'ripgrep', RIPGREP_BINARY);
   if (!fs.existsSync(ripgrep)) {
     problems.push(`${ripgrep} is missing; run prepare:ripgrep before packaging`);
+  }
+  const opencodeDir = path.join(resourcesPath, 'opencode-cli');
+  for (const file of [target.platform === 'win32' ? 'opencode.exe' : 'opencode', 'LICENSE', 'build.json']) {
+    if (!fs.existsSync(path.join(opencodeDir, file))) {
+      problems.push(`opencode-cli/${file} is missing; run prepare:opencode before packaging`);
+    }
+  }
+  const buildPath = path.join(opencodeDir, 'build.json');
+  if (fs.existsSync(buildPath)) {
+    const build = JSON.parse(fs.readFileSync(buildPath, 'utf8'));
+    if (build.version !== OPENCODE_VERSION || build.platform !== target.platform || build.arch !== target.arch) {
+      problems.push(`OpenCode must be ${OPENCODE_VERSION} for ${target.platform}-${target.arch}`);
+    }
   }
   if (problems.length > 0) {
     throw new Error(`Packaged app contents check failed for ${asarPath}:\n- ${problems.join('\n- ')}`);

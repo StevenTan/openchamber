@@ -26,7 +26,7 @@ import { createSessionLinkGate } from './session-link-gate.mjs';
 import { createPanelPlaywright } from './browser-playwright.mjs';
 import { applyDevDockIdentity, applyDockBadge } from './dev-dock-identity.mjs';
 import { attachDevWindowTape } from './dev-window-tape.mjs';
-import { resolveManagedOpenCodeCwd } from './opencode-cwd.mjs';
+import { managedOpenCodeEnvironment } from './managed-opencode.mjs';
 import { stopEmbeddedServer } from './server-shutdown.mjs';
 import { describeStartupEnvironmentOverrides, resolveStartupUrlProbePlan } from './startup-url-selection.mjs';
 import { clearAppCache } from './app-cache.mjs';
@@ -1371,11 +1371,11 @@ const spawnLocalServer = async () => {
     OPENCHAMBER_DIST_DIR: resolveWebDistDir(),
     OPENCHAMBER_RUNTIME: 'desktop',
     OPENCHAMBER_WORKSPACE_RUNTIME_PAYLOAD_DIR: path.join(resourceRoot(), 'workspace-runtime-bundle'),
-    // OpenCode uses process cwd as a fallback directory; app userData would make
-    // packaged desktop look like a separate empty workspace.
-    OPENCHAMBER_OPENCODE_CWD: resolveManagedOpenCodeCwd({
+    ...managedOpenCodeEnvironment({
       env: process.env,
       homedir: () => os.homedir(),
+      packaged: app.isPackaged,
+      resourcesPath: resourceRoot(),
     }),
     OPENCHAMBER_DESKTOP_NOTIFY: 'true',
     OPENCHAMBER_UI_PASSWORD: desktopUiPassword || undefined,

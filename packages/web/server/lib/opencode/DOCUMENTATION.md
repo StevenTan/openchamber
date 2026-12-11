@@ -3,6 +3,12 @@
 ## Purpose
 This module provides OpenCode server integration utilities for the web server runtime, including configuration management and provider authentication.
 
+The desktop shell supplies its bundled executable through
+`OPENCHAMBER_BUNDLED_OPENCODE_BIN`. It follows policy, settings and explicit
+environment selections, and precedes installed CLI discovery. The managed
+environment disables the bundled CLI's automatic updater; desktop packages
+own its version.
+
 Message pages apply the tool-content shell policy to recorded Code Mode calls
 as well as top-level tool parts. File edit metadata stays immediately available;
 other results retain their collapsed-row fields and a content-shell marker.
