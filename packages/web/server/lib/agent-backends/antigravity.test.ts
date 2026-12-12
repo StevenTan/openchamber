@@ -164,7 +164,14 @@ test('ACP sessions retain streamed history and admit an async answer during a ru
   assert.equal(acpSession(await backend.get(session.id)).time.idle, firstTurn.completed);
   assert.equal(storage.catalog.get(session.id)?.time.idle, firstTurn.completed);
   await backend.model(session.id, 'second');
+  const duringReply = new Promise<ReturnType<typeof storage.messageInfo>>(resolve => {
+    onUpdate = () => resolve(storage.messageInfo(session.id, 'msg_usage_assistant'));
+  });
   await backend.send(session.id, { id: 'msg_usage', text: 'usage', files: [], context: [] });
+  const live = await duringReply;
+  assert.ok(live?.role === 'assistant');
+  assert.deepEqual(live.context, { used: 30, limit: 64 });
+  assert.equal(live.tokens, undefined);
   await usageCompleted;
   assert.deepEqual(session.turns.at(-1)?.usage.at(-1)?.tokens, { input: 5, output: 4, reasoning: 2, cache: { read: 23, write: 2 } });
   assert.deepEqual(session.turns.at(-1)?.usage.at(-1)?.context, { used: 30, limit: 64 });

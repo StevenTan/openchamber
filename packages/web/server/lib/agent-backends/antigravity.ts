@@ -17,7 +17,7 @@ import { deleteSessionBatch } from './session-deletion.js';
 import { isEnterpriseMode } from '../enterprise-mode.js';
 import { resolveAntigravityExecutable, installAntigravityExecutable, AntigravityNotInstalledError } from './antigravity-executable.js';
 import { createAntigravityAuthentication } from './antigravity-auth.js';
-import { readAntigravityUsage, readAntigravityInputCount } from './antigravity-usage.js';
+import { readAntigravityUsage, readAntigravityContext, readAntigravityInputCount } from './antigravity-usage.js';
 import { readAntigravityQuota } from './antigravity-quota.js';
 import type { createTurnDiffRuntime } from '../turn-diffs/runtime.js';
 import { createAntigravityStorage, type StoredConversation } from './antigravity-storage.js';
@@ -84,8 +84,9 @@ export function createAntigravityBackend(options: Options) {
     return storage;
   };
   const save = async (session: StoredConversation, turn?: AcpTurn) => { history().save(session, turn); };
+  const usagePath = (session: StoredConversation) => path.join(root, 'profile', 'antigravity-acp', 'conversations', `${session.nativeID}.db`);
   const refreshUsage = (session: StoredConversation, turn: AcpTurn) => {
-    const usage = readAntigravityUsage(path.join(root, 'profile', 'antigravity-acp', 'conversations', `${session.nativeID}.db`),
+    const usage = readAntigravityUsage(usagePath(session),
       session.tokens && turn.inputs[0] ? { inputIndex: turn.inputs[0].nativeIndex, tokens: session.tokens } : undefined);
     if (!usage) return;
     session.tokens = usage.sessionTokens;
@@ -129,6 +130,11 @@ export function createAntigravityBackend(options: Options) {
     if (!turn) return;
     const messageID = options.runtime.owner(session.id)?.messageID;
     const message = messageID && options.runtime.messageTail(session.id, messageID);
+    if (notification.update.sessionUpdate === 'tool_call' && message && message.info.role === 'assistant') {
+      const input = turn.inputs.at(-1);
+      const context = input && readAntigravityContext(usagePath(session), input.nativeIndex);
+      if (context) options.runtime.publish([{ type: 'message.updated', properties: { info: { ...message.info, context } } }], session.directory);
+    }
     if (message) options.runtime.publish(antigravityChunk(message, notification.update), session.directory);
     options.publish({ type: 'update', sessionID: session.id, directory: session.directory, turnID: turn.id, update: notification.update, turn, session });
   };

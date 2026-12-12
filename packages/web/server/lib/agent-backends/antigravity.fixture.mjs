@@ -99,6 +99,7 @@ const connection = new AgentSideConnection(client => ({
       ? JSON.stringify(sessions.get(input.sessionId).mcpServers.map(server => ({ name: server.name, path: new URL(server.url).pathname, eager: server._meta?.antigravity?.forceAllToolsEager })))
       : input.prompt.filter(part => part.type === 'text').map(part => part.text).join('');
     if (text === 'usage') {
+      await client.sessionUpdate({ sessionId: input.sessionId, update: { sessionUpdate: 'usage_update', used: 32, size: 128 } });
       mkdirSync(path.dirname(usagePath), { recursive: true });
       const db = new DatabaseSync(usagePath);
       db.exec('CREATE TABLE IF NOT EXISTS gen_metadata (idx INTEGER PRIMARY KEY, data BLOB); CREATE TABLE IF NOT EXISTS steps (idx INTEGER PRIMARY KEY, step_type INTEGER, metadata BLOB)');
@@ -107,7 +108,7 @@ const connection = new AgentSideConnection(client => ({
       const chat = [34, 10, 16, 5, 24, 4, 32, 2, 40, 23, 72, 2, 74, 4, 82, 2, 32, 64, 154, 1, name.length, ...name];
       db.prepare('INSERT INTO gen_metadata VALUES (?, ?)').run(generation, Uint8Array.from([10, chat.length, ...chat]));
       db.close();
-      await client.sessionUpdate({ sessionId: input.sessionId, update: { sessionUpdate: 'usage_update', used: 32, size: 128 } });
+      await client.sessionUpdate({ sessionId: input.sessionId, update: { sessionUpdate: 'tool_call', toolCallId: 'read', title: 'Read file', status: 'in_progress' } });
     }
     const waiting = command?.split('\n\n').at(-1) === 'working' ? new Promise(resolve => { pending.set(input.sessionId, resolve); }) : undefined;
     await client.sessionUpdate({ sessionId: input.sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } } });
