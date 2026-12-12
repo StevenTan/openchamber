@@ -98,6 +98,7 @@ export function registerConversationRoutes(app: Application, express: Pick<Expre
     return { id: await options.input.prompt(api, req.params.id, { ...input, skills: [] }) };
   }));
   router.post(`${sessionRoot}/:id/interrupt`, handle(async (api, req) => { options.abortTools(req.params.id); await api.interrupt(req.params.id); return true; }));
+  router.post(`${sessionRoot}/:id/compact`, handle(async (api, req) => { await api.compact(req.params.id); return null; }));
   router.post(`${sessionRoot}/:id/revert/stage`, express.json({ limit: '1mb' }), handle((api, req) => api.stageRevert(req.params.id, z.object({ messageID: z.string() }).parse(req.body).messageID)));
   router.post(`${sessionRoot}/:id/revert/clear`, handle(async (api, req) => { await api.clearRevert(req.params.id); return null; }));
   router.post(`${sessionRoot}/:id/revert/commit`, handle(async (api, req) => { await api.commitRevert(req.params.id); return null; }));

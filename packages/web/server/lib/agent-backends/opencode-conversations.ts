@@ -42,6 +42,7 @@ export function createOpenCodeConversations({ client, directory }: ConversationC
     agent: async (id, agent) => { await client.session.switchAgent({ sessionID: id, agent }); },
     ...createOpenCodeInput(client, history, directory),
     interrupt: id => client.session.interrupt({ sessionID: id }),
+    compact: async id => { await client.session.compact({ sessionID: id }); },
     async catalog(_sessionID, includeProviders = true, types) {
       const [models, fallback, providers] = await Promise.all([client.model.list({ types }), client.model.default().catch(() => undefined), includeProviders ? client.provider.list().then(result => result.data) : []]);
       return { providers, models: models.data.map(model => ({ ...model, variants: model.variants ?? [] })), ...fallback?.data && { default: { id: fallback.data.modelID, providerID: fallback.data.providerID } } };

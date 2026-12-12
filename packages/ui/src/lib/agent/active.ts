@@ -43,6 +43,7 @@ export const conversationClient: ConversationClient = {
   applySendSelection: (id, selection, directory, runtimeKey) => getSessionBackend(id).client.applySendSelection(id, selection, directory, runtimeKey),
   sendMessage: (input) => getSessionBackend(input.id).client.sendMessage(input),
   abortSession: (id, directory) => getSessionBackend(id).client.abortSession(id, directory),
+  compactSession: (id, directory) => getSessionBackend(id).client.compactSession(id, directory),
   getProvidersForConfig: (directory, options) => getAgentBackend().client.getProvidersForConfig(directory, options),
   listAgents: (directory) => getAgentBackend().client.listAgents(directory),
   replyToPermission: (id, requestID, reply, options) => getSessionBackend(id).client.replyToPermission(id, requestID, reply, options),

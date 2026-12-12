@@ -5,7 +5,7 @@ import type { MessagePage } from '@openchamber/sdk/conversations/http';
 import type { MessageRecord } from '@openchamber/sdk/conversations/http';
 import type { ConversationStorage } from './conversation-storage.js';
 import { recordHistoryEvent } from './conversation-history-events.js';
-import type { SessionStatus, Part, ToolPart, AssistantMessage, TurnResult } from '@openchamber/sdk/conversations/model';
+import type { SessionStatus, Part, ToolPart, AssistantMessage, CompactionMessage, TurnResult } from '@openchamber/sdk/conversations/model';
 import type { AgentToolCall } from '@openchamber/sdk/agent-backends';
 import { z } from 'zod';
 import type { AcpSend } from '@openchamber/sdk/agent-backends';
@@ -29,7 +29,8 @@ export function createConversationRuntime(store: ConversationStorage, notify: (e
       statusChanged(id, event.properties.status);
     }
     if (event.type === 'session.idle' || event.type === 'session.deleted') { activity.delete(id); owners.delete(id); }
-    if (event.type === 'message.updated' && event.properties.info.role === 'assistant' && !event.properties.info.time.completed) owners.set(id, { ...owners.get(id), messageID: event.properties.info.id });
+    if (event.type === 'message.updated' && (event.properties.info.role === 'assistant' && !event.properties.info.time.completed
+      || event.properties.info.role === 'compaction' && event.properties.info.status === 'running')) owners.set(id, { ...owners.get(id), messageID: event.properties.info.id });
     if (event.type === 'session.idle') statusChanged(id, { type: 'idle' });
     recordHistoryEvent(store, event);
   };
@@ -44,7 +45,7 @@ export function createConversationRuntime(store: ConversationStorage, notify: (e
   return {
     record, publish, userInput,
     owner(sessionID: string) { return owners.get(sessionID); },
-    startReply(info: AssistantMessage, turnID: string, started: number, directory: string) {
+    startReply(info: AssistantMessage | CompactionMessage, turnID: string, started: number, directory: string) {
       const previousID = owners.get(info.sessionID)?.messageID;
       const previous = previousID ? store.message(info.sessionID, previousID) : undefined;
       publish([
@@ -56,13 +57,16 @@ export function createConversationRuntime(store: ConversationStorage, notify: (e
     finish(sessionID: string, result: TurnResult, completed: number, directory: string) {
       const messageID = z.string().parse(owners.get(sessionID)?.messageID);
       const message = store.message(sessionID, messageID);
-      if (message?.info.role !== 'assistant') throw new Error('Active reply not found');
+      if (message?.info.role !== 'assistant' && message?.info.role !== 'compaction') throw new Error('Active reply not found');
       const error = result.outcome === 'interrupted' ? { type: 'MessageAbortedError', message: 'The running turn was interrupted.' } : result.error;
+      const info: AssistantMessage | CompactionMessage = message.info.role === 'compaction'
+        ? { ...message.info, status: result.outcome === 'succeeded' ? 'completed' : 'failed', ...error && { error } }
+        : { ...message.info, time: { ...message.info.time, completed }, finish: result.outcome === 'succeeded' ? 'stop' : 'error', ...error && { error } };
       publish([
         ...message.parts.flatMap((part): SyncEvent[] => (part.type === 'text' || part.type === 'reasoning') && part.time?.end === undefined
           ? [{ type: 'message.part.updated', properties: { sessionID, part: { ...part, time: { start: part.time?.start ?? message.info.time.created, end: completed } } } }]
           : []),
-        { type: 'message.updated', properties: { info: { ...message.info, time: { ...message.info.time, completed }, finish: result.outcome === 'succeeded' ? 'stop' : 'error', ...error && { error } } } },
+        { type: 'message.updated', properties: { info } },
         { type: 'session.status', properties: { sessionID, status: { type: 'idle' } } },
         { type: 'session.idle', properties: { sessionID, outcome: result.outcome } },
         ...result.outcome === 'failed' && result.error ? [{ type: 'session.error' as const, properties: { sessionID, error: result.error } }] : [],

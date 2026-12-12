@@ -11,6 +11,7 @@ import { FileTypeIcon } from '@/components/icons/FileTypeIcon';
 import { DiffViewIcon } from '@/components/icons/DiffIcon';
 import { Button } from '@/components/ui/button';
 import { ContextMenuItem, ContextMenuSeparator } from '@/components/ui/context-menu';
+import { FilePathMenuItems } from '@/components/desktop/FilePathMenuItems';
 import { SortableTabsStrip } from '@/components/ui/sortable-tabs-strip';
 import { PullRequestView } from '@/components/views/PullRequestView';
 import { TrackerItemView } from '@/components/views/TrackerItemView';
@@ -19,12 +20,9 @@ import { type RepositoryUrlMatcher, useRepositoryUrlMatcher } from '@/lib/source
 import { type TrackerUrlMatcher, useTrackerUrlMatcher } from '@/lib/trackers/matchTrackerUrl';
 import { trackerPresentation } from '@/lib/trackers/presentation';
 import { lazyWithChunkRecovery } from '@/lib/chunkLoadRecovery';
-import { isBrowserClientRuntime, isDesktopShell } from '@/lib/desktop';
+import { isDesktopShell } from '@/lib/desktop';
 import { getDisambiguatingFolders } from '@/lib/path-utils';
 import { getRelativePathLabel } from './contextPanelPaths';
-import { copyTextToClipboard } from '@/lib/clipboard';
-import { useRuntimeAPIs } from '@/hooks/useRuntimeAPIs';
-import { toast } from '@/components/ui';
 
 const GitView = lazyWithChunkRecovery(() => import('@/components/views/GitView').then((m) => ({ default: m.GitView })));
 import { areTitleMapsEqual, buildSessionTitleMap, EMPTY_SESSION_TITLE_MAP, getSessionIDFromDedupeKey } from './contextPanelSessionTitles';
@@ -33,7 +31,7 @@ import { SubagentsPanel } from '@/components/chat/subagents/SubagentsPanel';
 import { useEffectiveDirectory } from '@/hooks/useEffectiveDirectory';
 import { useRepositoryReferenceProvider } from '@/components/references/referenceSources';
 import { useGuestSurfaces, useGuestTabsInScope } from '@/hooks/useGuestSurfaces';
-import { cn, getRevealLabelKey } from '@/lib/utils';
+import { cn } from '@/lib/utils';
 import { useI18n } from '@/lib/i18n';
 import { useBrowserFaviconStore } from '@/stores/useBrowserFaviconStore';
 import { useTrackedRecords } from '@/stores/useTrackedItemsStore';
@@ -427,7 +425,6 @@ const WorkspaceContextPanel: React.FC<{ zone: ContextZone }> = ({ zone }) => {
   const layoutAnimationMs = useLayoutAnimationMs();
   const isVertical = geometry.axis === 'y';
   const { t, direction } = useI18n();
-  const { files, runtime } = useRuntimeAPIs();
   const isRtl = direction === 'rtl';
   const effectiveDirectory = useEffectiveDirectory() ?? '';
   const changeRequestTerm = useChangeRequestTerm(useRepositoryReferenceProvider(effectiveDirectory || null));
@@ -848,15 +845,6 @@ const WorkspaceContextPanel: React.FC<{ zone: ContextZone }> = ({ zone }) => {
       }
       const { id, index, allIds, close } = args;
       const filePath = tabs.find((tab) => tab.id === id && tab.mode === 'file')?.targetPath;
-      const copyPath = (value: string, relative: boolean) => {
-        void copyTextToClipboard(value).then((result) => {
-          if (result.ok) {
-            toast.success(t(relative ? 'filesView.toast.relativePathCopied' : 'sidebarFilesTree.toast.pathCopied'));
-          } else {
-            toast.error(t('sidebarFilesTree.toast.copyFailed'));
-          }
-        });
-      };
       const closeOthers = () => closeContextPanelTabs(directoryKey, allIds.filter((tabId) => tabId !== id));
       const before = allIds.slice(0, index);
       const after = allIds.slice(index + 1);
@@ -870,19 +858,7 @@ const WorkspaceContextPanel: React.FC<{ zone: ContextZone }> = ({ zone }) => {
         <>
           {filePath && (
             <>
-              <ContextMenuItem onClick={() => copyPath(filePath, false)}>
-                <Icon name="link" className="me-2 size-4" /> {t('sidebarFilesTree.menu.copyPath')}
-              </ContextMenuItem>
-              <ContextMenuItem onClick={() => copyPath(getRelativePathLabel(filePath, effectiveDirectory), true)}>
-                <Icon name="file-copy-2" className="me-2 size-4" /> {t('filesView.tree.menu.copyRelativePath')}
-              </ContextMenuItem>
-              {files.revealPath && !isBrowserClientRuntime(runtime.platform) && (
-                <ContextMenuItem onClick={() => {
-                  void files.revealPath?.(filePath).catch(() => toast.error(t('sidebarFilesTree.toast.revealFailed')));
-                }}>
-                  <Icon name="folder-received" className="me-2 size-4" /> {t(getRevealLabelKey())}
-                </ContextMenuItem>
-              )}
+              <FilePathMenuItems path={filePath} relativePath={getRelativePathLabel(filePath, effectiveDirectory)} />
               <ContextMenuSeparator />
             </>
           )}
@@ -917,7 +893,7 @@ const WorkspaceContextPanel: React.FC<{ zone: ContextZone }> = ({ zone }) => {
         </>
       );
     },
-    [activeTab, closeContextPanelTabs, directoryKey, effectiveDirectory, files, isRtl, runtime.platform, t, tabs],
+    [activeTab, closeContextPanelTabs, directoryKey, effectiveDirectory, isRtl, t, tabs],
   );
 
   const handleTabDragOut = React.useCallback((tabId: string, isOutside: (point: { x: number; y: number }) => boolean) => {

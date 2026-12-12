@@ -22,6 +22,8 @@ generation boundaries and model identities. Turn completion carries an explicit
 succeeded, failed or interrupted outcome. The final reply carries that outcome.
 ACP turn records contain input identities, selections, native indices and usage;
 message text and tool results live in canonical message records.
+An input with `nativeInput: false` records a host operation that admitted no
+native user input. It retains its display history without advancing native indices.
 Turn file records distinguish net `files` from ordered `operations`. Operations
 carry independent IDs so a creation and deletion at the same path remain
 addressable. References carry statistics; full reads include compressed patches.

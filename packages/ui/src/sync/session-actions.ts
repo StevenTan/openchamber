@@ -468,7 +468,7 @@ export async function compactSession(
     }
   }
   if (!isCurrentRuntime()) throw new Error("Compaction was cancelled because the runtime changed.")
-  await opencodeClient.compactSession(sessionId, directory)
+  await conversationClient.compactSession(sessionId, directory)
   settleModelPick?.()
 }
 

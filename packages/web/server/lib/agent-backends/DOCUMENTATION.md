@@ -17,6 +17,19 @@ directory and assistant Markdown uses the shared image authorization routes.
 Each ACP MCP server entry requests `forceAllToolsEager` so the model receives all
 connected MCP tool definitions directly, including on resumed conversations.
 
+Manual compaction dispatches through the conversation owner. OpenCode uses its
+native compaction API. Antigravity closes the idle ACP worker and runs
+`agy --conversation <nativeID> --print /compact` against the same managed profile
+and native data directory. Its custom-agent ACP command catalog does not expose
+the built-in compaction command. The host records the operation and its outcome,
+owns cancellation of the command process, and reloads the same native session
+on the next operation. Compaction sends no additional instruction context.
+The shared runtime records and publishes one running compaction message before
+the native command starts. Completion, failure and cancellation settle that same
+message, so live events and history reads expose the same lifecycle.
+The native input count determines whether the operation advances the host's
+native index, including when the CLI exits with an error.
+
 ## Contracts
 
 Antigravity batch deletion uses the catalog's parent and linked-chat relationships

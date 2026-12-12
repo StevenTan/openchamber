@@ -60,6 +60,8 @@ selection and temporary scoped operations observe the same directory.
 - Viewing a completed turn records its idle timestamp through the session's
   owning backend. Managed clients use the shared conversation view route;
   VS Code delegates to OpenCode's SDK.
+- Manual compaction uses the recorded conversation owner. Managed clients call
+  the shared compaction route; VS Code uses OpenCode's native SDK method.
 - OpenChamber supplies the workspace catalog and filesystem location. Antigravity's
   model catalog belongs to its draft or native conversation and does not replace
   OpenCode's provider configuration. VS Code uses OpenCode alone.

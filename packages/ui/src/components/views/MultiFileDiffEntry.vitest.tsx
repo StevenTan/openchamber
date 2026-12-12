@@ -16,7 +16,7 @@ const installDom = () => {
   const originals = new Map<string, PropertyDescriptor | undefined>();
   const globals = {
     window: dom, document: dom.document, navigator: dom.navigator, location: dom.location, localStorage: dom.localStorage,
-    Element: dom.Element, HTMLElement: dom.HTMLElement, HTMLInputElement: dom.HTMLInputElement, Node: dom.Node,
+    Element: dom.Element, HTMLElement: dom.HTMLElement, HTMLInputElement: dom.HTMLInputElement, Node: dom.Node, DOMRect: dom.DOMRect,
     customElements: dom.customElements, CSSStyleSheet: dom.CSSStyleSheet,
     Event: dom.Event, CustomEvent: dom.CustomEvent, KeyboardEvent: dom.KeyboardEvent, MouseEvent: dom.MouseEvent,
     MutationObserver: dom.MutationObserver, ResizeObserver: dom.ResizeObserver,
@@ -38,6 +38,42 @@ const installDom = () => {
     }
   };
 };
+
+test('file header copying uses the turn directory independently of the selected repository', async () => {
+  const restoreDom = installDom();
+  const { createRoot } = await import('react-dom/client');
+  const { I18nProvider } = await import('@/lib/i18n');
+  const { RuntimeAPIContext } = await import('@/contexts/runtimeAPIContext');
+  const { SyncProvider } = await import('@/sync/sync-context');
+  const { createWebAPIs } = await import('../../../../web/src/api/index');
+  const { MultiFileDiffEntry } = await import('./DiffView');
+  const copied: string[] = [];
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (text: string) => { copied.push(text); } } });
+  const container = document.createElement('div');
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    await act(async () => {
+      root.render(<SyncProvider backend={createOpenCodeBackend(SYNC_SDK)} directory="/workspace"><I18nProvider><RuntimeAPIContext.Provider value={createWebAPIs()}>
+        <MultiFileDiffEntry directory="/workspace/repo" fileDirectory="/workspace"
+          file={{ path: 'repo/src/a.ts', index: ' ', working_dir: 'M', insertions: 1, deletions: 0, isNew: false }}
+          visible={false} layout="inline" wrapLines={false} isSelected={false} isExpanded={false} isMounted={false}
+          onSelect={() => {}} onExpandedChange={() => {}} registerSectionRef={() => {}} />
+      </RuntimeAPIContext.Provider></I18nProvider></SyncProvider>);
+    });
+    await act(async () => {
+      container.querySelector('[role="button"]')!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, button: 2, clientX: 10, clientY: 10 }));
+    });
+    const copy = Array.from(document.querySelectorAll<HTMLElement>('[role="menuitem"]')).find(item => item.textContent?.trim() === 'Copy Path');
+    expect(copy).toBeDefined();
+    await act(async () => { copy!.click(); });
+    expect(copied).toEqual(['/workspace/repo/src/a.ts']);
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    restoreDom();
+  }
+});
 
 test('hidden diff entries defer reads, retain completed content and refresh changed files on resume', async () => {
   const restoreDom = installDom();

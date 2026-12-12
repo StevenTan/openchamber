@@ -46,7 +46,7 @@ export interface AcpTurn {
   outcome?: SessionOutcome;
   stopReason?: string;
   error?: StructuredError;
-  inputs: Array<{ id: string; assistantID: string; created: number; modelID: string; variant?: string; origin?: InputOrigin; nativeIndex: number; contextIDs: string[] }>;
+  inputs: Array<{ id: string; assistantID: string; created: number; modelID: string; variant?: string; origin?: InputOrigin; nativeIndex: number; contextIDs: string[]; nativeInput?: boolean }>;
   usage: AcpInputUsage[];
   fileDiff?: TurnDiffReference;
 }

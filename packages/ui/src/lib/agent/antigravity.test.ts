@@ -26,6 +26,7 @@ test('message pages return newest first while individual messages retain their p
   globalThis.fetch = async input => {
     const url = new URL(String(input));
     paths.push(url.pathname);
+    if (url.pathname.endsWith('/compact')) return Response.json(null);
     return Response.json(url.pathname.endsWith('/message') ? { items: messages, cursor: {} } : messages.find(item => item.info.id === url.pathname.split('/').at(-1)));
   };
   try {
@@ -35,6 +36,8 @@ test('message pages return newest first while individual messages retain their p
     expect(page.items[0]?.parts).toMatchObject([{ type: 'text', text: 'Reply' }]);
     expect(await client.getSessionMessage(session.id, 'assistant')).toEqual(page.items[0]);
     expect(paths).toEqual([`/api/conversations/${session.id}/message`, `/api/conversations/${session.id}/message/assistant`]);
+    await client.compactSession(session.id, '/project');
+    expect(paths.at(-1)).toBe(`/api/conversations/${session.id}/compact`);
   } finally {
     globalThis.fetch = previousFetch;
   }

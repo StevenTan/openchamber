@@ -9,8 +9,23 @@ import { DatabaseSync } from 'node:sqlite';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 
-const profile = process.argv[process.argv.indexOf('--gemini-dir') + 1];
+const profile = process.argv[process.argv.indexOf(process.argv.includes('--gemini-dir') ? '--gemini-dir' : '--gemini_dir') + 1];
 const token = path.join(profile, 'antigravity-acp', 'antigravity-oauth-token');
+
+if (process.argv.includes('--print')) {
+  const sessionId = process.argv[process.argv.indexOf('--conversation') + 1];
+  const text = process.argv[process.argv.indexOf('--print') + 1];
+  appendFileSync(path.join(profile, 'compactions.jsonl'), JSON.stringify({ sessionId, text, directory: process.cwd() }) + '\n');
+  if (process.env.AGY_FIXTURE_COMPACT_FAIL === '1') { process.stderr.write('Compaction request failed\n'); process.exit(1); }
+  const nativeDirectory = path.join(profile, 'antigravity-acp', 'conversations');
+  mkdirSync(nativeDirectory, { recursive: true });
+  const db = new DatabaseSync(path.join(nativeDirectory, `${sessionId}.db`));
+  db.exec('CREATE TABLE IF NOT EXISTS steps (idx INTEGER PRIMARY KEY, step_type INTEGER, metadata BLOB); CREATE TABLE IF NOT EXISTS gen_metadata (idx INTEGER PRIMARY KEY, data BLOB)');
+  db.prepare('INSERT INTO steps (step_type, metadata) VALUES (14, ?)').run(Uint8Array.from([162, 1, 2, 24, 0]));
+  db.close();
+  process.stdout.write(JSON.stringify({ conversation_id: sessionId, status: 'SUCCESS', response: '' }) + '\n');
+  process.exit(0);
+}
 
 if (process.argv.includes('--login')) {
   process.stdout.write('https://accounts.google.com/o/oauth2/v2/auth?state=fixture\n');

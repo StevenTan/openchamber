@@ -23,6 +23,7 @@ describe('conversation backend routing', () => {
           ...backend.client,
           createSession: async () => session,
           abortSession: async (sessionID) => { calls.push(`${id}:${sessionID}`); return true },
+          compactSession: async (sessionID) => { calls.push(`${id}:compact:${sessionID}`) },
           getSessionUnscoped: async () => session,
           captureSessionCleanup: async (directory, runtimeKey) => async (sessionID) => {
             calls.push(`${id}:cleanup:${directory}:${runtimeKey}:${sessionID}`)
@@ -40,12 +41,14 @@ describe('conversation backend routing', () => {
     const second = await conversationClient.createSession({ backendID: 'second' })
     await conversationClient.abortSession(first.id)
     await conversationClient.abortSession(second.id)
+    await conversationClient.compactSession(first.id)
+    await conversationClient.compactSession(second.id)
     expect(await conversationClient.getSessionUnscoped(first.id)).toBe(first)
     await conversationClient.applySendSelection(first.id, { model: { providerID: 'provider', id: 'selected' } }, '/project', 'runtime')
     const content = await conversationClient.getToolContentMessage(first.id, 'message', '/project')
     expect(content.parts).toEqual([{ id: 'text', sessionID: first.id, messageID: 'message', type: 'text', text: 'selected' }])
     await cleanup(first.id)
-    expect(calls).toEqual(['first:session-first', 'second:session-second', 'first:cleanup:/project:runtime:session-first'])
+    expect(calls).toEqual(['first:session-first', 'second:session-second', 'first:compact:session-first', 'second:compact:session-second', 'first:cleanup:/project:runtime:session-first'])
   })
 
   test('history records establish the backend used for subsequent messages', async () => {

@@ -51,7 +51,7 @@ export const stdinInput = z
       ),
     close_stdin: z.boolean().default(false).describe("Close a pipe session's stdin after sending chars, delivering EOF. Combine with the final input in one call, or use empty chars to send only EOF. Applies to tty: false sessions; PTY input uses terminal control characters."),
     yield_time_ms: z.number().int().min(0).optional().describe(
-      "Collect output until completion or this wait ends. Non-empty writes default to 250 ms, with an effective range of 250-30000 ms. Empty waits default to 5000 ms, with a range of 5000-300000 ms. Output chunks do not end the wait. Absolute and tail reads return immediately.",
+      "Collect output until completion or this wait ends. Non-empty writes default to 250 ms, with an effective range of 250-30000 ms. Empty waits default to 5000 ms, with a range of 5000-120000 ms. Output chunks do not end the wait. Absolute and tail reads return immediately.",
     ),
     max_output_tokens: outputLimit.describe(outputDescription),
     offset: z

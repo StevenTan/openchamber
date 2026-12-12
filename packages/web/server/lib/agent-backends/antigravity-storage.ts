@@ -80,7 +80,7 @@ export function createAntigravityStorage(messages: ConversationStorage) {
     },
     inputCount(id: string): number {
       projectHistory(id);
-      return Number(messages.readSession(id, db => db.get("SELECT COALESCE(SUM(json_array_length(data, '$.inputs')), 0) AS count FROM turns")?.count) ?? 0);
+      return Number(messages.readSession(id, db => db.get("SELECT COUNT(*) AS count FROM turns, json_each(turns.data, '$.inputs') AS input WHERE json_extract(input.value, '$.nativeInput') IS NOT 0")?.count) ?? 0);
     },
     turn(id: string, turnID: string): AcpTurn | undefined {
       const row = messages.readSession(id, db => db.get('SELECT data FROM turns WHERE session_id = ? AND id = ?', [id, turnID]));

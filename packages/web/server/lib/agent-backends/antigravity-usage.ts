@@ -44,3 +44,11 @@ export function readAntigravityUsage(dbPath: string, previous?: { inputIndex: nu
     db.close();
   }
 }
+
+export function readAntigravityInputCount(dbPath: string): number {
+  if (!existsSync(dbPath)) return 0;
+  const db = new DatabaseSync(dbPath, { readOnly: true });
+  try {
+    return z.object({ count: z.number() }).parse(db.prepare('SELECT COUNT(*) AS count FROM steps WHERE step_type = 14').get()).count;
+  } finally { db.close(); }
+}

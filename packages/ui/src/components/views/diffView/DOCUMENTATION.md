@@ -7,6 +7,10 @@ states, file list and toolbar actions. This folder owns the comparison,
 refresh, navigation, selection, viewport, mounting, tree sizing and find
 mechanics, the toolbar's fit and options menu, and the per-file entry. The public
 `DiffView` and `MultiFileDiffEntry` exports remain at the original import path.
+
+Each file header exposes the shared file-path context menu. It resolves the
+entry path against its owning repository or turn directory, including nested
+repositories, while retaining click and keyboard expansion on the same header.
 Pierre rendering, comparison transports, file-tree rows and find mechanics
 remain in their existing neighbouring modules.
 

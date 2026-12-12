@@ -21,6 +21,10 @@ directory (`contextPanelPaths.ts`, which also labels same-named tabs); reveal
 shows only where the file tree offers it (`files.revealPath` outside a browser
 client). VS Code does not mount `ContextPanel`, so it has no such menu.
 
+File tabs use the shared file-path menu for VS Code, Open with, copying paths
+and reveal actions. Application choices belong to the local desktop runtime
+and load when the menu mounts, using the existing installed-app catalog.
+
 ## Context panel file tabs
 
 A directory link opens the workspace's file tree with the linked directory as its root. The Files rail action returns the tree to the workspace directory. File editor tabs keep their own selection.

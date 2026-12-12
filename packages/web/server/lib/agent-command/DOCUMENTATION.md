@@ -39,7 +39,7 @@ External OpenCode and VS Code lifecycles receive no plugin injection.
   inspection. Each owner retains up to 100 completed commands.
 - Command startup defaults to 10000 ms and clamps to 250-30000 ms, with a
   10000 ms minimum on Windows. Non-empty writes default to 250 ms and clamp to
-  250-30000 ms; empty waits default to 5000 ms and clamp to 5000-300000 ms.
+  250-30000 ms; empty waits default to 5000 ms and clamp to 5000-120000 ms.
   A pipe EOF continuation uses the write window even when its text is empty.
 - Output uses Desktop Commander's line buffer and pagination. The buffer retains
   up to 50 Mi characters per command, with lines split at 1 Mi characters.

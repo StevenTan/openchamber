@@ -62,6 +62,7 @@ export interface ConversationClient {
   applySendSelection(id: string, selection: { model?: ModelSelection; agent?: string }, directory: string | null | undefined, runtimeKey: string | undefined): Promise<void>;
   sendMessage(input: SendMessageInput): Promise<string>;
   abortSession(id: string, directory?: string | null): Promise<boolean>;
+  compactSession(id: string, directory?: string | null): Promise<void>;
   getProvidersForConfig(directory?: string | null, options?: { fresh?: boolean; sessionID?: string }): Promise<ProviderCatalog>;
   listAgents(directory?: string | null): Promise<Agent[]>;
   replyToPermission(sessionID: string, requestID: string, reply: 'once' | 'always' | 'reject', options?: { message?: string; directory?: string | null }): Promise<boolean>;

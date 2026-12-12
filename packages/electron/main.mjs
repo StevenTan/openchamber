@@ -106,7 +106,7 @@ import {
 } from './quake-mode.mjs';
 import { createContextMenuLabels, menuLabel, normalizeMenuLocale, roleMenuItem } from './menu-locales.mjs';
 import { menuAccelerator, normalizeMenuShortcuts } from './menu-shortcuts.mjs';
-import { createCopyLinkMenuHook } from './context-menu-clipboard.mjs';
+import { createNativeContextMenuOptions } from './native-context-menu.mjs';
 import { createCopyMenuAction } from './menu-copy-action.mjs';
 import {
   CANARY_MIRROR_UPDATER_FEED,
@@ -5153,18 +5153,16 @@ const buildAutoHiddenMenu = (locale = 'en') => {
 
 const { labels: contextMenuLabels, apply: setContextMenuLocale } = createContextMenuLabels();
 
-contextMenu({
+contextMenu(createNativeContextMenuOptions({
   labels: contextMenuLabels,
-  prepend: createCopyLinkMenuHook({
-    clipboard,
-    ClipboardItem,
-    onError: () => log.warn('[context-menu] Failed to copy link to clipboard'),
-  }),
-  showInspectElement: isDev,
-  showSaveImageAs: true,
-  showCopyImage: true,
-  showCopyLink: true,
-});
+  isDev,
+  getAppPageUrls: () => BrowserWindow.getAllWindows()
+    .filter(window => !window.isDestroyed() && !isBrowserPanelPopup(window))
+    .map(window => window.webContents.getURL()),
+  clipboard,
+  ClipboardItem,
+  onCopyError: () => log.warn('[context-menu] Failed to copy link to clipboard'),
+}));
 
 const loadUrlInsideWebContents = (contents, rawUrl, loadOptions) => {
   try {

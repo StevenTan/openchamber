@@ -18,11 +18,13 @@ describe('command wait windows', () => {
     expect(continuationWait('hello', 60000)).toBe(30000);
   });
 
-  it('defaults empty waits to five seconds and permits up to five minutes', () => {
+  it('defaults empty waits to five seconds and caps them at two minutes', () => {
     expect(continuationWait('')).toBe(5000);
     expect(continuationWait('', 100)).toBe(5000);
-    expect(continuationWait('', 300000)).toBe(300000);
-    expect(continuationWait('', 600000)).toBe(300000);
+    expect(continuationWait('', 120000)).toBe(120000);
+    expect(continuationWait('', 180000)).toBe(120000);
+    expect(continuationWait('', 300000)).toBe(120000);
+    expect(continuationWait('', 600000)).toBe(120000);
   });
 
   it('treats EOF without text as an input operation', () => {

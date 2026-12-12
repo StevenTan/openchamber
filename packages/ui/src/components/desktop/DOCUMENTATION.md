@@ -4,6 +4,10 @@
 
 This module owns the desktop instance menu, host-switching UI, project app launcher, and custom window controls. Host configuration, status storage, runtime transport, and native window operations belong to the desktop and runtime libraries in `src/lib` and the Electron shell.
 
+The shared file-path menu binds actions to its supplied absolute path. VS Code
+and Open with use local desktop capabilities and the installed-app catalog;
+copying paths and revealing files retain their runtime-specific availability.
+
 ## Invariants
 
 - The menu trigger and switcher header resolve the current instance through the same resolver, including the runtime fallback when saved instances are unavailable. The sidebar survives runtime switches, so endpoint-change notifications refresh its label.

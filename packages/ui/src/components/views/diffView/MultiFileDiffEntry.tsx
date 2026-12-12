@@ -1,4 +1,6 @@
 import React from 'react';
+import { FilePathMenuItems } from '@/components/desktop/FilePathMenuItems';
+import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from '@/components/ui/context-menu';
 import { diffEntryKey } from '../diffEntryKey';
 import { useUIStore } from '@/stores/useUIStore';
 import { useGitStore } from '@/stores/useGitStore';
@@ -44,6 +46,7 @@ const FILE_ACTIONS_MASK_ON_REVEAL_CLASS = [
 interface MultiFileDiffEntryProps {
     visible?: boolean;
     directory: string;
+    fileDirectory?: string;
     file: FileEntry;
     layout: 'inline' | 'side-by-side';
     wrapLines: boolean;
@@ -76,6 +79,7 @@ interface MultiFileDiffEntryProps {
 export const MultiFileDiffEntry = React.memo<MultiFileDiffEntryProps>(({
     visible = true,
     directory,
+    fileDirectory = directory,
     file,
     layout,
     wrapLines,
@@ -441,7 +445,7 @@ export const MultiFileDiffEntry = React.memo<MultiFileDiffEntryProps>(({
     return (
         <div ref={setSectionRef} className="scroll-mt-9">
             <div className="sticky top-0 z-30 bg-[var(--surface-elevated)]/90 backdrop-blur-md supports-[backdrop-filter]:bg-[var(--surface-elevated)]/80">
-                <div
+                <ContextMenu><ContextMenuTrigger render={<div />}
                     role="button"
                     tabIndex={0}
                     onClick={handleToggle}
@@ -511,7 +515,9 @@ export const MultiFileDiffEntry = React.memo<MultiFileDiffEntryProps>(({
                     >
                         {fileActions}
                     </span>
-                </div>
+                </ContextMenuTrigger>
+                <ContextMenuContent><FilePathMenuItems path={toAbsolutePath(fileDirectory, file.path)} /></ContextMenuContent>
+                </ContextMenu>
                 {wholeFileComment.editor}
             </div>
             {wholeFileComment.cards}

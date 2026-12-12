@@ -121,6 +121,7 @@ export function createConversationHttpClient(backendID: string, runtime: Pick<Ag
       prompt: async prompt => { await request<{ id: string }>(sessionPath(input.id, '/prompt'), directoryOf(input.directory), 'POST', prompt) },
     }),
     abortSession: (id, directory) => request(sessionPath(id, '/interrupt'), directoryOf(directory), 'POST'),
+    compactSession: async (id, directory) => { await request(sessionPath(id, '/compact'), directoryOf(directory), 'POST') },
     stageRevert: (id, messageID, options) => request(sessionPath(id, '/revert/stage'), directoryOf(options?.directory), 'POST', { messageID }),
     clearRevert: async (id, directory) => { await request(sessionPath(id, '/revert/clear'), directoryOf(directory), 'POST') },
     commitRevert: async (id, directory) => { await request(sessionPath(id, '/revert/commit'), directoryOf(directory), 'POST') },

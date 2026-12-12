@@ -32,12 +32,22 @@ test('conversation HTTP normalizes both backends and adopts the prepared native 
   const delivered = Promise.withResolvers();
   const cancellation = Promise.withResolvers();
   const nativeEvents = [];
+  const compactionEvents = [];
   const storage = createConversationStorage(directory);
   let queue;
+  let compactionFails = false;
+  let compactionStops = false;
   const native = createAntigravityBackend({
-    runtime: createConversationRuntime(storage), storage,
+    runtime: createConversationRuntime(storage, events => {
+      for (const event of events) {
+        if (event.type !== 'message.updated' || event.properties.info.role !== 'compaction') continue;
+        compactionEvents.push(event.properties.info);
+        assert.deepEqual(storage.message(event.properties.info.sessionID, event.properties.info.id).info, event.properties.info);
+        if (compactionStops && event.properties.info.status === 'running') void native.abort(event.properties.info.sessionID);
+      }
+    }), storage,
     dataDir: directory, initializeSession: async () => {}, readInstructions: async () => [],
-    environment: () => process.env, mcpServers: () => [], reassignSession: () => {},
+    environment: () => ({ ...process.env, AGY_FIXTURE_COMPACT_FAIL: compactionFails ? '1' : '0' }), mcpServers: () => [], reassignSession: () => {},
     publish: event => {
       if (event.type === 'session') nativeEvents.push(...antigravityEvents(event));
       if (event.type === 'turn') queue?.sessionStatus(event.sessionID, event.turn.completed ? 'idle' : 'busy');
@@ -82,6 +92,7 @@ test('conversation HTTP normalizes both backends and adopts the prepared native 
       return res.json({ location: { directory }, data: req.path === '/api/form' ? [upstreamForm] : [upstreamPermission] });
     }
     if (req.path.includes('/form/') || req.path.includes('/permission/')) return res.status(204).end();
+    if (req.path.endsWith('/compact')) return res.json({ data: { type: 'compaction', id: 'msg_compaction', sessionID: wire.id, time: { created: 1 } } });
     if (req.path.endsWith('/missing')) return res.status(404).json({ _tag: 'SessionNotFoundError', message: 'Missing' });
     if (req.path === '/api/session' && req.method === 'GET') return res.json(req.query.cursor ? { data: [{ ...wire, id: 'ses_standard_next' }], cursor: {} } : { data: [wire], cursor: { next: 'next-page' } });
     if (req.path.endsWith('/message') && req.method === 'GET') return res.json(req.query.cursor ? { data: [], cursor: {} } : { data: [user, assistant], cursor: { next: 'more' } });
@@ -456,6 +467,37 @@ test('conversation HTTP normalizes both backends and adopts the prepared native 
   const failure = await fetch(`${base}${root}/missing`);
   assert.equal(failure.status, 404);
   assert.equal((await failure.json()).tag, 'SessionNotFoundError');
+  await request(`${root}/${standard.id}/compact${folder}`, 'POST');
+  assert.equal(calls.at(-1).path, `/api/session/${standard.id}/compact`);
+  const upstreamCalls = calls.length;
+  await request(`${root}/${created.id}/compact${folder}`, 'POST');
+  assert.equal(calls.length, upstreamCalls);
+  assert.deepEqual(compactionEvents.map(info => info.status), ['running', 'completed']);
+  assert.equal(compactionEvents[0].id, compactionEvents[1].id);
+  const compactRecord = JSON.parse((await fs.readFile(path.join(directory, 'agent-backends/antigravity/profile/compactions.jsonl'), 'utf8')).trim());
+  assert.deepEqual(compactRecord, { sessionId: nativeID, text: '/compact', directory: await fs.realpath(directory) });
+  assert.ok(storage.messages(created.id, { limit: 2 }).items.some(item => item.info.role === 'compaction' && item.info.status === 'completed'));
+  await request(`${root}/${created.id}/prompt${folder}`, 'POST', { id: 'msg_after_compact', text: 'Continue after compact', files: [], context: [], agents: [], skills: [] });
+  await native.wait(created.id, new AbortController().signal);
+  assert.equal((await native.get(created.id)).nativeID, nativeID);
+  assert.ok(storage.message(created.id, 'msg_after_compact'));
+  compactionFails = true;
+  assert.equal((await fetch(`${base}${root}/${created.id}/compact${folder}`, { method: 'POST' })).status, 500);
+  assert.deepEqual(compactionEvents.slice(2).map(info => info.status), ['running', 'failed']);
+  assert.equal(compactionEvents[2].id, compactionEvents[3].id);
+  assert.ok(storage.messages(created.id, { limit: 2 }).items.some(item => item.info.role === 'compaction' && item.info.status === 'failed'));
+  const failedTurn = storage.session(created.id, db => JSON.parse(db.get('SELECT data FROM turns ORDER BY sequence DESC LIMIT 1').data));
+  await request(`${root}/${created.id}/prompt${folder}`, 'POST', { id: 'msg_after_failed_compact', text: 'Continue after failed compact', files: [], context: [], agents: [], skills: [] });
+  await native.wait(created.id, new AbortController().signal);
+  const continuedTurn = storage.session(created.id, db => JSON.parse(db.get('SELECT data FROM turns ORDER BY sequence DESC LIMIT 1').data));
+  assert.equal(continuedTurn.inputs[0].nativeIndex, failedTurn.inputs[0].nativeIndex);
+  compactionFails = false;
+  compactionStops = true;
+  await request(`${root}/${created.id}/compact${folder}`, 'POST');
+  assert.deepEqual(compactionEvents.slice(4).map(info => info.status), ['running', 'failed']);
+  assert.equal(compactionEvents[4].id, compactionEvents[5].id);
+  assert.equal(compactionEvents[5].error.type, 'MessageAbortedError');
+  assert.equal((await native.statuses())[created.id], undefined);
   await request(`${root}/${created.id}`, 'DELETE');
   assert.equal((await fetch(`${base}${root}/${created.id}`)).status, 404);
 });

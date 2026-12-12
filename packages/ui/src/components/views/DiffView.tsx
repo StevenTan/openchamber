@@ -255,6 +255,7 @@ export const DiffView: React.FC<DiffViewProps> = ({
                     visible={visible && isExpanded}
                     key={`${getRuntimeKey()}:${effectiveDirectory}:${entryKey}`}
                     directory={effectiveDirectory}
+                    fileDirectory={activeDiffScope === 'turn' ? rootDirectory : effectiveDirectory}
                     file={file}
                     layout={getLayoutForFile(file)}
                     wrapLines={diffWrapLines}

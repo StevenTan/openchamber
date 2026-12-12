@@ -32,6 +32,7 @@ export interface ConversationApi extends ConversationDeliveryApi {
   model(id: string, model: ModelSelection): Promise<void>;
   agent(id: string, agent: string): Promise<void>;
   interrupt(id: string): Promise<{ interrupted: boolean }>;
+  compact(id: string): Promise<void>;
   catalog(sessionID?: string, includeProviders?: boolean, types?: string[]): Promise<ProviderCatalog>;
   providers(): Promise<Provider[]>;
   agents(): Promise<Agent[]>;

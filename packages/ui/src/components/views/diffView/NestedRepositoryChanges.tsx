@@ -1,5 +1,7 @@
 import { DisclosureChevron } from '@/components/ui/disclosure-chevron';
 import React from 'react';
+import { FilePathMenuItems } from '@/components/desktop/FilePathMenuItems';
+import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from '@/components/ui/context-menu';
 import { getRuntimeKey } from '@/lib/runtime-switch';
 import { GitPathUnavailableError } from '@/lib/api/git-path-diff';
 import { Button } from '@/components/ui/button';
@@ -17,7 +19,7 @@ import { useProjectsStore } from '@/stores/useProjectsStore';
 import type { FileEntry, DiffData, ComparisonDiffResult, DiffFindReveal } from './types';
 import {
     EMPTY_COMPARISON_DIFF, isStagedStatusFile, isWorkingStatusFile, createTextDiffDataFromPatch, formatDiffTotals,
-    toNestedFileEntries,
+    toNestedFileEntries, toAbsolutePath,
 } from './diffData';
 import { InlineDiffViewer } from './InlineDiffViewer';
 import { LARGE_DIFF_CHANGED_LINES, DEFAULT_CONTEXT_DIFF_LINES } from './diffContextLines';
@@ -266,8 +268,7 @@ export const NestedRepositoryChanges = React.memo<NestedRepositoryChangesProps>(
                         const descriptor = describeChange(nestedFile);
                         return (
                             <li key={nestedFile.path}>
-                                <button
-                                    type="button"
+                                <ContextMenu><ContextMenuTrigger render={<button type="button" />}
                                     aria-expanded={isOpen}
                                     onClick={() => toggleFile(nestedFile.path)}
                                     className="flex w-full items-center gap-2 px-3 py-1 text-start text-foreground/80 transition-colors hover:text-foreground"
@@ -290,7 +291,9 @@ export const NestedRepositoryChanges = React.memo<NestedRepositoryChangesProps>(
                                         {nestedFile.path}
                                     </span>
                                     {formatDiffTotals(nestedFile.insertions, nestedFile.deletions)}
-                                </button>
+                                </ContextMenuTrigger>
+                                <ContextMenuContent><FilePathMenuItems path={toAbsolutePath(directory, nestedFile.path)} /></ContextMenuContent>
+                                </ContextMenu>
                                 {isOpen ? (
                                     <NestedRepositoryFileDiff
                                         directory={directory}

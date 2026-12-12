@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test"
 
 import { opencodeClient } from "@/lib/opencode/client"
+import { conversationClient } from "@/lib/agent/active"
+import { registerAgentBackend } from "@/lib/agent/registry"
+import { createOpenCodeBackend } from "@/lib/opencode/backend"
 import type { ModelRef, ModelSelection, Session } from "@/lib/opencode/model"
 import { getRuntimeApiBaseUrl, getRuntimeKey, switchRuntimeEndpoint } from "@/lib/runtime-switch"
 import { compactSession } from "./session-actions"
@@ -35,6 +38,7 @@ const originalBase = getRuntimeApiBaseUrl()
 const originalRuntime = getRuntimeKey()
 
 beforeEach(() => {
+  registerAgentBackend('opencode', () => createOpenCodeBackend())
   manager = new ChildStoreManager()
   setSyncRefs(manager, DIRECTORY)
   manager.ensureChild(DIRECTORY, { bootstrap: false }).setState({
@@ -47,7 +51,7 @@ beforeEach(() => {
     calls.push({ method: "switchModel", model, directory })
     if (switchError) throw switchError
   })
-  spyOn(opencodeClient, "compactSession").mockImplementation(async (_id, directory) => {
+  spyOn(conversationClient, "compactSession").mockImplementation(async (_id, directory) => {
     calls.push({ method: "compact", directory })
   })
   // The server holds what the sync store holds.
@@ -68,7 +72,7 @@ describe("compactSession", () => {
   test("settles the applied pick only after successful compaction", async () => {
     const store = useSelectionStore.getState()
     store.pickSessionModel(SESSION_ID, "provider", "model-b")
-    spyOn(opencodeClient, "compactSession").mockRejectedValueOnce(new Error("compact refused"))
+    spyOn(conversationClient, "compactSession").mockRejectedValueOnce(new Error("compact refused"))
       .mockResolvedValue(undefined)
     const selection = { providerID: "provider", modelID: "model-b" }
     await expect(compactSession(SESSION_ID, selection, DIRECTORY)).rejects.toThrow("compact refused")
@@ -80,7 +84,7 @@ describe("compactSession", () => {
   test("a successful compaction settles its runtime after a switch and preserves a newer pick", async () => {
     const store = useSelectionStore.getState()
     store.pickSessionModel(SESSION_ID, "provider", "model-b")
-    spyOn(opencodeClient, "compactSession").mockImplementation(async () => {
+    spyOn(conversationClient, "compactSession").mockImplementation(async () => {
       switchRuntimeEndpoint({ apiBaseUrl: "https://compact-other.test", runtimeKey: "compact-other" })
       store.pickSessionModel(SESSION_ID, "provider", "model-b")
     })

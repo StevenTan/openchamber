@@ -73,6 +73,7 @@ export function createAntigravityConversations(backend: ReturnType<typeof create
     model: (id, model) => backend.model(id, model.id, model.variant),
     agent: async (_id, agent) => { if (agent !== 'antigravity') throw new OpenChamberControlError(`Unsupported Antigravity agent: ${agent}`, 400); },
     prompt: (id, input, source) => backend.send(id, input, source),
+    compact: id => backend.compact(id),
     command: async () => { throw new OpenChamberControlError('This backend does not support slash commands', 400); },
     context: async (sessionID, input, options) => {
       options?.signal.throwIfAborted();
