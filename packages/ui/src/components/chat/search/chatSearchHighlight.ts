@@ -1,5 +1,5 @@
 
-import { MIN_QUERY_TERM_LENGTH } from '@/lib/messageSearch';
+import { isMessageSearchTerm } from '@/lib/messageSearch';
 
 const SEARCH_HIGHLIGHT = 'oc-chat-search';
 const SEARCH_CURRENT_HIGHLIGHT = 'oc-chat-search-current';
@@ -11,7 +11,7 @@ const supportsSearchHighlights = (): boolean => 'Highlight' in window && 'highli
 export const toHighlightTerms = (query: string): string[] => query
   .trim()
   .split(/\s+/)
-  .filter((term) => Array.from(term).length >= MIN_QUERY_TERM_LENGTH)
+  .filter(isMessageSearchTerm)
   .map((term) => term.toLowerCase());
 
 export const findTermRanges = (messageRoot: Element, terms: readonly string[]): Range[] => {

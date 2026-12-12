@@ -3034,7 +3034,7 @@ export const dict: Record<I18nKey, string> = {
   'chat.search.position': '{current} / {total}',
   'chat.search.noResults': '沒有結果',
   'chat.search.searching': '正在搜尋…',
-  'chat.search.tooShort': '至少 3 個字元',
+  'chat.search.tooShort': '至少 2 個漢字或 3 個字元',
   'chat.search.error': '搜尋失敗',
   'chat.search.unavailable': '此處無法使用',
   'chat.search.previous': '上一個相符項目',

@@ -1,4 +1,7 @@
 import { z } from 'zod';
+import { setImmediate as yieldToEvents } from 'node:timers/promises';
+import type { Session as NativeSession } from '@openchamber/sdk/conversations/model';
+import type { createAntigravitySearchSource } from '../agent-backends/antigravity-search.js';
 import { sessionParentId } from '../session-lineage.js';
 import type { MessageListInput, OpenCodeClient, SessionMessageGetInput } from '@opencode/client';
 import type { SQLOutputValue } from 'node:sqlite';
@@ -35,6 +38,7 @@ const sessionPageSchema = z.object({
 const messagePageSchema = sessionPageSchema;
 const createdSchema = z.object({ time: z.object({ created: z.number() }) });
 const recordIdSchema = z.object({ id: z.string().min(1) });
+const nativeAnchorSchema = z.string().nullable();
 const textPartSchema = z.object({ type: z.literal('text'), text: z.string() });
 const reasoningPartSchema = z.object({ type: z.literal('reasoning'), text: z.string() });
 const messageSchema = z.discriminatedUnion('type', [
@@ -81,6 +85,7 @@ export interface IndexerClient {
 export interface IndexerOptions {
   store: ReturnType<typeof openMessageSearchStore>;
   createClient: (directory: string) => IndexerClient;
+  antigravity?: ReturnType<typeof createAntigravitySearchSource> | undefined;
   pageSize?: number;
   liveDebounceMs?: number;
   backfillPauseMs?: number;
@@ -130,6 +135,7 @@ const isSettled = (message: Message) => message.type !== 'assistant' || Number.i
 export const createMessageSearchIndexer = ({
   store,
   createClient,
+  antigravity,
   pageSize = PAGE_SIZE,
   liveDebounceMs = LIVE_DEBOUNCE_MS,
   backfillPauseMs = BACKFILL_PAUSE_MS,
@@ -235,7 +241,65 @@ export const createMessageSearchIndexer = ({
     return work;
   };
 
+  const appendMessage = (rows: IndexedMessage[], sessionId: string, message: Message) => {
+    const { id, type: role, time: { created: createdAt } } = message;
+    const text = readSearchableText(message);
+    if (text) rows.push({ id, sessionId, role, createdAt, text });
+    const reasoning = message.type === 'assistant' && includeReasoning() ? joinParts(message, reasoningPartSchema) : null;
+    if (reasoning) rows.push({ id: `${id}:reasoning`, messageId: id, sessionId, role: 'reasoning', createdAt, text: reasoning });
+  };
+
+  const indexNativeSession = (session: NativeSession) => {
+    store.upsertSession({ id: session.id, backendID: 'antigravity', directory: session.directory, title: session.title,
+      createdAt: session.time.created, archivedAt: session.time.archived, lifecycleKnown: true });
+    const known = store.readSession(session.id);
+    const revert = session.revert?.messageID ?? null;
+    if (known?.revert_id !== revert) {
+      store.resetSession(session.id, revert);
+      return true;
+    }
+    return known.synced_updated_at !== session.time.updated;
+  };
+
+  const syncAntigravity = async (source: NonNullable<IndexerOptions['antigravity']>, id: string) => {
+    const session = source.get(id);
+    if (!session || sessionParentId(session) || session.metadata?.hidden) {
+      store.deleteSession(id);
+      return;
+    }
+    indexNativeSession(session);
+    let after = nativeAnchorSchema.parse(store.readSession(id)?.assistant_anchor);
+    for (;;) {
+      const records = source.page(session, after, pageSize);
+      if (records === null) {
+        store.resetSession(id, session.revert?.messageID ?? null);
+        after = null;
+        continue;
+      }
+      if (!records) return;
+      const rows: IndexedMessage[] = [];
+      for (const { info, parts } of records) {
+        if (info.role === 'user') {
+          const text = parts.filter(part => part.type === 'text').map(part => part.text).join('\n\n');
+          appendMessage(rows, id, { type: 'user', id: info.id, time: info.time, text });
+        } else if (info.role === 'assistant' && info.time.completed) {
+          appendMessage(rows, id, { type: 'assistant', id: info.id, time: info.time, content: parts });
+        }
+      }
+      store.putMessages(rows);
+      const last = records.at(-1)?.info;
+      if (last?.role === 'assistant' && !last.time.completed) return;
+      if (last) store.setCursor(id, 'assistant', null, last.id);
+      if (!last || records.length < pageSize) break;
+      after = last.id;
+      await yieldToEvents();
+      if (stopped || !source.owns(id)) return;
+    }
+    store.markSynced(id, session.time.updated);
+  };
+
   const runSyncSession = async (sessionId: string, directoryHint: string, { retried = false }: { retried?: boolean } = {}, startedAtRevision: number): Promise<void> => {
+    if (antigravity?.owns(sessionId)) return syncAntigravity(antigravity, sessionId);
     const client = createClient(directoryHint);
     let session;
     try {
@@ -302,12 +366,7 @@ export const createMessageSearchIndexer = ({
             complete = false;
             break;
           }
-          const text = readSearchableText(message);
-          if (text) rows.push({ id: message.id, sessionId, role, createdAt: message.time.created, text });
-          const reasoning = message.type === 'assistant' && includeReasoning() ? joinParts(message, reasoningPartSchema) : null;
-          if (reasoning) {
-            rows.push({ id: `${message.id}:reasoning`, messageId: message.id, sessionId, role: 'reasoning', createdAt: message.time.created, text: reasoning });
-          }
+          appendMessage(rows, sessionId, message);
         }
         store.putMessages(rows);
         if (!complete) break;
@@ -408,7 +467,6 @@ export const createMessageSearchIndexer = ({
       store.deleteSession(id);
       recordSessionDeletion(id);
     }
-    let queued = 0;
     for (const rawSession of listed.values()) {
       if ((deletedLifecycleSessions.get(rawSession.id) ?? 0) > startedAtRevision) continue;
       const session = applySnapshotLifecycle(rawSession, archived, startedAtRevision);
@@ -418,9 +476,9 @@ export const createMessageSearchIndexer = ({
       const synced = known?.synced_updated_at;
       if (known && synced !== null && updatedAt !== null && (isBigInt(synced) ? synced >= updatedAt : Number(synced) >= updatedAt)) continue;
       backfillQueue.set(session.id, session.location?.directory ?? '');
-      queued += 1;
     }
     store.markLifecycleComplete();
+    const queued = backfillQueue.size;
     backfill = { state: queued > 0 ? 'running' : 'done', total: queued, done: 0 };
     void drain();
   };
@@ -428,12 +486,33 @@ export const createMessageSearchIndexer = ({
   const startBackfill = () => withLifecycleReader(runBackfill);
 
   return {
+    backfillAntigravity() {
+      if (!antigravity) return;
+      const indexed = new Set(store.sessionIds('antigravity'));
+      for (const session of antigravity.sessions()) {
+        if (sessionParentId(session)) continue;
+        indexed.delete(session.id);
+        if (indexNativeSession(session)) backfillQueue.set(session.id, session.directory);
+      }
+      for (const id of indexed) {
+        if (id !== undefined) store.deleteSession(id);
+      }
+      if (backfillQueue.size) {
+        backfill = { state: 'running', total: backfillQueue.size, done: 0 };
+        void drain();
+      }
+    },
+
     processPayload(payload: ReturnType<GlobalStreamEvent['translated']>[number], directory = '') {
       if (stopped) return;
       const event = eventSchema.safeParse(payload);
       if (!event.success) return;
       const { type, properties: { sessionID: sessionId, info } } = event.data;
       switch (type) {
+        case 'session.created':
+        case 'session.forked':
+          if (antigravity?.owns(sessionId)) queueLive(sessionId, directory);
+          return;
         case 'session.idle':
           queueLive(sessionId, directory);
           return;
@@ -441,6 +520,12 @@ export const createMessageSearchIndexer = ({
           if (Number.isFinite(info?.time?.completed)) queueLive(sessionId, directory);
           return;
         case 'session.updated': {
+          if (antigravity?.owns(sessionId)) {
+            const session = antigravity.get(sessionId);
+            if (session && (sessionParentId(session) || session.metadata?.hidden)) store.deleteSession(sessionId);
+            else if (session && indexNativeSession(session)) queueLive(sessionId, session.directory);
+            return;
+          }
           if (info?.title !== undefined) store.renameSession(sessionId, info.title);
           if (info?.directory) store.moveSession(sessionId, info.directory);
           return;

@@ -71,7 +71,7 @@ export function replaceMessageParts(db: SqliteConnection, info: MessageRecord['i
   });
 }
 
-export function readMessage(db: SqliteConnection, info: MessageRecord['info'], whole: boolean): MessageRecord {
+export function readMessage(db: SqliteConnection, info: MessageRecord['info'], whole: boolean, textOnly = false): MessageRecord {
   const id = info.id;
   const chunks = new Map<string, string[]>();
   for (const row of db.iterate('SELECT part_id, delta FROM message_deltas WHERE message_id = ? ORDER BY sequence', [id])) {
@@ -81,7 +81,8 @@ export function readMessage(db: SqliteConnection, info: MessageRecord['info'], w
     chunks.set(key, values);
   }
   if (info.role === 'compaction') info.summary += (chunks.get('') ?? []).join('');
-  const parts: Part[] = db.all('SELECT data FROM message_parts WHERE message_id = ? ORDER BY ordinal', [id]).map(row => JSON.parse(z.string().parse(row.data)));
+  const filter = textOnly ? "AND json_extract(data, '$.type') IN ('text', 'reasoning')" : '';
+  const parts: Part[] = db.all(`SELECT data FROM message_parts WHERE message_id = ? ${filter} ORDER BY ordinal`, [id]).map(row => JSON.parse(z.string().parse(row.data)));
   for (const part of parts) {
     const text = (chunks.get(part.id) ?? []).join('');
     if (part.type === 'text' || part.type === 'reasoning') part.text += text;

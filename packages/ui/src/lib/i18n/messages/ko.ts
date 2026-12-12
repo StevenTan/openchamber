@@ -3057,7 +3057,7 @@ export const dict: Record<I18nKey, string> = {
   'chat.search.position': '{total}개 중 {current}',
   'chat.search.noResults': '결과 없음',
   'chat.search.searching': '검색 중…',
-  'chat.search.tooShort': '3자 이상',
+  'chat.search.tooShort': '한자 2자 이상, 그 외 3자 이상',
   'chat.search.error': '검색 실패',
   'chat.search.unavailable': '여기서는 사용할 수 없음',
   'chat.search.previous': '이전 결과',

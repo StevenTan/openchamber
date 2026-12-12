@@ -2873,7 +2873,7 @@ export const dict = {
   'chat.search.position': '{current} / {total}',
   'chat.search.noResults': 'Sonuç yok',
   'chat.search.searching': 'Aranıyor…',
-  'chat.search.tooShort': 'En az 3 karakter',
+  'chat.search.tooShort': '2 Han karakteri veya 3 diğer karakter',
   'chat.search.error': 'Arama başarısız',
   'chat.search.unavailable': 'Burada kullanılamıyor',
   'chat.search.previous': 'Önceki eşleşme',

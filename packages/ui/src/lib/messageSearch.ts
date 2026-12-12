@@ -8,7 +8,7 @@ import type { OmniLifecycle } from '@/lib/search/omniQuery';
 export const MATCH_START = '';
 export const MATCH_END = '';
 
-export const MIN_QUERY_TERM_LENGTH = 3;
+export const isMessageSearchTerm = (term: string) => Array.from(term).length >= 3 || /^\p{Script=Han}{2}$/u.test(term);
 
 const hitSchema = z.object({
   id: z.string().min(1),
@@ -70,7 +70,7 @@ type ConversationContentResult =
 type ConversationSearchRequest = { query: string; lifecycle: OmniLifecycle; directories?: readonly string[]; exclude?: readonly string[]; role?: MessageSearchRole | null; includeReasoning?: boolean; before?: string | null; limit: number; signal?: AbortSignal };
 
 export const isSearchableQuery = (query: string): boolean => (
-  query.trim().split(/\s+/).some((term) => Array.from(term).length >= MIN_QUERY_TERM_LENGTH)
+  query.trim().split(/\s+/).some(isMessageSearchTerm)
 );
 
 export const searchMessages = async (request: MessageSearchRequest): Promise<MessageSearchResult> => {

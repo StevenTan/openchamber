@@ -3056,7 +3056,7 @@ export const dict: Record<I18nKey, string> = {
   'chat.search.position': '{current} / {total}',
   'chat.search.noResults': '結果なし',
   'chat.search.searching': '検索中…',
-  'chat.search.tooShort': '3 文字以上',
+  'chat.search.tooShort': '漢字2文字以上、その他は3文字以上',
   'chat.search.error': '検索できませんでした',
   'chat.search.unavailable': 'ここでは利用できません',
   'chat.search.previous': '前の一致',

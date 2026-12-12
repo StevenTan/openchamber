@@ -32,7 +32,7 @@ describe('message search runtime', () => {
     buildOpenCodeUrl: () => 'http://127.0.0.1:1/',
     getOpenCodeAuthHeaders: () => ({}),
     globalEventHub: hub,
-    readSettings: async () => ({ enabled, reasoning }),
+    readSettings: async () => ({ messageSearchEnabled: enabled, messageSearchReasoningEnabled: reasoning }),
     logger: { warn: () => {} },
   });
 

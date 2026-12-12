@@ -3023,7 +3023,7 @@ export const dict: Record<I18nKey, string> = {
   'chat.search.position': '{current} / {total}',
   'chat.search.noResults': '无结果',
   'chat.search.searching': '正在搜索…',
-  'chat.search.tooShort': '至少 3 个字符',
+  'chat.search.tooShort': '至少 2 个汉字或 3 个字符',
   'chat.search.error': '搜索失败',
   'chat.search.unavailable': '此处不可用',
   'chat.search.previous': '上一个匹配',

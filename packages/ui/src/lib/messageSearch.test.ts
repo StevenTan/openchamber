@@ -6,6 +6,8 @@ describe('message search helpers', () => {
   test('a query needs one word the index can look up', () => {
     expect(isSearchableQuery('ab')).toBe(false);
     expect(isSearchableQuery('ab cd')).toBe(false);
+    expect(isSearchableQuery('模')).toBe(false);
+    expect(isSearchableQuery('模型')).toBe(true);
     expect(isSearchableQuery('ab світ')).toBe(true);
     expect(isSearchableQuery('   ')).toBe(false);
   });

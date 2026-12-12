@@ -1,5 +1,10 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { describe, expect, it, beforeEach, afterEach, vi } from 'vitest';
 
+import { createAntigravitySearchSource } from '../agent-backends/antigravity-search.js';
+import { createConversationStorage } from '../agent-backends/conversation-storage.js';
 import { createMessageSearchIndexer } from './indexer.js';
 import { loadSqliteOpener } from './sqlite.js';
 import { buildSnippet, MATCH_END, MATCH_START, openMessageSearchStore, toMatchExpression } from './store.js';
@@ -115,11 +120,59 @@ describe.skipIf(!open)('message search index', () => {
       CREATE TRIGGER messages_au AFTER UPDATE OF text ON messages BEGIN INSERT INTO messages_fts (messages_fts, rowid, text) VALUES ('delete', old.seq, old.text); INSERT INTO messages_fts (rowid, text) VALUES (new.seq, new.text); END;`);
     legacy.run("INSERT INTO meta (key, value) VALUES ('schema', '3')");
     legacy.run("INSERT INTO sessions (id, directory, title, user_cursor) VALUES ('a', '/repo/a', 'A', 'cursor')");
-    legacy.run("INSERT INTO messages (id, message_id, session_id, role, created_at, text) VALUES ('m', 'm', 'a', 'user', 1, 'legacy searchable')");
+    legacy.run("INSERT INTO messages (id, message_id, session_id, role, created_at, text) VALUES ('m', 'm', 'a', 'user', 1, 'legacy searchable 模型')");
 
     const migrated = openMessageSearchStore(legacy);
     expect(migrated.readSession('a')).toMatchObject({ user_cursor: 'cursor', lifecycle_known: 0 });
     expect(migrated.search({ match: toMatchExpression('searchable'), limit: 20 })).toHaveLength(1);
+    expect(migrated.search({ match: toMatchExpression('模型'), limit: 20 })).toHaveLength(1);
+  });
+
+  it('indexes Antigravity history and live replies independently of OpenCode and follows the revert boundary', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'oc-search-'));
+    const storage = createConversationStorage(dir);
+    const session = { id: 'native', title: 'Native', directory: '/repo', time: { created: 1, updated: 2 } };
+    const save = (patch) => storage.catalog.save({ ...session, ...patch }, 'antigravity');
+    const record = (id, role, text, time) => ({
+      info: { id, sessionID: session.id, role, time },
+      parts: [{ type: 'text', id, messageID: id, sessionID: session.id, text }],
+    });
+    const source = createAntigravitySearchSource(storage, { ready: Promise.resolve(), lookup: storage.catalog.get });
+    const native = createMessageSearchIndexer({ store, createClient: () => fake.client, antigravity: source, pageSize: 2, liveDebounceMs: 0, backfillPauseMs: 0 });
+    const emit = type => native.processPayload({ type, properties: { sessionID: session.id } });
+    try {
+      save({});
+      const reply = record('a1', 'assistant', '压', { created: 2, completed: 3 });
+      reply.parts.push({ ...reply.parts[0], id: 'think', type: 'reasoning', text: '内部推理' });
+      storage.saveMessages([record('u1', 'user', '模型', { created: 1 }), reply]);
+      storage.appendDelta(session.id, 'a1', 'a1', '缩');
+      native.backfillAntigravity();
+      await native.idle();
+      native.onConnected();
+      await vi.waitFor(() => expect(native.status().lifecycleComplete).toBe(true));
+      expect(search('模型')).toMatchObject([{ id: 'u1', sessionId: 'native' }]);
+      expect(search('压缩')).toMatchObject([{ id: 'a1' }]);
+      expect(search('推理')).toHaveLength(0);
+      expect(fake.calls.list).toHaveLength(0);
+
+      storage.saveMessages([record('u2', 'user', '撤销', { created: 4 })]);
+      emit('session.idle');
+      await vi.waitFor(() => expect(search('撤销')).toHaveLength(1));
+      save({ revert: { messageID: 'u2' } });
+      emit('session.updated');
+      await vi.waitFor(() => expect(search('压缩')).toHaveLength(1));
+      expect(search('撤销')).toHaveLength(0);
+      save({ time: { ...session.time, archived: 6 } });
+      emit('session.updated');
+      await vi.waitFor(() => expect(search('撤销', { lifecycle: 'archived' })).toHaveLength(1));
+      emit('session.deleted');
+      expect(search('模型')).toHaveLength(0);
+    } finally {
+      native.stop();
+      await native.idle();
+      storage.close();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   const backfill = async () => {
@@ -252,7 +305,7 @@ describe.skipIf(!open)('message search index', () => {
     expect(search('світ')).toHaveLength(1);
     expect(search('好世界')).toHaveLength(1);
     expect(toMatchExpression('ab')).toBeNull();
-    expect(toMatchExpression('ab світ')).toBe('"світ"');
+    expect(toMatchExpression('ab світ').params).toEqual(['"світ"']);
   });
 
   it('reads only what came after the cursor on the next sync', async () => {

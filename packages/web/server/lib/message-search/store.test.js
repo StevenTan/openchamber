@@ -44,6 +44,24 @@ afterEach(() => {
 });
 
 describe.skipIf(!open)('message search store', () => {
+  it('matches overlapping Han pairs and combines them with other terms in the same message', () => {
+    const store = openMessageSearchStore(open(':memory:'));
+    seedSession(store, 'a');
+    const row = { id: 'm1', sessionId: 'a', role: 'user', createdAt: 1, text: '大模型压缩 API' };
+    store.putMessages([row, { ...row, id: 'm2', text: '模型' }, { ...row, id: 'm3', text: '模 型 API' }]);
+    const find = query => store.search({ match: toMatchExpression(query), limit: 10 }).map(hit => hit.id);
+    expect(find('大模')).toEqual(['m1']);
+    expect(find('模型 压缩')).toEqual(['m1']);
+    expect(find('模型 API')).toEqual(['m1']);
+    expect(groupedPage(store, null, { match: toMatchExpression('模型'), withTotals: true })).toMatchObject({
+      hits: [{ sessionId: 'a', matchCount: 2 }], totals: { sessions: 1 },
+    });
+    store.putMessages([{ ...row, text: '更新内容' }]);
+    expect(find('模型')).toEqual(['m2']);
+    expect(find('更新')).toEqual(['m1']);
+    store.close();
+  });
+
   it('returns unchecked SQLite column values and leaves snippet failure to the reader', () => {
     const connection = open(':memory:');
     const store = openMessageSearchStore(connection);

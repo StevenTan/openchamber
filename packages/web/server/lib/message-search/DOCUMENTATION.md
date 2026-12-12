@@ -1,7 +1,9 @@
 # Message search
 
-Full-text search over this server's conversations. OpenCode 2 searches session
-titles only, so the server keeps its own index.
+The server indexes OpenCode and Antigravity conversations for full-text search.
+OpenCode supplies messages through its API. Antigravity uses the conversation
+catalog and reads local messages in turn order up to the session's revert
+boundary. Each backend reconciles its own sessions.
 
 ## What is indexed
 
@@ -103,7 +105,7 @@ overlays before the file closes under them.
   when its text changed.
   It also builds snippets: FTS5's `snippet()` counts trigrams and cuts a hit to
   a few characters, so the window is taken in JS on the returned hits.
-- `indexer.ts` keeps the index in step with OpenCode.
+- `indexer.ts` keeps the index in step with OpenCode and Antigravity.
 - `runtime.ts` follows the setting, wires the indexer to the global event hub
   while on, answers queries, reports status (state, file size, progress) and
   deletes the file (while on, a fresh index starts at once: "rebuild").
@@ -227,8 +229,9 @@ the envelope has none and the translated payload carries
 ## Queries
 
 Hits carry the message id; pages are cut by row id, since a reply and its
-reasoning share a message. Every word of the query must occur; words shorter than three characters cannot
-be looked up and are left out, and a query made only of them answers
+reasoning share a message. Every searchable word must occur in the same message.
+Two Han characters use the adjacent-pair index. Terms of three or more
+characters use the trigram index. A query with no searchable terms answers
 `query-too-short` rather than everything. Newest first by default; `before`
 pages by creation time with the message id breaking ties, so pages never
 repeat or skip. Snippets mark matches with U+E000 / U+E001 and are plain text.
@@ -258,7 +261,7 @@ is then extended to whole words at both edges.
 ## HTTP
 
 `GET /api/openchamber/message-search` takes `q` (every word must occur, each
-three characters or more), `session` (only this session), repeatable
+two Han characters or at least three characters), `session` (only this session), repeatable
 `directory`, `role` (`user`, `assistant` or `reasoning`), `lifecycle`
 (`active`, `archived` or `all`), `reasoning=0` (leave reasoning hits out while
 the reader hides them), `order` (`desc`, newest first, or `asc`), `before`

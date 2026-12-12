@@ -3013,7 +3013,7 @@ export const dict: Record<I18nKey, string> = {
   "chat.search.position": "{current} з {total}",
   "chat.search.noResults": "Нічого не знайдено",
   "chat.search.searching": "Шукаю…",
-  "chat.search.tooShort": "Від 3 символів",
+  "chat.search.tooShort": "2 ієрогліфи хань або 3 інші символи",
   "chat.search.error": "Не вдалося знайти",
   "chat.search.unavailable": "Тут недоступно",
   "chat.search.previous": "Попередній збіг",

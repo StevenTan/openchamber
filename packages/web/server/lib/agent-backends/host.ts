@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { isString } from '../shared/guards.js';
 import type { Server } from 'node:http';
 import { createAntigravityBackend } from './antigravity.js';
+import { createAntigravitySearchSource } from './antigravity-search.js';
 import { createBackendMcpIdentity } from './mcp-identity.js';
 import { resolveOpenCodeMcpContext } from '../opencode/mcp-context.js';
 import { createManagedAgentTools } from '../opencode/managed-agent-tools.js';
@@ -143,6 +144,7 @@ export function createAgentBackendHost(options: Options) {
   const conversations = { registry, abortTools: (id: string) => options.tools().abortSession(id), permissions: { list: (directory?: string) => options.tools().permissions.list(directory) }, skillDirectories, input };
   return {
     backend, registry, stream, input,
+    antigravitySearch: createAntigravitySearchSource(storage, backend),
     async directoryReferences(backendID?: BackendID) { await backend.ready; return storage.catalog.directoryReferences(backendID); },
     registerRoutes(app: Application, imageGrants: Omit<Parameters<typeof registerMarkdownImageGrantRoutes>[1], 'backendRegistry'>) {
       registerSkillCatalogRoute(app, express, { authorize: req => options.tools().authorizeRequest(req), directories: skillDirectories });

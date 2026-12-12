@@ -3056,7 +3056,7 @@ export const dict = {
   'chat.search.position': '{current} van {total}',
   'chat.search.noResults': 'Geen resultaten',
   'chat.search.searching': 'Zoeken…',
-  'chat.search.tooShort': 'Min. 3 tekens',
+  'chat.search.tooShort': '2 Han-tekens of 3 andere tekens',
   'chat.search.error': 'Zoeken mislukt',
   'chat.search.unavailable': 'Hier niet beschikbaar',
   'chat.search.previous': 'Vorige treffer',

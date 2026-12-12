@@ -3,11 +3,12 @@ import { isString } from '../shared/object-guards.js';
 import type { SearchOptions, SessionSearchOptions } from './contracts.js';
 import type { SqliteConnection } from './sqlite.js';
 
-type ForwardedSearchOptions<T> = Omit<{ [Key in keyof T]: T[Key] | undefined }, 'query' | 'limit'> & { match: string; limit: number };
+type ForwardedSearchOptions<T> = Omit<{ [Key in keyof T]: T[Key] | undefined }, 'query' | 'limit'> & { match: NonNullable<ReturnType<typeof toMatchExpression>>; limit: number };
 type StoreSearchOptions = ForwardedSearchOptions<SearchOptions>;
 type StoreSessionSearchOptions = ForwardedSearchOptions<SessionSearchOptions> & { withTotals?: boolean };
 interface SessionUpdate {
   id: string;
+  backendID?: 'opencode' | 'antigravity';
   directory: string;
   title?: string | null;
   createdAt?: number | null | undefined;
@@ -27,18 +28,19 @@ export interface SessionSearchTotals {
   byDirectory: Record<string, number | string>;
 }
 
-const MESSAGE_SEARCH_SCHEMA_VERSION = '4';
+const MESSAGE_SEARCH_SCHEMA_VERSION = '5';
 
 export const MATCH_START = '';
 export const MATCH_END = '';
 
-const MIN_TERM_LENGTH = 3;
+const HAN_PAIR = /^\p{Script=Han}{2}$/u;
 const GROUPED_TOTALS_ROW_CAP = 20_000;
 
 const SCHEMA = `
   CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS sessions (
     id TEXT PRIMARY KEY,
+    backend_id TEXT NOT NULL DEFAULT 'opencode',
     directory TEXT NOT NULL,
     title TEXT NOT NULL DEFAULT '',
     created_at INTEGER NOT NULL DEFAULT 0,
@@ -65,6 +67,13 @@ const SCHEMA = `
   CREATE VIRTUAL TABLE IF NOT EXISTS messages_fts USING fts5(
     text, content='messages', content_rowid='seq', tokenize='trigram'
   );
+  CREATE VIRTUAL TABLE IF NOT EXISTS messages_han USING fts5(pairs, tokenize='ascii', detail=none, columnsize=0);
+  CREATE TRIGGER IF NOT EXISTS messages_han_delete AFTER DELETE ON messages BEGIN
+    DELETE FROM messages_han WHERE rowid = old.seq;
+  END;
+  CREATE TRIGGER IF NOT EXISTS messages_han_update AFTER UPDATE OF text ON messages BEGIN
+    DELETE FROM messages_han WHERE rowid = old.seq;
+  END;
   CREATE TRIGGER IF NOT EXISTS messages_ai AFTER INSERT ON messages BEGIN
     INSERT INTO messages_fts (rowid, text) VALUES (new.seq, new.text);
   END;
@@ -82,22 +91,45 @@ const DROP = `
   DROP TRIGGER IF EXISTS messages_ad;
   DROP TRIGGER IF EXISTS messages_au;
   DROP TABLE IF EXISTS messages_fts;
+  DROP TABLE IF EXISTS messages_han;
   DROP TABLE IF EXISTS messages;
   DROP TABLE IF EXISTS sessions;
   DROP TABLE IF EXISTS meta;
 `;
 
-const characterLength = (value: string) => Array.from(value).length;
+function indexHanPairs(connection: SqliteConnection, seq: SQLInputValue, text: string) {
+  const pairs = new Set<string>();
+  for (const run of text.match(/\p{Script=Han}{2,}/gu) ?? []) {
+    let previous = '';
+    for (const character of run) {
+      if (previous) pairs.add(previous + character);
+      previous = character;
+    }
+  }
+  if (pairs.size) connection.run('INSERT INTO messages_han (rowid, pairs) VALUES (?, ?)', [seq, [...pairs].join(' ')]);
+}
 
 export const toSearchTerms = (query: string) => String(query ?? '')
   .trim()
   .split(/\s+/)
-  .filter((term) => characterLength(term) >= MIN_TERM_LENGTH);
+  .filter((term) => Array.from(term).length >= 3 || HAN_PAIR.test(term));
 
 export const toMatchExpression = (query: string) => {
   const terms = toSearchTerms(query);
   if (terms.length === 0) return null;
-  return terms.map((term) => `"${term.replaceAll('"', '""')}"`).join(' AND ');
+  const pairs = terms.filter(term => HAN_PAIR.test(term));
+  const longer = terms.filter(term => !HAN_PAIR.test(term));
+  const queries = [];
+  const params = [];
+  if (longer.length) {
+    queries.push('SELECT rowid FROM messages_fts WHERE messages_fts MATCH ?');
+    params.push(longer.map(term => `"${term.replaceAll('"', '""')}"`).join(' AND '));
+  }
+  if (pairs.length) {
+    queries.push('SELECT rowid FROM messages_han WHERE messages_han MATCH ?');
+    params.push(pairs.join(' AND '));
+  }
+  return { sql: queries.join(' INTERSECT '), params };
 };
 
 const SNIPPET_RADIUS = 90;
@@ -177,12 +209,16 @@ export const openMessageSearchStore = (connection: SqliteConnection) => {
     }
   })();
   connection.exec('PRAGMA journal_mode = WAL');
-  if (version === '3') {
+  if (version === '3' || version === '4') {
     connection.transaction(() => {
       const columns = new Set(connection.all('PRAGMA table_info(sessions)').map((column) => column.name));
       if (!columns.has('archived_at')) connection.exec('ALTER TABLE sessions ADD COLUMN archived_at INTEGER');
       if (!columns.has('lifecycle_known')) connection.exec('ALTER TABLE sessions ADD COLUMN lifecycle_known INTEGER NOT NULL DEFAULT 0');
+      connection.exec("ALTER TABLE sessions ADD COLUMN backend_id TEXT NOT NULL DEFAULT 'opencode'");
       connection.exec(SCHEMA);
+      for (const row of connection.iterate('SELECT seq, text FROM messages')) {
+        indexHanPairs(connection, Number(row.seq), String(row.text));
+      }
       connection.run('INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)', ['schema', MESSAGE_SEARCH_SCHEMA_VERSION]);
     });
   } else if (version !== MESSAGE_SEARCH_SCHEMA_VERSION) {
@@ -203,13 +239,13 @@ export const openMessageSearchStore = (connection: SqliteConnection) => {
   return {
     readSession,
 
-    upsertSession: ({ id, directory, title, createdAt, archivedAt, lifecycleKnown = false }: SessionUpdate) => {
+    upsertSession: ({ id, backendID = 'opencode', directory, title, createdAt, archivedAt, lifecycleKnown = false }: SessionUpdate) => {
       connection.run(
-        `INSERT INTO sessions (id, directory, title, created_at, archived_at, lifecycle_known) VALUES (?, ?, ?, ?, ?, ?)
-         ON CONFLICT (id) DO UPDATE SET directory = excluded.directory, title = excluded.title,
+        `INSERT INTO sessions (id, backend_id, directory, title, created_at, archived_at, lifecycle_known) VALUES (?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT (id) DO UPDATE SET backend_id = excluded.backend_id, directory = excluded.directory, title = excluded.title,
            archived_at = CASE WHEN excluded.lifecycle_known THEN excluded.archived_at ELSE sessions.archived_at END,
            lifecycle_known = MAX(sessions.lifecycle_known, excluded.lifecycle_known)`,
-        [id, directory, title ?? '', createdAt ?? 0, archivedAt ?? null, lifecycleKnown ? 1 : 0],
+        [id, backendID, directory, title ?? '', createdAt ?? 0, archivedAt ?? null, lifecycleKnown ? 1 : 0],
       );
     },
 
@@ -246,16 +282,17 @@ export const openMessageSearchStore = (connection: SqliteConnection) => {
       if (rows.length === 0) return;
       connection.transaction(() => {
         for (const row of rows) {
-          connection.run(
+          const changed = connection.get(
             `INSERT INTO messages (id, message_id, session_id, role, created_at, text) VALUES (?, ?, ?, ?, ?, ?)
-             ON CONFLICT (id) DO UPDATE SET text = excluded.text WHERE text <> excluded.text`,
+             ON CONFLICT (id) DO UPDATE SET text = excluded.text WHERE text <> excluded.text RETURNING seq`,
             [row.id, row.messageId ?? row.id, row.sessionId, row.role, row.createdAt, row.text],
           );
+          if (changed) indexHanPairs(connection, Number(changed.seq), row.text);
         }
       });
     },
 
-    setCursor: (sessionId: string, role: 'user' | 'assistant', cursor: string, anchorId: string) => {
+    setCursor: (sessionId: string, role: 'user' | 'assistant', cursor: string | null, anchorId: string) => {
       const prefix = role === 'user' ? 'user' : 'assistant';
       connection.run(`UPDATE sessions SET ${prefix}_cursor = ?, ${prefix}_anchor = ? WHERE id = ?`, [cursor, anchorId, sessionId]);
     },
@@ -278,7 +315,7 @@ export const openMessageSearchStore = (connection: SqliteConnection) => {
       connection.run('UPDATE sessions SET assistant_cursor = NULL, assistant_anchor = NULL, synced_updated_at = NULL');
     },
 
-    sessionIds: () => connection.all('SELECT id FROM sessions').map((row) => row.id),
+    sessionIds: (backendID: 'opencode' | 'antigravity' = 'opencode') => connection.all('SELECT id FROM sessions WHERE backend_id = ?', [backendID]).map((row) => row.id),
 
     counts: () => ({
       sessions: connection.get('SELECT count(*) AS n FROM sessions')?.n ?? 0,
@@ -289,8 +326,8 @@ export const openMessageSearchStore = (connection: SqliteConnection) => {
     markLifecycleComplete: () => connection.run("INSERT OR REPLACE INTO meta (key, value) VALUES ('lifecycle_complete', '1')"),
 
     search: ({ match, sessionId = null, directories = [], role = null, includeReasoning = true, lifecycle = 'all', before = null, limit, order = 'desc' }: StoreSearchOptions) => {
-      const where = ['messages_fts MATCH ?'];
-      const params: SQLInputValue[] = [match];
+      const where = [`m.seq IN (${match.sql})`];
+      const params: SQLInputValue[] = [...match.params];
       if (sessionId) {
         where.push('m.session_id = ?');
         params.push(sessionId);
@@ -317,8 +354,7 @@ export const openMessageSearchStore = (connection: SqliteConnection) => {
       return connection.all(
         `SELECT m.id AS rowId, m.message_id AS id, m.session_id AS sessionId, m.role AS role, m.created_at AS createdAt,
                 s.title AS sessionTitle, s.directory AS directory, s.archived_at AS archivedAt, m.text AS text
-         FROM messages_fts
-         JOIN messages m ON m.seq = messages_fts.rowid
+         FROM messages m
          JOIN sessions s ON s.id = m.session_id
          WHERE ${where.join(' AND ')}
          ORDER BY m.created_at ${direction}, m.id ${direction}
@@ -345,11 +381,11 @@ export const openMessageSearchStore = (connection: SqliteConnection) => {
       const orderedMatches = `SELECT m.id AS rowId, m.message_id AS messageId, m.session_id AS sessionId, m.role, m.created_at AS createdAt, m.text, s.title AS sessionTitle, s.directory, s.archived_at AS archivedAt
         FROM messages AS m INDEXED BY messages_by_created
         JOIN sessions s ON s.id = m.session_id
-        WHERE m.seq IN (SELECT rowid FROM messages_fts WHERE messages_fts MATCH ?)${filterSql}
+        WHERE m.seq IN (${match.sql})${filterSql}
         ORDER BY m.created_at DESC, m.session_id DESC, m.id DESC`;
       const pageHits = [];
       const representedSessions = new Set<SQLOutputValue>();
-      for (const row of connection.iterate(orderedMatches, [match, ...filterParams])) {
+      for (const row of connection.iterate(orderedMatches, [...match.params, ...filterParams])) {
         if (row.sessionId === undefined) throw new TypeError('Missing sessionId column in search index');
         if (representedSessions.has(row.sessionId)) continue;
         representedSessions.add(row.sessionId);
@@ -376,17 +412,17 @@ export const openMessageSearchStore = (connection: SqliteConnection) => {
           `SELECT m.session_id AS sessionId, count(DISTINCT m.message_id) AS matchCount
            FROM messages AS m INDEXED BY messages_by_session
            WHERE m.session_id IN (${pageIds.map(() => '?').join(', ')})
-             AND m.seq IN (SELECT rowid FROM messages_fts WHERE messages_fts MATCH ?)${messageFilterSql}
+             AND m.seq IN (${match.sql})${messageFilterSql}
            GROUP BY m.session_id`,
-          [...pageIds, match, ...messageFilterParams],
+          [...pageIds, ...match.params, ...messageFilterParams],
         );
         for (const row of rows) counts.set(row.sessionId, row.matchCount);
       }
       const hits = pageHits.map(({ row, sessionId }): typeof row & { sessionId: SQLOutputValue; matchCount: SQLOutputValue } => ({ ...row, sessionId, matchCount: counts.get(sessionId) ?? 0 }));
       let totals: SessionSearchTotals | null = null;
       if (withTotals) {
-        const totalsFilters = ['messages_fts MATCH ?'];
-        const totalsParams: SQLInputValue[] = [match];
+        const totalsFilters = [`m.seq IN (${match.sql})`];
+        const totalsParams: SQLInputValue[] = [...match.params];
         if (role) {
           totalsFilters.push('m.role = ?');
           totalsParams.push(role);
@@ -403,7 +439,7 @@ export const openMessageSearchStore = (connection: SqliteConnection) => {
         const matchedSessionIds = new Set<SQLOutputValue>();
         let rowCount = 0;
         for (const row of connection.iterate(
-          `SELECT m.session_id AS sessionId FROM messages_fts JOIN messages m ON m.seq = messages_fts.rowid${sessionJoin}
+          `SELECT m.session_id AS sessionId FROM messages m${sessionJoin}
            WHERE ${totalsFilters.join(' AND ')} LIMIT ?`,
           [...totalsParams, GROUPED_TOTALS_ROW_CAP],
         )) {

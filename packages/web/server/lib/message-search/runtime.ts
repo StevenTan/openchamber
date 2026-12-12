@@ -9,6 +9,7 @@ import { loadSqliteOpener } from './sqlite.js';
 import type { SqliteOpener } from './sqlite.js';
 import { buildSnippet, openMessageSearchStore, toMatchExpression, toSearchTerms } from './store.js';
 import type { GlobalMessageStreamHub } from '../event-stream/global-hub.js';
+import { isMessageSearchEnabled, type SettingsDocument } from '../settings/settings-helpers.js';
 import type { SearchOptions, SessionSearchOptions } from './contracts.js';
 
 const INDEX_FILE = 'message-search.sqlite';
@@ -21,10 +22,11 @@ const payloadDirectorySchema = z.object({ properties: z.object({ directory: z.st
 
 interface MessageSearchRuntimeOptions extends Pick<IndexerOptions, 'getArchivedSessions' | 'applyOwnedArchiveState' | 'logger'> {
   dataDir: string;
+  getAntigravity?: () => IndexerOptions['antigravity'];
   buildOpenCodeUrl: (path: string, prefixOverride: string) => string;
   getOpenCodeAuthHeaders: () => Record<string, string>;
   globalEventHub: Pick<GlobalMessageStreamHub, 'subscribeEvent' | 'subscribeStatus'> & Partial<Pick<GlobalMessageStreamHub, 'isConnected'>>;
-  readSettings: () => Promise<{ enabled: boolean; reasoning: boolean }>;
+  readSettings: () => Promise<SettingsDocument>;
 }
 
 const hasMessage = (error: unknown): error is { message: unknown } =>
@@ -32,6 +34,7 @@ const hasMessage = (error: unknown): error is { message: unknown } =>
 
 export const createMessageSearchRuntime = ({
   dataDir,
+  getAntigravity,
   buildOpenCodeUrl,
   getOpenCodeAuthHeaders,
   globalEventHub,
@@ -75,10 +78,11 @@ export const createMessageSearchRuntime = ({
     return false;
   };
 
-  const startEngine = (open: SqliteOpener) => {
+  const startEngine = (open: SqliteOpener, antigravity: IndexerOptions['antigravity']) => {
     const store = openMessageSearchStore(open(indexPath));
     reconcileReasoning(store);
-    const indexer = createMessageSearchIndexer({ store, createClient, includeReasoning: () => reasoning, getArchivedSessions, applyOwnedArchiveState, logger });
+    const indexer = createMessageSearchIndexer({ store, createClient, antigravity, includeReasoning: () => reasoning, getArchivedSessions, applyOwnedArchiveState, logger });
+    indexer.backfillAntigravity();
     const unsubscribeEvents = globalEventHub.subscribeEvent((event) => {
       const envelope = envelopeSchema.safeParse(event);
       const directory = envelope.success && envelope.data.directory !== 'global' ? envelope.data.directory ?? '' : '';
@@ -108,7 +112,9 @@ export const createMessageSearchRuntime = ({
   const apply = async () => {
     if (enabled && !engine && open) {
       try {
-        engine = startEngine(open);
+        const antigravity = getAntigravity?.();
+        await antigravity?.ready;
+        engine = startEngine(open, antigravity);
         failed = false;
       } catch (error) {
         failed = true;
@@ -133,8 +139,8 @@ export const createMessageSearchRuntime = ({
   if (open) {
     void enqueue(async () => {
       const settings = await readSettings();
-      enabled = settings.enabled === true;
-      reasoning = settings.reasoning === true;
+      enabled = isMessageSearchEnabled(settings);
+      reasoning = settings.messageSearchReasoningEnabled === true;
       await apply();
     });
   }
@@ -149,7 +155,10 @@ export const createMessageSearchRuntime = ({
 
     setReasoningEnabled: (next: boolean) => enqueue(async () => {
       reasoning = next === true;
-      if (engine && reconcileReasoning(engine.store) && globalEventHub.isConnected?.()) engine.indexer.onConnected();
+      if (engine && reconcileReasoning(engine.store)) {
+        engine.indexer.backfillAntigravity();
+        if (globalEventHub.isConnected?.()) engine.indexer.onConnected();
+      }
     }),
 
     deleteIndex: () => enqueue(async () => {

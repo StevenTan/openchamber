@@ -2950,7 +2950,7 @@ export const dict = {
   'chat.search.position': '{current} מתוך {total}',
   'chat.search.noResults': 'אין תוצאות',
   'chat.search.searching': 'מחפש…',
-  'chat.search.tooShort': '3 תווים לפחות',
+  'chat.search.tooShort': 'לפחות 2 סימנים סיניים או 3 תווים אחרים',
   'chat.search.error': 'לא ניתן היה לחפש',
   'chat.search.unavailable': 'לא זמין כאן',
   'chat.search.previous': 'התאמה קודמת',

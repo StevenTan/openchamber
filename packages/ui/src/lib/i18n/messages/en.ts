@@ -3058,7 +3058,7 @@ export const dict = {
   'chat.search.position': '{current} of {total}',
   'chat.search.noResults': 'No results',
   'chat.search.searching': 'Searching…',
-  'chat.search.tooShort': '3+ characters',
+  'chat.search.tooShort': '2 Han characters or 3 other characters',
   'chat.search.error': 'Couldn\'t search',
   'chat.search.unavailable': 'Not available here',
   'chat.search.previous': 'Previous match',

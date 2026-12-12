@@ -2951,7 +2951,7 @@ export const dict = {
   'chat.search.position': '{current} من {total}',
   'chat.search.noResults': 'لا توجد نتائج',
   'chat.search.searching': 'جارٍ البحث…',
-  'chat.search.tooShort': '3 أحرف أو أكثر',
+  'chat.search.tooShort': 'حرفان صينيان أو 3 أحرف أخرى على الأقل',
   'chat.search.error': 'تعذّر البحث',
   'chat.search.unavailable': 'غير متاح هنا',
   'chat.search.previous': 'التطابق السابق',

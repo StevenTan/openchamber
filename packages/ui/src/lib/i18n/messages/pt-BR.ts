@@ -3013,7 +3013,7 @@ export const dict: Record<I18nKey, string> = {
   "chat.search.position": "{current} de {total}",
   "chat.search.noResults": "Nenhum resultado",
   "chat.search.searching": "Pesquisando…",
-  "chat.search.tooShort": "3+ caracteres",
+  "chat.search.tooShort": "2 caracteres chineses ou 3 de outro tipo",
   "chat.search.error": "Falha na pesquisa",
   "chat.search.unavailable": "Indisponível aqui",
   "chat.search.previous": "Resultado anterior",

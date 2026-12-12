@@ -1821,7 +1821,7 @@ export const dict: Record<I18nKey, string> = {
   'chat.search.position': '{current} z {total}',
   'chat.search.noResults': 'Brak wyników',
   'chat.search.searching': 'Szukanie…',
-  'chat.search.tooShort': 'Min. 3 znaki',
+  'chat.search.tooShort': '2 znaki Han lub 3 inne znaki',
   'chat.search.error': 'Nie udało się wyszukać',
   'chat.search.unavailable': 'Niedostępne tutaj',
   'chat.search.previous': 'Poprzedni wynik',
