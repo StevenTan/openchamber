@@ -2,9 +2,10 @@ import { expect, test } from 'bun:test';
 import { Window } from 'happy-dom';
 import React from 'react';
 import { handleSessionRenameKeyDown } from './sessionRenameKeyboard';
+import { useSessionRowRename } from './sidebar/sessions/useSessionRowRename';
 
 const dom = new Window();
-Object.assign(globalThis, { window: dom, document: dom.document, HTMLElement: dom.HTMLElement, HTMLInputElement: dom.HTMLInputElement, Event: dom.Event, KeyboardEvent: dom.KeyboardEvent });
+Object.assign(globalThis, { window: dom, document: dom.document, HTMLElement: dom.HTMLElement, HTMLInputElement: dom.HTMLInputElement, Event: dom.Event, KeyboardEvent: dom.KeyboardEvent, Node: dom.Node, CSS: dom.CSS });
 const { createRoot } = await import('react-dom/client');
 const { flushSync } = await import('react-dom');
 
@@ -68,4 +69,32 @@ test('Escape cancels and ordinary text input retains its default behavior', () =
     expect(form.cancelled()).toBe(1);
     expect(form.saved).toHaveLength(0);
   } finally { form.cleanup(); }
+});
+
+test('a folder session stays editable when clicking its title and saves on an outside click', () => {
+  const container = document.body.appendChild(document.createElement('div'));
+  const root = createRoot(container);
+  const saved: string[] = [];
+  function FolderSession() {
+    const sessionRowKey = 'project:folder:/workspace\u0000folder:session:ses_1';
+    const editTitle = 'Updated session title';
+    const { formRef, renameInputRef } = useSessionRowRename({
+      isEditing: true, sessionRowKey, editTitle, handleSaveEdit: (title) => saved.push(title ?? ''),
+    });
+    return <form ref={formRef} data-session-rename-form={sessionRowKey}>
+      <input ref={renameInputRef} defaultValue={editTitle} />
+    </form>;
+  }
+  try {
+    flushSync(() => root.render(<FolderSession />));
+    const input = container.querySelector('input');
+    if (!input) throw new Error('Missing rename input');
+    input.dispatchEvent(new window.MouseEvent('mousedown', { bubbles: true }));
+    expect(saved).toEqual([]);
+    document.body.dispatchEvent(new window.MouseEvent('mousedown', { bubbles: true }));
+    expect(saved).toEqual(['Updated session title']);
+  } finally {
+    root.unmount();
+    container.remove();
+  }
 });

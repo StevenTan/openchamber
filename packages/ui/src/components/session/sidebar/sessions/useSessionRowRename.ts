@@ -21,16 +21,13 @@ export function useSessionRowRename({ isEditing, sessionRowKey, editTitle, handl
   React.useEffect(() => {
     if (!isEditing) return;
     const handleDocMouseDown = (e: MouseEvent) => {
-      // SAFETY: DOM mousedown targets are Nodes; closest is used only when the target is an Element.
-      const target = e.target instanceof HTMLElement ? e.target : null;
-      const withinRenameForm = target?.closest?.(`[data-session-rename-form="${CSS.escape(sessionRowKey)}"]`);
-      if (formRef.current && !withinRenameForm) {
+      if (formRef.current && e.target instanceof Node && !formRef.current.contains(e.target)) {
         handleSaveEditRef.current(renameDraftRef.current);
       }
     };
     document.addEventListener('mousedown', handleDocMouseDown);
     return () => document.removeEventListener('mousedown', handleDocMouseDown);
-  }, [isEditing, sessionRowKey]);
+  }, [isEditing]);
 
   React.useLayoutEffect(() => {
     if (!isEditing) {
