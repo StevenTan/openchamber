@@ -17,6 +17,7 @@ export interface SessionStatusResult extends Pick<SessionActionResult, 'sessionI
 export interface SessionMessagesResult extends SessionStatusResult {
   role: string;
   messages: TextMessage[];
+  next?: string | null;
 }
 
 export interface SessionReadResults {
@@ -76,6 +77,10 @@ export interface ControlInput {
   all?: unknown;
   children?: unknown;
   query?: unknown;
+  cursor?: unknown;
+  turnLimit?: unknown;
+  maxOutputCharsPerItem?: unknown;
+  includeOutputs?: unknown;
   provider?: unknown;
   providerId?: unknown;
   offset?: unknown;

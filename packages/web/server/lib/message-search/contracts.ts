@@ -9,6 +9,14 @@ export interface MessageCursor {
   id: string;
 }
 
+export const parseMessageCursor = (raw: string): MessageCursor | null => {
+  const separator = raw.indexOf(':');
+  if (separator <= 0) return null;
+  const createdAt = Number(raw.slice(0, separator));
+  const id = raw.slice(separator + 1);
+  return Number.isFinite(createdAt) && id ? { createdAt, id } : null;
+};
+
 export interface SessionCursor {
   createdAt: number;
   sessionId: string;
@@ -18,6 +26,7 @@ export interface SearchOptions {
   query: string;
   sessionId?: string | null;
   directories?: string[];
+  directoryRoots?: string[];
   role?: MessageRole | null;
   includeReasoning?: boolean;
   lifecycle?: SearchLifecycle;
@@ -26,7 +35,7 @@ export interface SearchOptions {
   order?: SearchOrder;
 }
 
-export interface SessionSearchOptions extends Omit<SearchOptions, 'sessionId' | 'before' | 'order'> {
+export interface SessionSearchOptions extends Omit<SearchOptions, 'sessionId' | 'before' | 'order' | 'directoryRoots'> {
   before?: SessionCursor | null;
   exclude?: string[];
 }

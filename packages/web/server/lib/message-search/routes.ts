@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { MessageSearchRouteRuntime } from './contracts.js';
+import { parseMessageCursor, type MessageSearchRouteRuntime } from './contracts.js';
 import type { Response } from '../shared/http-contracts.js';
 
 type MessageResult = NonNullable<ReturnType<MessageSearchRouteRuntime['search']>>;
@@ -46,14 +46,6 @@ const groupedQuerySchema = z.object({
   exclude: z.union([z.string(), z.array(z.string())]).optional(),
 });
 
-const parseBefore = (raw: string) => {
-  const separator = raw.indexOf(':');
-  if (separator <= 0) return null;
-  const createdAt = Number(raw.slice(0, separator));
-  const id = raw.slice(separator + 1);
-  return Number.isFinite(createdAt) && id ? { createdAt, id } : null;
-};
-
 const parseSessionBefore = (raw: string) => {
   const separator = raw.indexOf(':');
   if (separator <= 0) return null;
@@ -95,7 +87,7 @@ export const registerMessageSearchRoutes = (app: MessageSearchApp, { messageSear
         role: query.role,
         includeReasoning: query.reasoning === '1',
         lifecycle: query.lifecycle,
-        before: parseBefore(query.before),
+        before: parseMessageCursor(query.before),
         limit: query.limit,
         order: query.order,
       });

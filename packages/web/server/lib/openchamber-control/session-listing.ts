@@ -1,4 +1,10 @@
 import { asNonEmptyString } from '../shared/guards.js';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { canonicalDirectoryPath } from '../fs/canonical-path.js';
+import { CHATS_SCOPE_PUBLIC_ID } from '../scheduled-tasks/chats-scope.js';
+import { parseMessageCursor, type MessageSearchRouteRuntime } from '../message-search/contracts.js';
+import { MATCH_END, MATCH_START } from '../message-search/store.js';
 import { OpenChamberControlError } from './error.js';
 import { isListedAsChild, listedSession } from './listed-session.js';
 import { isOperatorChildSession, sessionParentId } from '../session-lineage.js';
@@ -21,8 +27,15 @@ export const positiveInteger = <Fallback extends number | null>(value: ControlIn
   return number;
 };
 
+export const assertSingleScope = (input: ControlInput) => {
+  if (asNonEmptyString(input.projectId) && asNonEmptyString(input.directory)) {
+    throw new OpenChamberControlError('Provide only one of projectId or directory', 400);
+  }
+};
+
 interface SessionListingDependencies {
-  assertSingleScope: (input: ControlInput) => void;
+  searchMessages: MessageSearchRouteRuntime['search'];
+  chatRoots: string[] | null;
   resolveReadDirectory: (input: ControlInput, contextDirectory: ControlInput['directory']) => Promise<string | null | undefined>;
   isSessionWorkEnabled: () => Promise<boolean>;
   applicationSessions: ApplicationSessions;
@@ -36,7 +49,8 @@ interface SessionListingDependencies {
 }
 
 export const createSessionListing = ({
-  assertSingleScope,
+  searchMessages,
+  chatRoots,
   resolveReadDirectory,
   isSessionWorkEnabled,
   applicationSessions,
@@ -49,6 +63,45 @@ export const createSessionListing = ({
   sessionService,
 }: SessionListingDependencies) => {
   const FILTERED_PAGE_SIZE = 200;
+
+  const searchScope = async (input: ControlInput, contextDirectory: ControlInput['directory']) => {
+    if (chatRoots && asNonEmptyString(input.projectId) === CHATS_SCOPE_PUBLIC_ID) {
+      assertSingleScope(input);
+      const canonical = await Promise.all(chatRoots.map(root => canonicalDirectoryPath(root, fs, path)));
+      return { directory: chatRoots[0], filter: { directoryRoots: [...new Set([...chatRoots, ...canonical])] } };
+    }
+    const directory = await resolveReadDirectory(input, contextDirectory);
+    if (!directory) throw new OpenChamberControlError('directory is required', 400);
+    return { directory, filter: { directories: [directory] } };
+  };
+
+  const searchSessions = async (input: ControlInput, contextDirectory: ControlInput['directory']) => {
+    const query = asNonEmptyString(input.query);
+    if (!query) throw new OpenChamberControlError('query is required', 400);
+    const role = asNonEmptyString(input.role) ?? 'all';
+    if (role !== 'all' && role !== 'user' && role !== 'assistant') throw new OpenChamberControlError('role must be all, user, or assistant', 400);
+    const cursor = asNonEmptyString(input.cursor);
+    const before = cursor ? parseMessageCursor(cursor) : null;
+    if (cursor && !before) throw new OpenChamberControlError('Invalid message search cursor', 400);
+    const { directory, filter } = await searchScope(input, contextDirectory);
+    const result = searchMessages({
+      query, ...filter, sessionId: asNonEmptyString(input.sessionId),
+      role: role === 'all' ? null : role, includeReasoning: false,
+      lifecycle: input.all === true ? 'all' : 'active', before, limit: positiveInteger(input.limit, 10, 'limit'),
+    });
+    if (!result) throw new OpenChamberControlError('Message search is off or unavailable on this server', 503);
+    if (result.status === 'query-too-short') throw new OpenChamberControlError('query needs a term of two Han characters or at least three characters', 400);
+    const hits = result.hits.filter(hit => !isHiddenSession(String(hit.sessionId))).map(hit => ({
+      sessionId: hit.sessionId, sessionTitle: hit.sessionTitle, messageId: hit.id,
+      ...filter.directoryRoots && { directory: hit.directory },
+      role: hit.role, createdAt: hit.createdAt, archived: hit.archived,
+      snippet: hit.snippet.replaceAll(MATCH_START, '').replaceAll(MATCH_END, ''),
+    }));
+    return {
+      directory, hits, next: result.next ? `${result.next.createdAt}:${result.next.id}` : null,
+      ...result.index.backfill.state === 'running' && { indexing: true },
+    };
+  };
 
   const listSessions = async (input: ControlInput, contextDirectory: ControlInput['directory'], contextSessionId: string | undefined) => {
     assertSingleScope(input);
@@ -137,5 +190,5 @@ export const createSessionListing = ({
     return { sessionId: sessionID, archived: true };
   };
 
-  return { listSessions, archiveOwnSession };
+  return { listSessions, searchSessions, archiveOwnSession };
 };

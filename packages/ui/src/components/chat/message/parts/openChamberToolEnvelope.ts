@@ -234,6 +234,29 @@ export const sessionMessagesSchema = z.object({
     createdAt: z.number().nullable().catch(null),
     model: z.string().nullable().catch(null),
     text: z.string(),
+    truncated: z.boolean().optional(),
+    outputs: z.array(z.object({
+      tool: z.string(),
+      output: z.string(),
+      truncated: z.boolean().optional(),
+    })).optional(),
+  }).transform(({ text, truncated, outputs, ...message }) => ({
+    ...message,
+    text: [
+      text + (truncated ? '…' : ''),
+      ...outputs?.map(item => `${item.tool} · ${item.output}${item.truncated ? '…' : ''}`) ?? [],
+    ].filter(Boolean).join('\n'),
+  }))),
+});
+
+export const sessionSearchSchema = z.object({
+  directory: z.string(),
+  hits: z.array(z.object({
+    sessionId: z.string(),
+    directory: z.string().optional(),
+    sessionTitle: z.string(),
+    messageId: z.string(),
+    snippet: z.string(),
   })),
 });
 
@@ -350,6 +373,7 @@ const VIEW_SCHEMAS: ReadonlyMap<string, z.ZodType> = new Map<string, z.ZodType>(
   ['knowledge.delete', deletedSchema],
   ['session.status', sessionStatusSchema],
   ['session.messages', sessionMessagesSchema],
+  ['session.search', sessionSearchSchema],
   ['pr.watch', prWatchedSchema],
   ['pr.unwatch', prUnwatchedSchema],
   ['wait.start', waitStartedSchema],
@@ -451,6 +475,7 @@ export const OPENCHAMBER_ACTION_VERB_KEYS = {
   'session.fork': 'chat.toolPart.openchamber.action.sessionFork',
   'session.status': 'chat.toolPart.openchamber.action.sessionStatus',
   'session.messages': 'chat.toolPart.openchamber.action.sessionMessages',
+  'session.search': 'chat.toolPart.openchamber.action.sessionSearch',
   'session.moveToWorktree': 'chat.toolPart.openchamber.action.sessionMoveToWorktree',
   'session.link': 'chat.toolPart.openchamber.action.sessionLink',
   'session.unlink': 'chat.toolPart.openchamber.action.sessionUnlink',

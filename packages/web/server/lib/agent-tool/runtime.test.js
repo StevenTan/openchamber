@@ -195,6 +195,8 @@ it('uses the backend context for direct MCP calls and retains permissions and ac
     ['usage', 'usage.read', {}],
     ['notify', 'notify.send', { title: 'Done', message: 'Finished' }],
     ['control', 'session.list', { withStatus: 'true' }],
+    ['control', 'session.search', { query: '模型' }],
+    ['control', 'session.messages', { sessionId: 'ses_ag_1', messageId: 'msg_1', turnLimit: 1, includeOutputs: true, maxOutputCharsPerItem: 80 }],
     ['schedule', 'list', {}],
     ['terminal', 'list', {}],
   ]) {
@@ -532,6 +534,7 @@ describe('managed agent tool runtime', () => {
     expect(tool.openchamber_control.description).toContain('collaboration tools manage those agents');
     expect(tool.openchamber_control.input.properties.parameters.properties).not.toHaveProperty('ownWork');
     expect(tool.openchamber_control.input.properties.action.enum).toContain('session.messages');
+    expect(tool.openchamber_control.input.properties.action.enum).toContain('session.search');
     // An agent never blocks on a session: no wait or timeout in its schema.
     const controlParameters = tool.openchamber_control.input.properties.parameters.properties;
     expect(controlParameters).not.toHaveProperty('wait');

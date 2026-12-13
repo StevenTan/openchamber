@@ -193,7 +193,7 @@ const ALL_PARAMETER_PROPERTIES = {
   projectId: { type: 'string', description: 'Not with directory' },
   directory: { type: 'string', description: "Absolute path; default: this session's directory" },
   sessionId: { type: 'string' },
-  messageId: { type: 'string', description: 'Fork boundary' },
+  messageId: { type: 'string', description: 'Fork boundary or session.messages anchor from session.search' },
   link: {
     type: 'object',
     properties: {
@@ -225,7 +225,7 @@ const ALL_PARAMETER_PROPERTIES = {
   lastAssistant: { type: 'boolean', description: 'Only the last assistant message' },
   limit: { type: 'integer', minimum: 1, description: 'Default 10' },
   all: { type: 'boolean', description: 'Include archived sessions, all messages, or older model versions' },
-  query: { type: 'string', description: 'Words to match: model names and ids for models.search, session titles for session.list' },
+  query: { type: 'string', description: 'Match message text for session.search, titles for session.list, model names and ids for models.search' },
   inWork: { type: 'boolean', description: 'session.list: only sessions in In work' },
   busy: { type: 'boolean', description: 'session.list: only sessions running now' },
   children: { type: 'boolean', description: 'session.list: include child sessions. Use collaboration.list_agents for the current agent tree' },
@@ -468,7 +468,7 @@ const createResult = ({ ok, action, data, error, exitCode }: ResultFields) => {
 };
 
 const CODE_MODE_CATALOG_LINES = {
-  openchamber: 'OpenChamber projects, sessions and worktrees: dispatch a session, link a PR, list models, move this session into a worktree (it can help when the checkout looks busy; ask unless the request already calls for separate work)',
+  openchamber: 'OpenChamber projects, sessions and worktrees: search chat history with session.search, dispatch a session, link a PR, list models, move this session into a worktree (it can help when the checkout looks busy; ask unless the request already calls for separate work)',
   openchamber_schedule: 'Scheduled tasks: prompts OpenChamber runs on a schedule',
   openchamber_memory: 'Memory that persists across sessions',
   openchamber_knowledge: "The project's notes, todos and plans. Add a todo when asked or when you stop with work left",

@@ -25,6 +25,7 @@ import {
     fileOpenedSchema,
     workNamedSchema,
     sessionMessagesSchema,
+    sessionSearchSchema,
     sessionStatusSchema,
     memoryReadSchema,
     knowledgeListedSchema,
@@ -533,6 +534,21 @@ const SessionStatusBody: React.FC<{ data: unknown }> = ({ data }) => {
     );
 };
 
+const SessionSearchBody: React.FC<{ data: unknown }> = ({ data }) => {
+    const parsed = sessionSearchSchema.safeParse(data);
+    if (!parsed.success) return null;
+    const { directory, hits } = parsed.data;
+    return (
+        <List count={hits.length}>
+            {hits.map(hit => (
+                <li key={hit.messageId} className="min-w-0">
+                    <SessionLinkRow sessionId={hit.sessionId} directory={hit.directory ?? directory} title={hit.sessionTitle} secondary={hit.snippet} />
+                </li>
+            ))}
+        </List>
+    );
+};
+
 const SessionMessagesBody: React.FC<{ data: unknown }> = ({ data }) => {
     const { t } = useI18n();
     const { openSession } = useChatColumnActions();
@@ -728,6 +744,7 @@ const OpenChamberView: React.FC<{
         case 'knowledge.delete': return <KnowledgeTouchedBody call={call} directory={directory} isMobile={isMobile} tab={call.kind === 'note' ? 'notes' : call.kind === 'plan' ? 'plans' : 'todos'} />;
         case 'session.status': return <SessionStatusBody data={data} />;
         case 'session.messages': return <SessionMessagesBody data={data} />;
+        case 'session.search': return <SessionSearchBody data={data} />;
         case 'pr.watch': return <PrWatchedBody data={data} />;
         case 'wait.start': return <WaitStartedBody data={data} />;
         case 'wait.list': return <WaitListedBody data={data} />;

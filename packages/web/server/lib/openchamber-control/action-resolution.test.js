@@ -8,6 +8,11 @@ import { resolveAgentToolAction } from './actions.js';
  * name appeared to supply, and gave up after the second bare "unsupported".
  */
 describe('a namespace the tool name already implies', () => {
+  test('distinguishes chat history search from the model search shorthand', () => {
+    expect(resolveAgentToolAction('session.search', 'openchamber')).toEqual({ action: 'session.search' });
+    expect(resolveAgentToolAction('search', 'openchamber')).toEqual({ action: 'models.search' });
+  });
+
   test('resolves a bare action inside the calling tool', () => {
     expect(resolveAgentToolAction('read', 'openchamber_memory')).toEqual({ action: 'memory.read' });
     expect(resolveAgentToolAction('save', 'openchamber_memory')).toEqual({ action: 'memory.save' });

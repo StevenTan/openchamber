@@ -68,7 +68,7 @@ constructor retains its existing `Object.assign` behavior.
   non-zero with that message. The refused request applies none of its fields.
   The preceding scheduler sync on `schedule.update` can still write task
   state and reconcile changes made to loop files.
-- `session-listing.js` owns `session.list` and `session.archive`. `mine`
+- `session-listing.js` owns `session.list`, `session.search` and `session.archive`. `mine`
   lists only the sessions the calling session created with `ownWork`
   (`metadata.openchamber.kind === 'operator-child'` with its id as
   `parentID`), across every project unless scoped, each with its status; a
@@ -335,8 +335,8 @@ constructor retains its existing `Object.assign` behavior.
 - Session lists deduplicate ids and stop at a repeated cursor to bound malformed
   upstream pagination. Message reads send `order` only on the first page because
   OpenCode rejects it alongside a cursor; they stop at an empty page or repeated
-  cursor and return gathered text oldest first. A bounded read stops once enough
-  matching text messages are collected.
+  cursor and return messages oldest first. Pass `next` as `cursor` for older
+  results, keeping the same role and page size and omitting `messageId`.
 - Model search follows the picker's hidden, favorite and recent preferences.
   Family folding keeps every unranked candidate tied for the newest release,
   since distinct models can share a release date.
@@ -381,9 +381,16 @@ constructor retains its existing `Object.assign` behavior.
   in `../scheduled-tasks/chats-scope.js`, including the configured Chats root.
   Failed creation removes only an empty directory. Once OpenCode creates the
   session, a failed prompt keeps its directory. Chats cannot request a worktree.
-- Session status and messages come from official directory-scoped OpenCode
-  APIs. Message output includes only ordered `text` parts.
-- `session.status` and `session.messages` ask OpenCode's `session.get` first,
+- `session.messages` reads the session's backend. By default it returns the
+  latest 10 text messages. `turnLimit` (1–10) counts user messages with their
+  subsequent responses before filtering by role. A `messageId` from
+  `session.search` centers the read on its turn, with one turn on either side
+  by default. Even sizes favor the older side. `turnLimit: 1` reads just the hit's turn.
+  `includeOutputs` adds completed tool results and errors, including messages
+  containing only tool results. Outputs default to 2000 characters each.
+  `maxOutputCharsPerItem` (0–20000) caps each text and each result separately,
+  with `truncated: true` on clipped items. Reasoning and tool inputs stay private.
+- `session.status` and `session.messages` ask the session's backend for the session first,
   because the active-session map names only running sessions: a session it
   does not name is idle or does not exist. An unknown id is a 404. A lookup
   that fails is a 503 with its own message, never a 404 or an idle status.
@@ -626,6 +633,15 @@ constructor retains its existing `Object.assign` behavior.
   of 200. `inWork` while In work is off is a 409, and a failed active-map read
   under `busy` is a 503, never an empty list. `busy` stops paging once it saw
   every running session.
+- `session.search` searches indexed user and assistant text in the calling
+  directory or the supplied project or directory. `projectId: "openchamber:chats"`
+  searches both configured and legacy Chats roots and their descendants.
+  Each Chats hit carries the session directory for navigation. Other directory
+  filters match exactly. The action returns the newest ten
+  matches by default, with message and session IDs, titles, timestamps and
+  plain snippets. Pass `next` as `cursor` for older matches. `sessionId` and
+  `role` narrow the search. `all` includes archived sessions. During backfill
+  `indexing: true` marks partial results.
 - `session.markDone` and `session.track` write the record the app's Done and
   Track write (`userStatePatch` in `../session-work/state.js`) through the
   injected `updateSessionMetadata`, the session metadata store's queued

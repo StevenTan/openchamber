@@ -294,6 +294,43 @@ const createService = (overrides = {}) => {
 };
 
 describe('OpenChamber control service', () => {
+  it('searches indexed chat text within the resolved scope and returns plain snippets with a continuation', async () => {
+    const hit = { sessionId: 'ses_ag_1', sessionTitle: 'Models', id: 'msg_2', createdAt: 2, role: 'assistant', archived: false, snippet: '大\uE000模型\uE001' };
+    const searchMessages = vi.fn(() => ({
+      status: 'ok', hits: [{ ...hit, sessionId: 'hidden' }, hit], next: { createdAt: 2, id: 'msg_2' },
+      index: { backfill: { state: 'done' } },
+    }));
+    const { service } = createService({ searchMessages, isHiddenSession: id => id === 'hidden' });
+    const page = await service.execute('session.search', { query: '模型' }, '/repo');
+    expect(searchMessages).toHaveBeenCalledWith({
+      query: '模型', directories: ['/repo'], sessionId: null, role: null, includeReasoning: false,
+      lifecycle: 'active', before: null, limit: 10,
+    });
+    expect(page).toEqual({ directory: '/repo', next: '2:msg_2', hits: [{
+      sessionId: 'ses_ag_1', sessionTitle: 'Models', messageId: 'msg_2', createdAt: 2, role: 'assistant', archived: false, snippet: '大模型',
+    }] });
+    await service.execute('session.search', { projectId: 'project-1', query: '模型', cursor: page.next, all: true, role: 'user' }, '/other');
+    expect(searchMessages).toHaveBeenLastCalledWith(expect.objectContaining({
+      directories: ['/repo'], role: 'user', lifecycle: 'all', before: { createdAt: 2, id: 'msg_2' },
+    }));
+  });
+
+  it('searches the Chats destination across roots and returns each hit’s session directory', async () => {
+    const root = path.join(os.homedir(), 'Documents', 'OpenChamber');
+    const legacy = path.join(os.homedir(), '.config', 'openchamber', 'chats');
+    const directory = path.join(root, '2026-12-13', 'session-a');
+    const searchMessages = vi.fn(() => ({
+      status: 'ok', hits: [{ sessionId: 'ses_ag_1', id: 'msg_1', directory, snippet: '模型' }],
+      next: null, index: { backfill: { state: 'done' } },
+    }));
+    const { service } = createService({ chatsScope: createChatsScope(root), chatRoots: [legacy, root], searchMessages });
+    const input = { projectId: 'openchamber:chats', query: '模型' };
+    const page = await service.execute('session.search', input, '/repo');
+    expect(searchMessages).toHaveBeenCalledWith(expect.objectContaining({ directoryRoots: expect.arrayContaining([root, legacy]) }));
+    expect(page).toMatchObject({ directory: root, hits: [{ directory, sessionId: 'ses_ag_1' }] });
+    await expect(service.execute('session.search', { ...input, directory: '/repo' })).rejects.toMatchObject({ statusCode: 400 });
+  });
+
   it('omits empty answer messages and forwards nonempty messages unchanged', async () => {
     const { service, client } = createService();
     client.session.list.mockResolvedValue({ data: [{ id: 'ses_1', location: { directory: '/repo' } }] });
@@ -1232,6 +1269,56 @@ describe('OpenChamber control service', () => {
         { id: 'msg_assistant', role: 'assistant', createdAt: 20, completedAt: 30, model: 'openai/gpt-5.4-mini', text: 'First answer' },
       ],
     });
+  });
+
+  it('reads complete turns across backend pages before filtering by role and continues before the oldest prompt', async () => {
+    const { service, client } = createService();
+    const user = n => ({ id: 'u' + n, type: 'user', time: { created: n }, text: 'Prompt ' + n });
+    const answer = n => ({ id: 'a' + n, type: 'assistant', time: { created: n }, content: [{ type: 'text', text: 'Answer ' + n }] });
+    client.message.list.mockResolvedValueOnce({ data: [answer(4)], cursor: { next: 'part' } })
+      .mockResolvedValueOnce({ data: [answer(3), user(2), answer(1), user(0)] })
+      .mockResolvedValueOnce({ data: [answer(1), user(0)] });
+    const input = { sessionId: 'ses_1', directory: '/repo', role: 'assistant', turnLimit: 1 };
+    const first = await service.execute('session.messages', input);
+    expect(first.messages.map(m => m.id)).toEqual(['a3', 'a4']);
+    const second = await service.execute('session.messages', { ...input, turnLimit: undefined, cursor: first.next });
+    expect(JSON.parse(Buffer.from(client.message.list.mock.calls[2][0].cursor, 'base64url'))).toEqual({ id: 'u2', order: 'desc', direction: 'next' });
+    expect(second.messages.map(m => m.id)).toEqual(['a1']);
+    expect(second.next).toBeNull();
+  });
+
+  it('reads both sides of a search hit with optional tool-only messages and per-item character limits', async () => {
+    const { service, client } = createService();
+    const user = n => ({ id: 'u' + n, type: 'user', time: { created: n }, text: '问题' + n });
+    const hit = { id: 'hit', type: 'assistant', time: { created: 3 }, content: [{ type: 'text', text: '🍏模型' }] };
+    const tool = { id: 'result', type: 'assistant', time: { created: 4 }, content: [
+      { type: 'reasoning', text: 'hidden' },
+      { type: 'tool', id: 'call', name: 'exec_command', time: { created: 4 }, state: {
+        status: 'completed', input: { cmd: 'hidden' }, content: [{ type: 'text', text: '成功了' }],
+      } },
+    ] };
+    client.session.message = { get: vi.fn(async () => hit) };
+    client.message.list.mockImplementation(async ({ cursor }) => {
+      const { id, order } = JSON.parse(Buffer.from(cursor, 'base64url'));
+      expect(id).toBe('hit');
+      return { data: order === 'asc' ? [tool, user(5), user(6)] : [user(2), user(1), user(0)] };
+    });
+    const input = { sessionId: 'ses_1', directory: '/repo', messageId: 'hit' };
+    const around = await service.execute('session.messages', input);
+    expect(around.messages.map(m => m.id)).toEqual(['u1', 'u2', 'hit', 'u5']);
+    const turn = await service.execute('session.messages', { ...input, turnLimit: 1, includeOutputs: true, maxOutputCharsPerItem: 2 });
+    expect(turn.messages.map(m => m.id)).toEqual(['u2', 'hit', 'result']);
+    expect(turn.messages[1]).toMatchObject({ text: '🍏模', truncated: true });
+    expect(turn.messages[2].outputs).toEqual([{ tool: 'exec_command', callId: 'call', status: 'completed', output: '成功', truncated: true }]);
+    expect(JSON.stringify(turn)).not.toContain('hidden');
+  });
+
+  it('ends pagination at the first prompt when reading its turn by message ID', async () => {
+    const { service, client } = createService();
+    client.session.message = { get: vi.fn(async () => ({ id: 'first', type: 'user', time: { created: 1 }, text: 'Hello' })) };
+    const result = await service.execute('session.messages', { sessionId: 'ses_1', directory: '/repo', messageId: 'first', turnLimit: 1 });
+    expect(result.next).toBeNull();
+    expect(result.messages.map(m => m.id)).toEqual(['first']);
   });
 
   it('follows the message cursor so all: true returns the whole history', async () => {

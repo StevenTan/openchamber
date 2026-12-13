@@ -10,7 +10,8 @@ export const OPENCHAMBER_CONTROL_ACTION_DEFINITIONS = Object.freeze([
   { action: 'session.send', title: 'Send a prompt', description: 'New prompt to sessionId' },
   { action: 'session.fork', title: 'Fork a session', description: 'Fork sessionId at messageId; prompt optional' },
   { action: 'session.status', title: 'Check session status', description: 'Status of sessionId: busy, idle, or waiting when it cannot go on until the user answers it. An unknown id is an error' },
-  { action: 'session.messages', title: 'Read session messages', description: 'Text messages and sessionStatus of sessionId' },
+  { action: 'session.messages', title: 'Read session messages', description: 'Read sessionId and sessionStatus, oldest first. Latest 10 messages by default. Pass a session.search messageId for its turn and one on either side, turnLimit: 1 for just its turn' },
+  { action: 'session.search', title: 'Search chat history', description: 'Search user and assistant messages here by query (2 Han characters or 3+ characters per term). Use projectId "openchamber:chats" for all standalone Chats. Newest snippets first. Optional sessionId, role, limit, all to include archived sessions' },
   { action: 'session.moveToWorktree', title: 'Move a session into a new worktree', description: 'Move sessionId (default: this session) and its carry files into a new worktree, made the way the New worktree dialog makes one; requires worktree. Nothing moves when carry cannot be applied; directory is ignored' },
   { action: 'session.link', title: 'Link a change or issue to a session', description: 'Add link to sessionId (default: this session); the same link again updates its title' },
   { action: 'session.unlink', title: 'Remove a link from a session', description: 'Remove a link from sessionId (default: this session), named by the url or identifier it was linked with' },
@@ -170,6 +171,10 @@ export const CONTROL_ONLY_PARAMETER_PROPERTIES = Object.freeze({
   news: { type: 'array', items: { type: 'string' }, description: 'lead.digest: at most 5 lines, only what changed the picture since the user last wrote' },
   suggestions: { type: 'array', items: { type: 'string' }, description: 'lead.digest: at most 3 lines, work worth doing outside what the user gave you, with why' },
   mine: { type: 'boolean', description: 'session.list: only the sessions you created with ownWork, each with its status' },
+  cursor: { type: 'string', description: 'session.search or session.messages: pass next for older results with the same filters, omit messageId' },
+  turnLimit: { type: 'integer', minimum: 1, maximum: 10, description: 'session.messages: read whole turns instead of counting messages with limit' },
+  includeOutputs: { type: 'boolean', description: 'session.messages: include tool results and errors (default off, 2000 characters each)' },
+  maxOutputCharsPerItem: { type: 'integer', minimum: 0, maximum: 20000, description: 'session.messages: cap each message text and each tool result, 0 for metadata only' },
 });
 
 const ACTIONS_BY_TOOL: Readonly<Record<string, readonly string[]>> = Object.freeze({
@@ -205,6 +210,7 @@ export const resolveAgentToolAction = (requested: string | null, toolName: strin
   if (value && known.includes(value)) {
     return { action: value };
   }
+  if (value === 'search' && known.includes('models.search')) return { action: 'models.search' };
   if (value) {
     const resolved = uniqueMatch(known, value)
       ?? (scoped ? null : uniqueMatch(OPENCHAMBER_ALL_ACTIONS, value));

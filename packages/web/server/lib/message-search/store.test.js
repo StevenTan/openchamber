@@ -62,6 +62,24 @@ describe.skipIf(!open)('message search store', () => {
     store.close();
   });
 
+  it('filters Chats roots at directory boundaries before paging across sessions', () => {
+    const store = openMessageSearchStore(open(':memory:'));
+    const root = path.resolve('Chats');
+    const legacy = path.resolve('legacy');
+    const directories = [path.join(legacy, 'a'), path.join(root, 'day', 'b'), path.join(root + '-other', 'c')];
+    directories.forEach((directory, index) => {
+      const id = 's' + index;
+      seedSession(store, id, { directory });
+      store.putMessages([{ id, sessionId: id, role: 'user', createdAt: index, text: '模型' }]);
+    });
+    const query = { match: toMatchExpression('模型'), limit: 1 };
+    const scoped = { ...query, directoryRoots: [root, legacy] };
+    expect(store.search(scoped).map(hit => hit.id)).toEqual(['s1']);
+    expect(store.search({ ...scoped, before: { createdAt: 1, id: 's1' } }).map(hit => hit.id)).toEqual(['s0']);
+    expect(store.search({ ...query, directories: [root] })).toEqual([]);
+    store.close();
+  });
+
   it('returns unchecked SQLite column values and leaves snippet failure to the reader', () => {
     const connection = open(':memory:');
     const store = openMessageSearchStore(connection);

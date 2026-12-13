@@ -115,7 +115,6 @@ import { createSessionLeadServer } from './lib/session-lead/server.js';
 import { createMemoryDreaming } from './lib/agent-memory/dreaming.js';
 import { isAutoModel, JEV_BACKGROUND_TIMEOUT_MS } from './lib/routing/defaults.js';
 import { createMessageSearchRuntime } from './lib/message-search/runtime.js';
-import { applyOwnedArchiveState } from './lib/opencode/proxy.js';
 import { createScheduledTasksRuntime } from './lib/scheduled-tasks/runtime.js';
 import { createReadSessionDefaults, resolveSessionDefaults } from './lib/scheduled-tasks/session-defaults.js';
 import { createChatsScope } from './lib/scheduled-tasks/chats-scope.js';
@@ -1412,7 +1411,6 @@ const messageSearchRuntime = createMessageSearchRuntime({
   getOpenCodeAuthHeaders,
   globalEventHub: globalMessageStreamHub,
   getArchivedSessions: () => openChamberSessionService.archiveStore.getAll(),
-  applyOwnedArchiveState,
   readSettings: readSettingsFromDisk,
 });
 
@@ -2171,6 +2169,7 @@ function executeServiceControl(action: string, input?: ControlInput, contextDire
 const applicationSessionService = createBackendSessionService({ openCode: openChamberSessionService, registry: agentBackendHost.registry, syncKnowledge: sessionKnowledgeRuntime.sync, chatsScope: scheduledChatsScope, deliver: (...args) => agentBackendHost.input.deliver(...args), directories: { readSettingsFromDiskMigrated, sanitizeProjects: sanitizeProjectList, validateDirectoryPath, chatsScope: scheduledChatsScope } });
 const openChamberControlService = createOpenChamberControlService({
   backendRegistry: agentBackendHost.registry,
+  searchMessages: messageSearchRuntime.search,
   replyToolPermission: async input => agentToolRuntime?.permissions.reply(input.sessionID, input.requestID, input.decision, input.message) ?? false,
   isHiddenSession: (sessionID, record) => hiddenSessions.has(sessionID, record),
   chatsScope: scheduledChatsScope,

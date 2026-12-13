@@ -20,7 +20,10 @@ import { runWaitAction } from './waits.js';
 import { createWorkNamer } from '../openchamber-sessions/work-naming.js';
 import { CHATS_SCOPE_PUBLIC_ID } from '../scheduled-tasks/chats-scope.js';
 import { createWorkMembership } from '../session-work/membership.js';
-import { createSessionListing, positiveInteger } from './session-listing.js';
+import { assertSingleScope, createSessionListing } from './session-listing.js';
+import { createSessionMessages, messageOptions, type TextMessage } from './session-messages.js';
+export type { TextMessage } from './session-messages.js';
+import type { MessageSearchRouteRuntime } from '../message-search/contracts.js';
 import { isPinnedMetadata, userStatePatch } from '../session-work/state.js';
 import { playwrightCallSchema } from '../browser-control/playwright.js';
 import type { SessionInfo, PermissionReplyInput, SessionFormCancelInput } from '@opencode/client';
@@ -108,6 +111,7 @@ export interface ControlDependencies {
   archiveStore?: { entry: (sessionID: string) => Promise<number | null | undefined> } | null;
   isOpenCodeDirectoryTrusted?: ((directory: string) => Promise<boolean>) | null;
   backendRegistry?: BackendRegistry;
+  searchMessages: MessageSearchRouteRuntime['search'];
   replyToolPermission?: (input: PermissionReplyInput) => Promise<boolean>;
   createClient?: (options: Parameters<typeof OpenCode.make>[0]) => ControlClient;
   imageFsPromises?: ImageGenerationDependencies['fsPromises'];
@@ -119,27 +123,10 @@ export interface ControlDependencies {
 
 const hasText = (value: unknown): value is string => Boolean(asNonEmptyString(value));
 const isSafeInteger = (value: unknown): value is number => Number.isSafeInteger(value);
-const isFiniteNumber = (value: unknown): value is number => Number.isFinite(value);
 const isIntegerNumber = (value: unknown): value is number => Number.isInteger(value);
 const isText = (value: unknown): value is string => typeof value === 'string';
 type Mutable<Value> = { -readonly [Key in keyof Value]: Value[Key] };
 type ControlSession = SessionInfo & { directory?: string; time: SessionInfo['time'] & { archived?: number } };
-interface MessageRecord {
-  id: string;
-  type: string;
-  text?: unknown;
-  content?: { type: string; text?: unknown }[];
-  model?: { providerID?: unknown; id?: unknown };
-  time: { created: number; completed?: number };
-}
-export interface TextMessage {
-  id: string;
-  role: string;
-  createdAt: number | null;
-  completedAt: number | null;
-  model: string | null;
-  text: string;
-}
 interface TaskExecution {
   prompt: string;
   providerID?: string;
@@ -218,36 +205,6 @@ const normalizeWaitTimeoutMs = (value: ControlInput['timeout']) => {
     throw new OpenChamberControlError(`timeout must be from 1 to ${MAX_WAIT_TIMEOUT_SECONDS} seconds`, 400);
   }
   return seconds * 1000;
-};
-
-const messageText = (record: MessageRecord) => {
-  if (record.type === 'user') return isText(record.text) ? record.text.trim() : '';
-  return (Array.isArray(record.content) ? record.content : [])
-    .filter((item) => item?.type === 'text' && isText(item.text))
-    .map((item) => item.text)
-    .join('')
-    .trim();
-};
-
-const extractTextMessages = (messages: MessageRecord[], role = 'all') => {
-  const result: TextMessage[] = [];
-  for (const record of Array.isArray(messages) ? messages : []) {
-    const messageRole = record?.type;
-    if ((messageRole !== 'user' && messageRole !== 'assistant') || (role !== 'all' && role !== messageRole)) continue;
-    const text = messageText(record);
-    if (!text) continue;
-    const providerID = asNonEmptyString(record.model?.providerID);
-    const modelID = asNonEmptyString(record.model?.id);
-    result.push({
-      id: asNonEmptyString(record.id) || '',
-      role: messageRole,
-      createdAt: isFiniteNumber(record?.time?.created) ? record.time.created : null,
-      completedAt: isFiniteNumber(record?.time?.completed) ? record.time.completed : null,
-      model: providerID && modelID ? `${providerID}/${modelID}` : null,
-      text,
-    });
-  }
-  return result.sort((left, right) => (left.createdAt || 0) - (right.createdAt || 0));
 };
 
 const parseModel = (value: ControlInput['model']) => {
@@ -556,12 +513,6 @@ export const createOpenChamberControlService = (dependencies: ControlDependencie
       : configured;
   };
 
-  const assertSingleScope = (input: ControlInput) => {
-    if (asNonEmptyString(input.projectId) && asNonEmptyString(input.directory)) {
-      throw new OpenChamberControlError('Provide only one of projectId or directory', 400);
-    }
-  };
-
   const resolveReadDirectory = async (input: ControlInput, contextDirectory: ControlInput['directory']) => {
     assertSingleScope(input);
     const projectID = asNonEmptyString(input.projectId);
@@ -653,9 +604,9 @@ export const createOpenChamberControlService = (dependencies: ControlDependencie
     const settings = await readSettingsFromDiskMigrated().catch(() => null);
     return settings?.sessionWorkEnabled !== false;
   };
-
-  const { listSessions, archiveOwnSession } = createSessionListing({
-    assertSingleScope,
+  const { listSessions, searchSessions, archiveOwnSession } = createSessionListing({
+    searchMessages: dependencies.searchMessages,
+    chatRoots: chatsScope && [...new Set([chatsScope.root, ...chatRoots])],
     resolveReadDirectory,
     isSessionWorkEnabled,
     applicationSessions,
@@ -688,28 +639,8 @@ export const createOpenChamberControlService = (dependencies: ControlDependencie
     return { sessionId: sessionID, directory, title: asNonEmptyString(session?.title), inWork: state === 'open', changed };
   };
 
-  const MESSAGE_PAGE_LIMIT = 200;
-  const sessionMessages = async (sessionID: string, role: string, limit: number | undefined) => {
-    const fetchLimit = limit === undefined ? undefined : Math.max(100, limit * 4);
-    const collected: MessageRecord[] = [];
-    const seenCursors = new Set();
-    let cursor;
-    for (;;) {
-      const response = await applicationSessions.messages(sessionID, {
-        limit: fetchLimit ?? MESSAGE_PAGE_LIMIT,
-        ...(cursor ? { cursor } : fetchLimit ? { order: 'desc' } : {}),
-      });
-      const raw = Array.isArray(response?.data) ? response.data : [];
-      collected.push(...raw);
-      const next = asNonEmptyString(response?.cursor?.next);
-      if (!next || raw.length === 0 || seenCursors.has(next)) break;
-      if (limit !== undefined && extractTextMessages(collected, role).length >= limit) break;
-      seenCursors.add(next);
-      cursor = next;
-    }
-    const messages = extractTextMessages(collected, role);
-    return limit === undefined ? messages : messages.slice(-limit);
-  };
+  const sessionMessages = createSessionMessages(applicationSessions);
+  const lastAssistant = messageOptions({ lastAssistant: true });
 
   const waitForIdle = async ({ sessionID, timeoutMs, requireActivity, baselineMessageID, startedAt, signal }: { sessionID: string; directory: string; timeoutMs: number; requireActivity: boolean; baselineMessageID?: string | undefined; startedAt: number; signal: AbortSignal | undefined }) => {
     const deadline = now() + timeoutMs;
@@ -723,7 +654,7 @@ export const createOpenChamberControlService = (dependencies: ControlDependencie
       } else if (!requireActivity || observedActivity) {
         return status;
       } else {
-        const messages = await sessionMessages(sessionID, 'assistant', 1);
+        const { messages } = await sessionMessages(sessionID, lastAssistant);
         const message = messages[0];
         if (message?.completedAt && (baselineMessageID ? message.id !== baselineMessageID : message.completedAt >= startedAt)) {
           return status;
@@ -960,7 +891,7 @@ export const createOpenChamberControlService = (dependencies: ControlDependencie
     delete publicResult.baselineAssistantMessageId;
     delete publicResult.baselineIdleRecordId;
     if (input.lastAssistant === true) {
-      publicResult.lastAssistantMessage = (await sessionMessages(result.sessionId, 'assistant', 1))[0] || null;
+      publicResult.lastAssistantMessage = (await sessionMessages(result.sessionId, lastAssistant)).messages[0] || null;
     }
     return publicResult;
   };
@@ -1304,6 +1235,7 @@ export const createOpenChamberControlService = (dependencies: ControlDependencie
         return setWorkState(input, options.contextSessionId, action === 'session.track' ? 'open' : 'done');
       }
       if (action === 'session.list') return listSessions(input, contextDirectory, options.contextSessionId);
+      if (action === 'session.search') return searchSessions(input, contextDirectory);
       if (action === 'session.archive') return archiveOwnSession(input, options.contextSessionId);
       if (action.startsWith('lead.')) {
         if (!leadActions) throw new OpenChamberControlError('Leads are not available on this server', 503);
@@ -1322,17 +1254,12 @@ export const createOpenChamberControlService = (dependencies: ControlDependencie
         }
         if (action === 'session.messages') {
           if (input.timeout !== undefined && input.wait !== true) throw new OpenChamberControlError('timeout requires wait', 400);
-          const role = input.lastAssistant === true ? 'assistant' : (asNonEmptyString(input.role) || 'all');
-          if (!['all', 'user', 'assistant'].includes(role)) throw new OpenChamberControlError('role must be all, user, or assistant', 400);
-          const last = input.last === true || input.lastAssistant === true;
-          if (input.all === true && (last || input.limit !== undefined)) throw new OpenChamberControlError('all cannot be combined with last or limit', 400);
-          if (last && input.limit !== undefined) throw new OpenChamberControlError('last cannot be combined with limit', 400);
+          const read = messageOptions(input);
           await assertSessionExists(sessionID);
           const currentStatus = input.wait === true
             ? await waitForIdle({ sessionID, directory, timeoutMs: normalizeWaitTimeoutMs(input.timeout), requireActivity: false, startedAt: now(), signal: options.signal })
             : await sessionStatus(sessionID);
-          const limit = input.all === true ? undefined : (last ? 1 : positiveInteger(input.limit, 10, 'limit'));
-          return { sessionId: sessionID, directory, role, sessionStatus: currentStatus, messages: await sessionMessages(sessionID, role, limit) } satisfies SessionMessagesResult;
+          return { sessionId: sessionID, directory, role: read.role, sessionStatus: currentStatus, ...await sessionMessages(sessionID, read) } satisfies SessionMessagesResult;
         }
       }
       throw new OpenChamberControlError(`Unsupported OpenChamber action: ${action || 'missing'}`, 400);

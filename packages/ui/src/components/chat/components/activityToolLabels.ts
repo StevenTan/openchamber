@@ -35,6 +35,7 @@ const activityLabels = {
     'session.create': 'chat.liveActivity.action.sessionCreate', 'session.send': 'chat.liveActivity.action.sessionSend',
     'session.fork': 'chat.liveActivity.action.sessionFork', 'session.status': 'chat.liveActivity.action.sessionStatus',
     'session.messages': 'chat.liveActivity.action.sessionMessages', 'session.moveToWorktree': 'chat.liveActivity.action.sessionMove',
+    'session.search': 'chat.liveActivity.action.sessionSearch',
     'session.link': 'chat.liveActivity.action.sessionLink', 'session.unlink': 'chat.liveActivity.action.sessionUnlink',
     'session.markDone': 'chat.liveActivity.action.sessionDone', 'session.track': 'chat.liveActivity.action.sessionTrack',
     'pr.watch': 'chat.liveActivity.action.prWatch', 'pr.unwatch': 'chat.liveActivity.action.prUnwatch',

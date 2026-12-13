@@ -9,6 +9,7 @@ import { loadSqliteOpener } from './sqlite.js';
 import type { SqliteOpener } from './sqlite.js';
 import { buildSnippet, openMessageSearchStore, toMatchExpression, toSearchTerms } from './store.js';
 import type { GlobalMessageStreamHub } from '../event-stream/global-hub.js';
+import { applyOwnedArchiveState } from '../opencode/proxy.js';
 import { isMessageSearchEnabled, type SettingsDocument } from '../settings/settings-helpers.js';
 import type { SearchOptions, SessionSearchOptions } from './contracts.js';
 
@@ -20,7 +21,7 @@ const MAX_LIMIT = 200;
 const envelopeSchema = z.object({ directory: z.string().nullish() });
 const payloadDirectorySchema = z.object({ properties: z.object({ directory: z.string() }) });
 
-interface MessageSearchRuntimeOptions extends Pick<IndexerOptions, 'getArchivedSessions' | 'applyOwnedArchiveState' | 'logger'> {
+interface MessageSearchRuntimeOptions extends Pick<IndexerOptions, 'getArchivedSessions' | 'logger'> {
   dataDir: string;
   getAntigravity?: () => IndexerOptions['antigravity'];
   buildOpenCodeUrl: (path: string, prefixOverride: string) => string;
@@ -39,7 +40,6 @@ export const createMessageSearchRuntime = ({
   getOpenCodeAuthHeaders,
   globalEventHub,
   getArchivedSessions = async () => null,
-  applyOwnedArchiveState = (session) => session,
   readSettings,
   logger = console,
 }: MessageSearchRuntimeOptions) => {
@@ -173,7 +173,7 @@ export const createMessageSearchRuntime = ({
       await apply();
     }),
 
-    search: ({ query, sessionId, directories, role, includeReasoning, lifecycle = 'all', before, limit, order }: SearchOptions) => {
+    search: ({ query, sessionId, directories, directoryRoots, role, includeReasoning, lifecycle = 'all', before, limit, order }: SearchOptions) => {
       if (!engine) return null;
       const match = toMatchExpression(query);
       if (!match) return { status: 'query-too-short' as const, hits: [] };
@@ -182,6 +182,7 @@ export const createMessageSearchRuntime = ({
         match,
         sessionId,
         directories,
+        directoryRoots,
         role,
         includeReasoning: reasoning && includeReasoning !== false,
         lifecycle,

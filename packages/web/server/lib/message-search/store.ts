@@ -1,4 +1,5 @@
 import type { SQLInputValue, SQLOutputValue } from 'node:sqlite';
+import path from 'node:path';
 import { isString } from '../shared/object-guards.js';
 import type { SearchOptions, SessionSearchOptions } from './contracts.js';
 import type { SqliteConnection } from './sqlite.js';
@@ -325,7 +326,7 @@ export const openMessageSearchStore = (connection: SqliteConnection) => {
 
     markLifecycleComplete: () => connection.run("INSERT OR REPLACE INTO meta (key, value) VALUES ('lifecycle_complete', '1')"),
 
-    search: ({ match, sessionId = null, directories = [], role = null, includeReasoning = true, lifecycle = 'all', before = null, limit, order = 'desc' }: StoreSearchOptions) => {
+    search: ({ match, sessionId = null, directories = [], directoryRoots = [], role = null, includeReasoning = true, lifecycle = 'all', before = null, limit, order = 'desc' }: StoreSearchOptions) => {
       const where = [`m.seq IN (${match.sql})`];
       const params: SQLInputValue[] = [...match.params];
       if (sessionId) {
@@ -335,6 +336,10 @@ export const openMessageSearchStore = (connection: SqliteConnection) => {
       if (directories.length > 0) {
         where.push(`s.directory IN (${directories.map(() => '?').join(', ')})`);
         params.push(...directories);
+      }
+      if (directoryRoots.length > 0) {
+        where.push(`(${directoryRoots.map(() => 's.directory = ? OR instr(s.directory, ?) = 1').join(' OR ')})`);
+        params.push(...directoryRoots.flatMap(root => [root, path.join(root, path.sep)]));
       }
       if (role) {
         where.push('m.role = ?');
