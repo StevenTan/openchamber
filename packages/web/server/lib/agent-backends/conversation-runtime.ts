@@ -54,14 +54,14 @@ export function createConversationRuntime(store: ConversationStorage, notify: (e
         { type: 'session.status', properties: { sessionID: info.sessionID, status: { type: 'busy' }, turnStart: { id: turnID, at: started, source: 'live' } } },
       ], directory);
     },
-    finish(sessionID: string, result: TurnResult, completed: number, directory: string) {
+    finish(sessionID: string, result: TurnResult, completed: number, directory: string, tokens?: AssistantMessage['tokens']) {
       const messageID = z.string().parse(owners.get(sessionID)?.messageID);
       const message = store.message(sessionID, messageID);
       if (message?.info.role !== 'assistant' && message?.info.role !== 'compaction') throw new Error('Active reply not found');
       const error = result.outcome === 'interrupted' ? { type: 'MessageAbortedError', message: 'The running turn was interrupted.' } : result.error;
       const info: AssistantMessage | CompactionMessage = message.info.role === 'compaction'
         ? { ...message.info, status: result.outcome === 'succeeded' ? 'completed' : 'failed', ...error && { error } }
-        : { ...message.info, time: { ...message.info.time, completed }, finish: result.outcome === 'succeeded' ? 'stop' : 'error', ...error && { error } };
+        : { ...message.info, ...tokens && { tokens }, time: { ...message.info.time, completed }, finish: result.outcome === 'succeeded' ? 'stop' : 'error', ...error && { error } };
       publish([
         ...message.parts.flatMap((part): SyncEvent[] => (part.type === 'text' || part.type === 'reasoning') && part.time?.end === undefined
           ? [{ type: 'message.part.updated', properties: { sessionID, part: { ...part, time: { start: part.time?.start ?? message.info.time.created, end: completed } } } }]

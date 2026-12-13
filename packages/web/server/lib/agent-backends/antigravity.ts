@@ -7,7 +7,7 @@ import { promisify } from 'node:util';
 import { Readable, Writable } from 'node:stream';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { ClientSideConnection, ndJsonStream, PROTOCOL_VERSION, type McpServer, type SessionNotification, type RequestPermissionRequest } from '@agentclientprotocol/sdk';
+import { ClientSideConnection, ndJsonStream, PROTOCOL_VERSION, type McpServer, type SessionNotification, type RequestPermissionRequest, type Usage } from '@agentclientprotocol/sdk';
 import { z } from 'zod';
 import { isString } from '../shared/object-guards.js';
 import type { AcpConversation, AcpConversationEvent, AcpSend, AcpTurn, AcpPrompt } from '@openchamber/sdk/agent-backends';
@@ -17,8 +17,8 @@ import { deleteSessionBatch } from './session-deletion.js';
 import { isEnterpriseMode } from '../enterprise-mode.js';
 import { resolveAntigravityExecutable, installAntigravityExecutable, AntigravityNotInstalledError } from './antigravity-executable.js';
 import { createAntigravityAuthentication } from './antigravity-auth.js';
-import { readAntigravityUsage, readAntigravityContext, readAntigravityInputCount } from './antigravity-usage.js';
-import { readAntigravityQuota } from './antigravity-quota.js';
+import { readAntigravityUsage, liveTurnTokens, turnTokens, addTokens, readAntigravityInputCount } from './antigravity-usage.js';
+import { parseAntigravityQuota } from './antigravity-quota.js';
 import type { createTurnDiffRuntime } from '../turn-diffs/runtime.js';
 import { createAntigravityStorage, type StoredConversation } from './antigravity-storage.js';
 import type { MessageListOptions } from '@openchamber/sdk/conversations/http';
@@ -85,7 +85,7 @@ export function createAntigravityBackend(options: Options) {
   };
   const save = async (session: StoredConversation, turn?: AcpTurn) => { history().save(session, turn); };
   const usagePath = (session: StoredConversation) => path.join(root, 'profile', 'antigravity-acp', 'conversations', `${session.nativeID}.db`);
-  const refreshUsage = (session: StoredConversation, turn: AcpTurn) => {
+  const refreshHistoryUsage = (session: StoredConversation, turn: AcpTurn) => {
     const usage = readAntigravityUsage(usagePath(session),
       session.tokens && turn.inputs[0] ? { inputIndex: turn.inputs[0].nativeIndex, tokens: session.tokens } : undefined);
     if (!usage) return;
@@ -96,14 +96,27 @@ export function createAntigravityBackend(options: Options) {
       const samples = turn.usage.filter(sample => sample.inputIndex === input.nativeIndex);
       const latest = samples.at(-1);
       if (!latest) continue;
-      const tokens = samples.reduce((total, sample) => ({ input: total.input + sample.tokens.input, output: total.output + sample.tokens.output,
-        reasoning: total.reasoning + sample.tokens.reasoning, cache: { read: total.cache.read + sample.tokens.cache.read, write: total.cache.write + sample.tokens.cache.write } }),
-      { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } });
-      const message = options.runtime.message(session.id, input.assistantID);
-      if (message?.info.role === 'assistant') options.runtime.publish([{ type: 'message.updated', properties: { info: { ...message.info, tokens,
+      const tokens = samples.map(sample => sample.tokens).reduce(addTokens);
+      const info = options.storage.messageInfo(session.id, input.assistantID);
+      if (info?.role !== 'assistant') continue;
+      if (info.context) latest.context = info.context;
+      options.runtime.publish([{ type: 'message.updated', properties: { info: { ...info, tokens,
         ...latest.context.limit > 0 && { context: latest.context }, ...latest.modelID && { modelID: latest.modelID },
       } } }], session.directory);
     }
+  };
+  const finishUsage = (session: StoredConversation, turn: AcpTurn, input: AcpTurn['inputs'][number], usage: Usage | undefined, compact: boolean) => {
+    if (compact || turn.inputs.length > 1) {
+      refreshHistoryUsage(session, turn);
+      return;
+    }
+    const info = options.storage.messageInfo(session.id, input.assistantID);
+    if (info?.role !== 'assistant') return;
+    const tokens = usage ? turnTokens(usage) : info.tokens;
+    if (!tokens) return;
+    session.tokens = session.tokens ? addTokens(session.tokens, tokens) : tokens;
+    if (info.context) turn.usage = [{ inputIndex: input.nativeIndex, modelID: info.modelID, tokens, context: info.context }];
+    return tokens;
   };
   const get = async (id: string) => {
     await ready;
@@ -130,10 +143,12 @@ export function createAntigravityBackend(options: Options) {
     if (!turn) return;
     const messageID = options.runtime.owner(session.id)?.messageID;
     const message = messageID && options.runtime.messageTail(session.id, messageID);
-    if (notification.update.sessionUpdate === 'tool_call' && message && message.info.role === 'assistant') {
-      const input = turn.inputs.at(-1);
-      const context = input && readAntigravityContext(usagePath(session), input.nativeIndex);
-      if (context) options.runtime.publish([{ type: 'message.updated', properties: { info: { ...message.info, context } } }], session.directory);
+    if (notification.update.sessionUpdate === 'usage_update' && message && message.info.role === 'assistant') {
+      const { used, size } = notification.update;
+      const tokens = turn.inputs.length === 1 && liveTurnTokens(notification.update);
+      options.runtime.publish([{ type: 'message.updated', properties: { info: {
+        ...message.info, context: { used, limit: size }, ...tokens && { tokens },
+      } } }], session.directory);
     }
     if (message) options.runtime.publish(antigravityChunk(message, notification.update), session.directory);
     options.publish({ type: 'update', sessionID: session.id, directory: session.directory, turnID: turn.id, update: notification.update, turn, session });
@@ -329,10 +344,14 @@ export function createAntigravityBackend(options: Options) {
         prompt.unshift({ type: 'text', text });
         options.storage.session(sessionID, db => db.run('INSERT INTO agy_instruction_state(input_index, hashes) VALUES (?, ?)', [accepted.nativeIndex, hashes]));
       }
-      const responding: Promise<void> = (compaction ? compactNative(session, acp, accepted, compaction) : acp.prompt({ sessionId: session.nativeID, prompt })).then((response): TurnResult => response.stopReason === 'end_turn'
-        ? { outcome: 'succeeded', stopReason: response.stopReason }
-        : response.stopReason === 'cancelled' ? { outcome: 'interrupted', stopReason: response.stopReason }
-          : { outcome: 'failed', stopReason: response.stopReason, error: { type: 'AntigravityStop', message: response.stopReason } },
+      let usage: Usage | undefined;
+      const responding: Promise<void> = (compaction ? compactNative(session, acp, accepted, compaction) : acp.prompt({ sessionId: session.nativeID, prompt })).then((response): TurnResult => {
+        if ('usage' in response) usage = response.usage ?? undefined;
+        return response.stopReason === 'end_turn'
+          ? { outcome: 'succeeded', stopReason: response.stopReason }
+          : response.stopReason === 'cancelled' ? { outcome: 'interrupted', stopReason: response.stopReason }
+            : { outcome: 'failed', stopReason: response.stopReason, error: { type: 'AntigravityStop', message: response.stopReason } };
+      },
       (cause): TurnResult => ({ outcome: 'failed', error: { type: 'AntigravityError', message: errorMessage(cause) } })).then(async result => {
         if (instructionUpdate && result.outcome === 'failed') {
           options.storage.session(sessionID, db => db.run('DELETE FROM agy_instruction_state WHERE input_index = ?', [accepted.nativeIndex]));
@@ -344,9 +363,9 @@ export function createAntigravityBackend(options: Options) {
         session.updated = turn.completed;
         active.delete(sessionID);
         prompts.delete(sessionID);
-        refreshUsage(session, turn);
+        const tokens = finishUsage(session, turn, accepted, usage, compact);
         await save(session, turn);
-        options.runtime.finish(sessionID, result, turn.completed, session.directory);
+        options.runtime.finish(sessionID, result, turn.completed, session.directory, tokens);
         options.publish({ type: 'session', session });
         publishTurn(session, turn);
         session.turns = history().summaries(sessionID);
@@ -575,9 +594,10 @@ export function createAntigravityBackend(options: Options) {
     commitRevert,
     statuses: () => Object.fromEntries(Object.keys(options.runtime.statuses()).filter(id => conversations.has(id)).map(id => [id, { type: 'busy' as const }])),
     async quota() {
-      const acp = await connect();
-      await acp.listSessions({});
-      return readAntigravityQuota(path.join(root, 'profile'), process?.pid);
+      const command = await launch();
+      const { stdout } = await run(command.binary, ['--gemini_dir', path.join(root, 'profile'), '--app_data_dir', 'antigravity-acp', 'usage', '--json'],
+        { env: command.env, cwd: command.cwd, timeout: 15_000 });
+      return parseAntigravityQuota(stdout);
     },
     async settings() { await ready; return { ...settings, installed: Boolean(resolveAntigravityExecutable(root, settings.binary, options.environment())) }; },
     async install() {

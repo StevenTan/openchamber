@@ -17,8 +17,9 @@ records, but absence is authoritative only for backends outside that list.
 An empty source has no message boundary. This provenance is separate from
 `parentID`, which describes subagent ownership.
 Each input has an origin independent of its model role. Tool calls retain their
-owning reply and turn across steering. Replies carry usage mapped from native
-generation boundaries and model identities. Turn completion carries an explicit
+owning reply and turn across steering. Usage records identify the input and
+model. A generation index is present for native history samples and absent
+for ACP turn totals. Turn completion carries an explicit
 succeeded, failed or interrupted outcome. The final reply carries that outcome.
 ACP turn records contain input identities, selections, native indices and usage;
 message text and tool results live in canonical message records.

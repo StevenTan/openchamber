@@ -197,18 +197,16 @@ worker; removing a released session uses the stored record directly.
   own their tool behavior and resource permissions for both backends.
 - Enterprise mode blocks the Antigravity process because its providers are
   outside OpenCode's provider policy.
-- Completed turns read the private profile's conversation SQLite database for
-  context fill, window size, token and cache counters, using the MIT-licensed Protobuf decoder from
-  `nkjDSLcvanv/antigravity-codex-theme`. Database access is read-only; unavailable
-  measurements have no fabricated context limit. Native input-step generation
-  boundaries assign usage to replies; each generation supplies its actual model.
-  Measurements persist when a turn ends and remain available on reopen and fork.
-  Turn completion reads generations starting at that turn's first native input
-  and adds them to the previous session total. Fork and rewind recompute totals
-  for the resulting native history.
-- Account quotas use the signed-in ACP worker's localhost
-  `RetrieveUserQuotaSummary` endpoint. A native session-list request starts the
-  worker without a model turn; the front and worker logs identify its HTTP port.
+- ACP `usage_update` supplies the current context fill and window. For a single
+  input, `_meta.antigravity.turnUsage` replaces the running token breakdown.
+  The prompt result settles that turn once. AGY and the session index include
+  thought tokens in output. Runtime totals count output and thoughts separately.
+- A steered turn has one ACP total across several replies. Native input-step
+  boundaries assign generations to those replies while preserving their ACP
+  context measurements. CLI compaction, fork and rewind also read native history
+  using the MIT-licensed Protobuf decoder from `nkjDSLcvanv/antigravity-codex-theme`.
+- Account quota reads run `agy usage --json` with the configured executable and
+  the managed profile. Each group supplies its named windows and reset times.
 - Native turn creation and completion anchor the host's shared file diff runtime.
   File mutations persist the reference on the host tool part and publish it with
   live updates. Conversation deletion deletes its host diff records; archiving

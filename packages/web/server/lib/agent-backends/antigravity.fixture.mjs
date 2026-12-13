@@ -12,6 +12,15 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 const profile = process.argv[process.argv.indexOf(process.argv.includes('--gemini-dir') ? '--gemini-dir' : '--gemini_dir') + 1];
 const token = path.join(profile, 'antigravity-acp', 'antigravity-oauth-token');
 
+if (process.argv.includes('usage')) {
+  const groups = [{ name: 'Gemini Models', buckets: [
+    { id: 'weekly', window: 'weekly', remaining_fraction: 0.7, reset_time: '2026-12-14T00:00:00Z' },
+    { id: '5h', window: '5h', remaining_fraction: 0.4 },
+  ] }];
+  process.stdout.write(JSON.stringify({ status: 'SUCCESS', command: { name: 'usage', data: { groups } } }));
+  process.exit(0);
+}
+
 if (process.argv.includes('--print')) {
   const sessionId = process.argv[process.argv.indexOf('--conversation') + 1];
   const text = process.argv[process.argv.indexOf('--print') + 1];
@@ -98,6 +107,15 @@ const connection = new AgentSideConnection(client => ({
     const text = command === 'mcp-catalog'
       ? JSON.stringify(sessions.get(input.sessionId).mcpServers.map(server => ({ name: server.name, path: new URL(server.url).pathname, eager: server._meta?.antigravity?.forceAllToolsEager })))
       : input.prompt.filter(part => part.type === 'text').map(part => part.text).join('');
+    if (text === 'native usage') {
+      const usage = { inputTokens: 9, outputTokens: 4, thoughtTokens: 2, cachedReadTokens: 23, cachedWriteTokens: 2, totalTokens: 38 };
+      const report = (used, turnUsage) => client.sessionUpdate({ sessionId: input.sessionId,
+        update: { sessionUpdate: 'usage_update', used, size: 128, _meta: { antigravity: { turnUsage } } } });
+      await report(5, { inputTokens: 4, outputTokens: 1, totalTokens: 5 });
+      await report(33, usage);
+      await client.sessionUpdate({ sessionId: input.sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } } });
+      return { stopReason: 'end_turn', usage };
+    }
     if (text === 'usage') {
       await client.sessionUpdate({ sessionId: input.sessionId, update: { sessionUpdate: 'usage_update', used: 32, size: 128 } });
       mkdirSync(path.dirname(usagePath), { recursive: true });

@@ -24,12 +24,12 @@ test('native usage reads the latest generation and totals without creating a mis
     db.close();
     assert.deepEqual(readAntigravityUsage(file), {
       samples: [
-        { generation: 0, inputIndex: 0, tokens: { input: 1, output: 3, reasoning: 1, cache: { read: 9, write: 0 } }, context: { used: 10, limit: 64 } },
-        { generation: 1, inputIndex: 1, tokens: { input: 5, output: 4, reasoning: 2, cache: { read: 23, write: 2 } }, context: { used: 30, limit: 64 } },
+        { generation: 0, inputIndex: 0, tokens: { input: 1, output: 2, reasoning: 1, cache: { read: 9, write: 0 } }, context: { used: 10, limit: 64 } },
+        { generation: 1, inputIndex: 1, tokens: { input: 5, output: 2, reasoning: 2, cache: { read: 23, write: 2 } }, context: { used: 30, limit: 64 } },
       ],
-      sessionTokens: { input: 6, output: 7, reasoning: 3, cache: { read: 32, write: 2 } },
+      sessionTokens: { input: 6, output: 4, reasoning: 3, cache: { read: 32, write: 2 } },
     });
-    const firstTokens = { input: 1, output: 3, reasoning: 1, cache: { read: 9, write: 0 } };
+    const firstTokens = { input: 1, output: 2, reasoning: 1, cache: { read: 9, write: 0 } };
     const incremental = readAntigravityUsage(file, { inputIndex: 1, tokens: firstTokens });
     assert.ok(incremental);
     assert.deepEqual(incremental?.samples.map(sample => sample.generation), [1]);

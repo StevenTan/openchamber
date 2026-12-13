@@ -33,7 +33,7 @@ export interface LegacyAcpTurn {
 
 export interface AcpInputUsage {
   inputIndex: number;
-  generation: number;
+  generation?: number;
   modelID?: string;
   tokens: AcpTokenUsage;
   context: { used: number; limit: number };

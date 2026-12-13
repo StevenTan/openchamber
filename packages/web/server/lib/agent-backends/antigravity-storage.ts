@@ -56,8 +56,9 @@ export function createAntigravityStorage(messages: ConversationStorage) {
     });
   };
   const save = (session: StoredConversation, turn?: AcpTurn) => {
-    const { turns: _turns, ...metadata } = session;
-    messages.index.run("INSERT INTO sessions(id, backend_id, data) VALUES (?, 'antigravity', ?) ON CONFLICT(id) DO UPDATE SET data = excluded.data", [session.id, JSON.stringify({ ...metadata, turns: [] })]);
+    const { turns: _turns, tokens, ...metadata } = session;
+    const stored = tokens && { ...tokens, output: tokens.output + tokens.reasoning };
+    messages.index.run("INSERT INTO sessions(id, backend_id, data) VALUES (?, 'antigravity', ?) ON CONFLICT(id) DO UPDATE SET data = excluded.data", [session.id, JSON.stringify({ ...metadata, tokens: stored, turns: [] })]);
     const info = messages.catalog.save(acpSession(session), 'antigravity', session.nativeID, session.draft);
     session.title = info.title;
     session.archived = info.time.archived ?? null;
@@ -67,7 +68,11 @@ export function createAntigravityStorage(messages: ConversationStorage) {
   return {
     save,
     metadata,
-    sessions: (): StoredConversation[] => messages.index.all("SELECT data FROM sessions WHERE backend_id = 'antigravity'").map(row => metadata(JSON.parse(z.string().parse(row.data)))),
+    sessions: (): StoredConversation[] => messages.index.all("SELECT data FROM sessions WHERE backend_id = 'antigravity'").map(row => {
+      const session: StoredConversation = JSON.parse(z.string().parse(row.data));
+      if (session.tokens) session.tokens.output -= session.tokens.reasoning;
+      return metadata(session);
+    }),
     summaries: (id: string): AcpTurn[] => {
       projectHistory(id);
       return (messages.readSession(id, db => db.all(`SELECT summary FROM turns WHERE sequence IN (

@@ -60,6 +60,8 @@ test('disk history pages preserve messages while startup retains only model summ
     turn.tokens = { input: 5, output: 4, reasoning: 2, cache: { write: 2, read: 23 } };
     store.save(session, turn);
   }
+  initial.index.run("UPDATE sessions SET data = json_set(data, '$.tokens', json(?)) WHERE id = ?",
+    [JSON.stringify({ input: 750, output: 600, reasoning: 300, cache: { read: 3450, write: 300 } }), session.id]);
   initial.close();
   const storage = createConversationStorage(directory);
   const owners: string[] = [];
@@ -68,6 +70,7 @@ test('disk history pages preserve messages while startup retains only model summ
   await backend.ready;
   assert.deepEqual(owners, [session.id]);
   const resident = await backend.get(session.id);
+  assert.deepEqual(resident.tokens, { input: 750, output: 300, reasoning: 300, cache: { read: 3450, write: 300 } });
   assert.equal(resident.turns.length, 1);
   assert.ok(resident.turns.every(turn => !('text' in turn) && !('updates' in turn)));
   assert.equal((await backend.messages(session.id, {})).items.length, 100);
@@ -99,6 +102,7 @@ test('disk history pages preserve messages while startup retains only model summ
   const reopened = createAntigravityStorage(reopenedStorage);
   t.after(() => reopenedStorage.close());
   assert.equal(reopened.sessions()[0]?.title, 'Renamed');
+  assert.deepEqual(reopened.sessions()[0]?.tokens, resident.tokens);
   assert.ok(reopened.sessions()[0]?.archived);
   assert.equal(reopened.messages(session.id, { limit: 1 }).items[0]?.info.id, 'reply_149');
   reopened.remove(session.id);
