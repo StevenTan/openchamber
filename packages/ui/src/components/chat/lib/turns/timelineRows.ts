@@ -36,7 +36,6 @@ export type TimelineMessageRow = {
 export type TimelineRow =
     | { kind: 'ungrouped'; key: string; entry: UngroupedEntry }
     | ({ kind: 'turn-head'; key: string } & TurnRowFields)
-    | ({ kind: 'turn-files'; key: string } & TurnRowFields)
     | ({ kind: 'turn-activity'; key: string; expanded: boolean; hidden: TimelineRow[] } & TurnRowFields)
     | ({ kind: 'turn-fold'; key: string; tools: Map<string, number>; messages: Map<string, ChatMessageEntry>; expanded: boolean; children: TimelineMessageRow[] } & TurnRowFields)
     | TimelineMessageRow;
@@ -164,7 +163,6 @@ const turnRows = (entry: TurnEntry, options: TimelineRowsOptions): TimelineRow[]
         }
         rows.splice(1, 0, { ...fields, kind: 'turn-activity', key, expanded, hidden });
     }
-    if (turn.hasFileChanges) rows.push({ ...fields, kind: 'turn-files', key: `files:${turn.turnId}` });
     const last = rows[rows.length - 1];
     if (last.kind !== 'ungrouped' && !isHiddenUserMessage(entry.nextEntryFirstMessage)) rows[rows.length - 1] = { ...last, gapBelow: true };
     return rows;

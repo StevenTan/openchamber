@@ -65,7 +65,6 @@ export interface TurnRecord {
     summaryText?: string;
     hasTools: boolean;
     hasReasoning: boolean;
-    hasFileChanges?: boolean;
     changedFiles?: TurnChangedFile[];
     fileDiffs?: TurnDiffReference[];
     stream: TurnStreamState;
@@ -113,6 +112,8 @@ export interface TurnGroupingContext {
     headerMessageId?: string;
     hasTools: boolean;
     hasReasoning: boolean;
+    changedFiles?: TurnChangedFile[];
+    fileDiffs?: TurnDiffReference[];
     userMessageCreatedAt?: number;
     assistantVariant?: string;
     isWorking: boolean;

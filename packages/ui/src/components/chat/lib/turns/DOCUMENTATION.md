@@ -65,14 +65,13 @@ height estimates.
 
 Summary, activity and changed files are derived on first read because a long
 transcript mounts only a few rows. Hydrated turn inputs stay fixed and changed
-messages produce another record, so cached getters remain valid. The timeline
-checks for recorded references or completed file tools to place a file row.
-Only mounted file rows need the file list.
+messages produce another record, so cached getters remain valid; patch parsing
+waits for a finished answer because changed-file details appear only there.
 
 ### File history references
 
-Projection passes the latest reference for each admitted input to the file card.
-The card reads entry summaries from OpenChamber history and opens their shared
+Projection passes the latest reference for each admitted input to the footer.
+The footer reads entry summaries from OpenChamber history and opens their shared
 Changes view. Multiple lifecycle entries can share a path; entry IDs distinguish
 them. Per-call previews remain in activity rows. The file list is not rebuilt
 from tool arguments or accumulated patches.

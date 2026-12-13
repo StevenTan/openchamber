@@ -1,5 +1,4 @@
 import { turnDiffReferences } from '@/lib/opencode/turn-file-diffs';
-import { isFileChangeTool } from '@/lib/opencode/tools';
 import { readSessionNotice, isForkNotice } from '@/lib/opencode/session-notices';
 import { isHiddenUserMessage } from '../../message/hiddenUserMessage';
 import { createNoticeTurnSplitter, isTurnOpeningNotice } from '../timelineRoles';
@@ -119,12 +118,12 @@ const hydrateTurnRecord = (
         return summary;
     };
 
-    let fileDiffs: TurnRecord['fileDiffs'];
-    const readFileDiffs = () => showTurnChangedFiles ? fileDiffs ??= turnDiffReferences(assistantMessages) : undefined;
     let changedFiles: { value: TurnRecord['changedFiles'] } | undefined;
     const readChangedFiles = (): TurnRecord['changedFiles'] => {
         if (changedFiles) return changedFiles.value;
-        changedFiles = { value: showTurnChangedFiles ? projectTurnChangedFiles(assistantMessages, readFileDiffs()) : undefined };
+        const finalMessage = assistantMessages[assistantMessages.length - 1];
+        const hasFinalAnswer = finalMessage?.info.role === 'assistant' && finalMessage.info.finish === 'stop';
+        changedFiles = { value: showTurnChangedFiles && hasFinalAnswer ? projectTurnChangedFiles(assistantMessages) : undefined };
         return changedFiles.value;
     };
 
@@ -138,11 +137,8 @@ const hydrateTurnRecord = (
     Object.defineProperties(turn, {
         summary: lazy(readSummary),
         summaryText: lazy(() => readSummary().text),
-        hasFileChanges: lazy(() => showTurnChangedFiles && assistantMessages.some(message => message.parts.some(part =>
-            part.type === 'tool' && (('metadata' in part.state && part.state.metadata?.openchamberTurnDiff)
-                || (part.state.status === 'completed' && isFileChangeTool(part.tool)))))),
         changedFiles: lazy(readChangedFiles),
-        fileDiffs: lazy(readFileDiffs),
+        fileDiffs: lazy(() => showTurnChangedFiles ? turnDiffReferences(assistantMessages) : undefined),
         activityParts: lazy(() => readActivity().activityParts),
         hasTools: lazy(() => readActivity().hasTools),
         hasReasoning: lazy(() => readActivity().hasReasoning),

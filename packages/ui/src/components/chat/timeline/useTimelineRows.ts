@@ -97,9 +97,8 @@ export const useTimelineRows = (
 
     const layout = React.useSyncExternalStore(liveTail.subscribe, () => {
         const entry = liveTail.get(trailingStreamingEntry);
-        if (entry?.kind !== 'turn' || entry.key !== trailingStreamingEntry?.key) return '';
-        const files = entry.turn.hasFileChanges ? 'files' : '';
-        return defaultActivityExpanded ? files : files + livePartLayout(entry.turn.assistantMessages, showReasoningTraces);
+        return !defaultActivityExpanded && entry?.key === trailingStreamingEntry?.key && entry?.kind === 'turn'
+            ? livePartLayout(entry.turn.assistantMessages, showReasoningTraces) : '';
     });
     const previousRowsRef = React.useRef<RenderRow[]>([]);
     const rows = React.useMemo(() => streamPerfMeasure('ui.message_list.render_rows_ms', () => {

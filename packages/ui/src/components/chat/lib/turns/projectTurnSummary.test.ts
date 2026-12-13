@@ -55,7 +55,7 @@ describe('projectTurnChangedFiles', () => {
         expect(projectTurnChangedFiles([assistant('a', [], 'stop')])).toBeUndefined();
     });
 
-    test('passes recorded references to the card without reconstructing a file catalog from calls', () => {
+    test('passes recorded references to the footer without reconstructing a file catalog from calls', () => {
         const one = edit('one', 'a.ts'), two = edit('two', 'a.ts');
         if (one.state.status !== 'completed' || two.state.status !== 'completed') throw new Error('Expected settled tools');
         one.state.metadata = { openchamberTurnDiff: { turnID: 'user', revision: 2 } };
@@ -82,10 +82,10 @@ describe('projectTurnChangedFiles', () => {
 describe('projectTurnRecords changed files', () => {
     const options = { showTurnChangedFiles: true };
 
-    test('projects settled edits while the turn streams and after completion', () => {
+    test('projects files once the turn has a final answer and not before', () => {
         const parts = [edit('one', '/project/src/a.ts')];
         const streaming = projectTurnRecords([user(), assistant('a', parts)], options);
-        expect(streaming.turns[0]?.changedFiles).toEqual([{ file: '/project/src/a.ts', additions: 2, deletions: 1 }]);
+        expect(streaming.turns[0]?.changedFiles).toBeUndefined();
 
         const finished = projectTurnRecords([user(), assistant('a', parts, 'stop')], options);
         expect(finished.turns[0]?.changedFiles).toEqual([{ file: '/project/src/a.ts', additions: 2, deletions: 1 }]);

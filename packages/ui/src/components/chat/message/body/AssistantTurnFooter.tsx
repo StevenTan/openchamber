@@ -5,9 +5,11 @@ import { MobileOverlayPanel } from '@/components/ui/MobileOverlayPanel';
 import { MobileSheetRow } from '@/components/ui/MobileSheetList';
 import { Icon } from '@/components/icon/Icon';
 import { ProviderLogo } from '@/components/ui/ProviderLogo';
+import type { TurnGroupingContext } from '../../lib/turns/types';
 import { useI18n } from '@/lib/i18n';
 import { AgentModelIcon } from './AgentModelIcon';
 import { MESSAGE_FOOTER_CONTAINER_STYLE } from './messageBodyStyles';
+import { TurnFileChangesCard } from './TurnFileChangesCard';
 import type { FooterSheetAction } from './useFooterSheetActions';
 
 export const AssistantTurnFooter = ({
@@ -24,6 +26,10 @@ export const AssistantTurnFooter = ({
     actionSheetOpen,
     setActionSheetOpen,
     actionButtons,
+    isMiniChatSurface,
+    isLastAssistantInTurn,
+    hasStopFinish,
+    turnGroupingContext,
     footerSheetActions,
 }: {
     footerFactsRef: React.RefObject<HTMLDivElement | null>;
@@ -39,6 +45,10 @@ export const AssistantTurnFooter = ({
     actionSheetOpen: boolean;
     setActionSheetOpen: (open: boolean) => void;
     actionButtons: React.ReactNode;
+    isMiniChatSurface: boolean;
+    isLastAssistantInTurn: boolean;
+    hasStopFinish: boolean;
+    turnGroupingContext: TurnGroupingContext | undefined;
     footerSheetActions: FooterSheetAction[];
 }) => {
     const { t } = useI18n();
@@ -119,6 +129,17 @@ export const AssistantTurnFooter = ({
                             </div>
                         )}
                       </div>
+                        {!isMiniChatSurface && isLastAssistantInTurn && hasStopFinish ? (
+                            <div className="w-full min-w-0">
+                                <TurnFileChangesCard
+                                    files={turnGroupingContext?.changedFiles}
+                                    fileDiffs={turnGroupingContext?.fileDiffs}
+                                    turnId={turnGroupingContext?.turnId}
+                                    isLatestTurn={turnGroupingContext?.isLatestTurn}
+                                    isWorking={turnGroupingContext?.isWorking}
+                                />
+                            </div>
+                        ) : null}
                         <MobileOverlayPanel
                             open={actionSheetOpen}
                             onClose={() => setActionSheetOpen(false)}

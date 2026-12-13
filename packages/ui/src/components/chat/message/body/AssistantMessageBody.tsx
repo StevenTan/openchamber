@@ -392,6 +392,10 @@ export const AssistantMessageBody = React.memo(({
                         actionSheetOpen={actionSheetOpen}
                         setActionSheetOpen={setActionSheetOpen}
                         actionButtons={finalTurnActionButtons}
+                        isMiniChatSurface={isMiniChatSurface}
+                        isLastAssistantInTurn={isLastAssistantInTurn}
+                        hasStopFinish={hasStopFinish}
+                        turnGroupingContext={turnGroupingContext}
                         footerSheetActions={footerSheetActions}
                     />
                 )}
