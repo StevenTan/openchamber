@@ -36,17 +36,17 @@ export const TurnFileChangesCard = React.memo(({ files: suppliedFiles, turnId, f
     const status = useSessionStatus(isLatestTurn ? sessionId ?? '' : '', directory ?? undefined);
     const busy = isWorking || (status !== undefined && status.type !== 'idle');
     const history = useFileHistory(sessionId, directory ?? undefined, fileDiffs,
-        fileDiffs.length > 0 && !runtime.runtime.isVSCode && (!isLatestTurn || !busy), NO_BODIES);
+        fileDiffs.length > 0 && !runtime.runtime.isVSCode, NO_BODIES, busy ? 'working' : undefined);
     const files = React.useMemo(() => {
         if (!fileDiffs.length) return suppliedFiles;
         const paths = new Map<string, TurnChangedFile>();
-        for (const entry of history.diffs) {
+        for (const entry of history.summaries) {
             const previous = paths.get(entry.file!);
             paths.set(entry.file!, { file: entry.file!, additions: sumStats(previous ? previous.additions : 0, entry.additions), deletions: sumStats(previous ? previous.deletions : 0, entry.deletions),
                 entryID: previous?.entryID ?? entry.entryID, turnId: previous?.turnId ?? entry.turnId });
         }
         return [...paths.values()];
-    }, [fileDiffs.length, history.diffs, suppliedFiles]);
+    }, [fileDiffs.length, history.summaries, suppliedFiles]);
     const [expanded, setExpanded] = React.useState(false);
     const toggleRef = React.useRef<HTMLButtonElement>(null);
     React.useLayoutEffect(() => {
@@ -94,7 +94,7 @@ export const TurnFileChangesCard = React.memo(({ files: suppliedFiles, turnId, f
         : failure?.status === 'not-latest' ? t('chat.fileChanges.notLatest')
         : failure?.status === 'unavailable' ? t('chat.fileChanges.unavailable') : t('chat.fileChanges.failure');
 
-    return <div data-turn-file-changes="" className="w-full min-w-0 overflow-hidden rounded-xl border border-edge text-foreground">
+    return <div data-turn-file-changes="" className="my-2 w-full min-w-0 overflow-hidden rounded-xl border border-edge text-foreground">
         <div className="group/turn-diff-header relative">
             <button type="button" aria-label={t('chat.fileChanges.view')} className="absolute inset-0 cursor-pointer rounded-lg bg-transparent group-hover/turn-diff-header:bg-interactive-hover/30 focus-visible:bg-interactive-hover/30 focus-visible:outline-none"
                 onClick={() => openDiff(files[0], true)} />

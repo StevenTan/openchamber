@@ -2,7 +2,10 @@
 
 ## Ownership
 
-`TurnFileChangesCard` renders each completed reply's recorded file changes. Its
+`TurnFileChangesCard` occupies one row at the end of a turn, outside the
+activity disclosure. Recorded edits update the file list during the reply.
+The card reads summaries on revision changes and refreshes the available
+action on return to idle. Its
 header shows the unique file count, complete aggregate line statistics, and
 View changes. The card takes the transcript background with a subtle frame.
 Three file rows show by default; the remainder expands in place. File rows and

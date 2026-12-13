@@ -1,5 +1,5 @@
 import type { Message, Part } from '@/lib/opencode/model';
-import type { TurnActivityRecord, TurnChangedFile, TurnGroupingContext } from '../lib/turns/types';
+import type { TurnActivityRecord, TurnGroupingContext } from '../lib/turns/types';
 
 type MessageRecord = {
   info: Message;
@@ -147,25 +147,6 @@ export const areOptionalRenderRelevantMessagesEqual = (left?: MessageRecord, rig
   return areRenderRelevantMessagesEqual(left, right);
 };
 
-const areTurnChangedFilesEqual = (left?: TurnChangedFile[], right?: TurnChangedFile[]): boolean => {
-  if (left === right) return true;
-  if (!left || !right) return !left && !right;
-  if (left.length !== right.length) return false;
-  for (let index = 0; index < left.length; index += 1) {
-    const leftFile = left[index];
-    const rightFile = right[index];
-    if (
-      leftFile.file !== rightFile.file
-      || leftFile.additions !== rightFile.additions
-      || leftFile.deletions !== rightFile.deletions
-      || leftFile.turnId !== rightFile.turnId
-    ) {
-      return false;
-    }
-  }
-  return true;
-};
-
 const areTurnActivityRecordsEqual = (left: TurnActivityRecord, right: TurnActivityRecord): boolean => {
   return left.id === right.id
     && left.messageId === right.messageId
@@ -249,12 +230,6 @@ export const areRelevantTurnGroupingContextsEqual = (
   }
 
   if (!areRelevantActivityPartsEqual(left.activityParts, right.activityParts, messageId)) {
-    return false;
-  }
-
-  if ((left.fileDiffs?.length ?? 0) !== (right.fileDiffs?.length ?? 0)) return false;
-  if (left.fileDiffs?.some((ref, index) => ref.turnID !== right.fileDiffs?.[index]?.turnID || ref.revision !== right.fileDiffs?.[index]?.revision || ref.error !== right.fileDiffs?.[index]?.error)) return false;
-  if ((left.isLastAssistantInTurn || right.isLastAssistantInTurn) && !areTurnChangedFilesEqual(left.changedFiles, right.changedFiles)) {
     return false;
   }
 

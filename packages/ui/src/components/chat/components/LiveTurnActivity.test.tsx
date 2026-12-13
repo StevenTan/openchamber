@@ -1,6 +1,6 @@
 import { createOpenCodeBackend } from "@/lib/opencode/backend"
 import React, { act } from 'react';
-import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout, spyOn, test } from 'bun:test';
 import { plugin } from 'bun';
 import { pathToFileURL } from 'node:url';
 import { readFileSync, readdirSync } from 'node:fs';
@@ -22,6 +22,10 @@ import type { ChatMessageEntry, TurnChangedFile, TurnRecord } from '../lib/turns
 import { buildTimelineRows } from '../lib/turns/timelineRows';
 import { MessageSliceContext } from '../message/messageSliceContext';
 import { onRowExpand } from '../lib/scroll/timelineScrollIntent';
+import { ChatColumnSessionContext } from '../chatColumnSession';
+import { TimelineRowContext } from '../timeline/timelineRowContext';
+import { createLiveTailStore } from '../timeline/liveTailStore';
+import { turnDiffClient } from '@/lib/agent/turn-diffs';
 
 plugin({
     name: 'live-activity-provider-logos',
@@ -63,10 +67,9 @@ const themeContext: ThemeContextValue = {
     darkThemeId: theme.metadata.id, setLightThemePreference: unexpectedThemeChange, setDarkThemePreference: unexpectedThemeChange,
 };
 const sdk = OpenCode.make({ baseUrl: 'http://localhost', fetch: async () => new Response('[]', { headers: { 'Content-Type': 'application/json' } }) });
-// The answer's action bar also has an aria-expanded button, the branch menu
-// trigger, so the changed-file toggle is the one that opens no popup.
-const changedFilesToggle = () => document.querySelector<HTMLButtonElement>('[data-fixture-message="final"] button[aria-expanded]:not([aria-haspopup])');
+const changedFilesToggle = () => document.querySelector<HTMLButtonElement>('[data-turn-file-changes] button[aria-expanded]');
 let MessageBody: typeof import('../message/MessageBody').default;
+let TimelineRow: typeof import('../timeline/TimelineRow').TimelineRow;
 
 function assistant(id: string, parts: Part[], finish?: AssistantMessage['finish'], completedAt = 3): ChatMessageEntry {
     const info: AssistantMessage = {
@@ -87,7 +90,7 @@ function turn(messages: ChatMessageEntry[], startedAt = 1): TurnRecord {
     return projectTurnRecords([{
         info: { id: 'user', sessionID: 'session', role: 'user', time: { created: startedAt } },
         parts: [text('request', 'Request')],
-    }, ...messages]).turns[0];
+    }, ...messages], { showTurnChangedFiles: true }).turns[0];
 }
 
 function Harness({ record, working = false, retired = false, changedFiles, isLatestTurn = true, onCopyMessage, onCopyTurn }: {
@@ -100,7 +103,8 @@ function Harness({ record, working = false, retired = false, changedFiles, isLat
     onCopyTurn?: () => Promise<boolean>;
 }) {
     const [expanded, setExpanded] = React.useState(new Map<string, boolean>());
-    const rows = buildTimelineRows([{ kind: 'turn', key: 'turn', turn: record, isLastTurn: true, hasLaterAssistant: retired }], {
+    const projected = changedFiles ? { ...record, changedFiles, hasFileChanges: changedFiles.length > 0 } : record;
+    const rows = buildTimelineRows([{ kind: 'turn', key: 'turn', turn: projected, isLastTurn: isLatestTurn, hasLaterAssistant: retired }], {
         collapsedActivity: true, expandedTurns: expanded, showReasoningTraces: true,
     }, []);
     const renderMessage = (message: ChatMessageEntry) => (
@@ -119,7 +123,7 @@ function Harness({ record, working = false, retired = false, changedFiles, isLat
                 turnGroupingContext={{
                     turnId: 'user', isFirstAssistantInTurn: message === record.assistantMessages[0],
                     isLastAssistantInTurn: message === record.assistantMessages.at(-1),
-                    isLatestTurn, changedFiles, isWorking: false, hasTools: record.hasTools, hasReasoning: record.hasReasoning,
+                    isLatestTurn, isWorking: working, hasTools: record.hasTools, hasReasoning: record.hasReasoning,
                     userMessageCreatedAt: record.userMessage.info.time.created,
                 }}
             />
@@ -130,6 +134,11 @@ function Harness({ record, working = false, retired = false, changedFiles, isLat
             <SyncProvider backend={createOpenCodeBackend(sdk)} directory="/project">
                 <I18nProvider>
                     {rows.map(row => {
+                        if (row.kind === 'turn-files') return <TimelineRowContext.Provider key={row.key} value={{
+                            sessionIsWorking: working, streamingTailKey: null, liveTail: createLiveTailStore(),
+                            activeStreamingMessageId: null, activeStreamingPhase: null, onToggleTurnActivity: () => {},
+                            shouldAnimateUserMessage: () => false, onUserAnimationConsumed: () => {},
+                        }}><TimelineRow row={row} /></TimelineRowContext.Provider>;
                         if (row.kind === 'turn-activity') return <TurnActivityHeader key={row.key} turn={record} working={working} expanded={row.expanded} onToggle={() => setExpanded(new Map(expanded).set(row.key, !row.expanded))} />;
                         if (row.kind === 'turn-fold') return <React.Fragment key={row.key}>
                             <ActivityGroup row={row} onToggle={(key, value) => setExpanded(new Map(expanded).set(key, value))} />
@@ -184,6 +193,7 @@ describe('live Activity with the real message body', () => {
         useDirectoryStore.setState({ currentDirectory: '/project' });
         useI18nStore.getState().setLocale('en');
         MessageBody = (await import('../message/MessageBody')).default;
+        TimelineRow = (await import('../timeline/TimelineRow')).TimelineRow;
     });
     afterEach(async () => {
         await act(async () => root.unmount());
@@ -421,7 +431,6 @@ describe('live Activity with the real message body', () => {
     test('reveals the rest in source order, keeps them through updates and locale changes, then hides them with focus intact', async () => {
         const record = turn([assistant('final', [text('answer', 'Done')], 'stop')]);
         const files = Array.from({ length: 100 }, (_, index) => ({ file: `src/file-${index}.ts`, additions: 1, deletions: 0 }));
-        container.dataset.timelineRowKey = 'historical-files';
         const anchors: Array<{ key: string | undefined; count: number }> = [];
         const stop = onRowExpand(container, key => anchors.push({ key, count: container.querySelectorAll('button[title^="src/file-"]').length }));
         await act(async () => root.render(<Harness record={record} changedFiles={files} />));
@@ -429,7 +438,7 @@ describe('live Activity with the real message body', () => {
         if (!toggle) throw new Error('Missing changed-file toggle');
         toggle.focus();
         await act(async () => toggle.click());
-        expect(anchors).toEqual([{ key: 'historical-files', count: 3 }]);
+        expect(anchors).toEqual([{ key: 'files:user', count: 3 }]);
         expect(toggle.getAttribute('aria-expanded')).toBe('true');
         expect(toggle.getAttribute('aria-label')).toBe('Show fewer files');
         expect(Array.from(container.querySelectorAll('button[aria-label^="Open src/file-"]'), (button) => button.getAttribute('title')))
@@ -467,12 +476,52 @@ describe('live Activity with the real message body', () => {
         expect(container.querySelector('[data-turn-file-changes]')?.firstElementChild?.textContent).not.toContain('+');
     });
 
-    test('opens historical file rows and withholds the card before stop', async () => {
+    test('one card follows recorded edits across assistant steps and offers undo only after idle', async () => {
+        let revision = 1;
+        let working = true;
+        const read = spyOn(turnDiffClient, 'read').mockImplementation(async (sessionID, turnID) => ({
+            version: 2, sequence: 1, revision, sessionID, turnID, action: working ? undefined : 'undo',
+            entries: Array.from({ length: 3 + revision }, (_, index) => ({
+                entryID: String(index), status: 'modified' as const, file: `file-${index}.ts`, additions: revision, deletions: 0,
+            })),
+        }));
+        const render = async (messageId: string) => {
+            const edit: Part = { ...readPart, tool: 'edit', state: { status: 'completed', input: {}, output: '',
+                metadata: { openchamberTurnDiff: { turnID: 'user', revision } }, time: { start: 1, end: 2 } } };
+            const messages = [assistant('tools', [edit], 'tool-calls')];
+            if (messageId) messages.push(assistant(messageId, [text('answer', 'Done')], working ? undefined : 'stop'));
+            await act(async () => root.render(<ChatColumnSessionContext.Provider value={{ sessionId: 'session', directory: '/project' }}>
+                <Harness record={turn(messages)} working={working} />
+            </ChatColumnSessionContext.Provider>));
+        };
+        try {
+            await render('');
+            expect(container.querySelectorAll('[data-turn-file-changes]')).toHaveLength(1);
+            expect(container.textContent).not.toContain('Undo');
+            await act(async () => changedFilesToggle()!.click());
+            await act(async () => container.querySelector<HTMLButtonElement>('[data-turn-activity]')!.click());
+            await render('reply');
+            expect(read).toHaveBeenCalledTimes(1);
+            revision++;
+            await render('reply');
+            expect(container.textContent).toContain('file-4.ts');
+            expect(container.querySelector('[data-turn-file-changes]')?.textContent).toContain('+10');
+            expect(container.textContent).not.toContain('Undo');
+            working = false;
+            await render('reply');
+            expect(read).toHaveBeenCalledTimes(3);
+            expect(container.querySelectorAll('[data-turn-file-changes]')).toHaveLength(1);
+            expect(container.textContent).toContain('file-4.ts');
+            expect(container.textContent).toContain('Undo');
+        } finally {
+            read.mockRestore();
+        }
+    });
+
+    test('opens historical file rows', async () => {
         const files = Array.from({ length: 5 }, (_, index) => ({ file: `src/file-${index}.ts`, additions: 1, deletions: 0 }));
-        const final = assistant('final', [text('answer', 'Done')], 'tool-calls');
+        const final = assistant('final', [text('answer', 'Done')], 'stop');
         await act(async () => root.render(<Harness record={turn([final])} changedFiles={files} isLatestTurn={false} />));
-        expect(container.textContent).not.toContain('file-0.ts');
-        await act(async () => root.render(<Harness record={turn([assistant('final', final.parts, 'stop')])} changedFiles={files} isLatestTurn={false} />));
         expect(container.textContent).toContain('file-0.ts');
         await act(async () => changedFilesToggle()?.click());
         expect(container.textContent).toContain('file-4.ts');

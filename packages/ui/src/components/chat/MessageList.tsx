@@ -2,6 +2,7 @@ import React from 'react';
 import type { LegendListRef } from '@legendapp/list/react';
 
 import { useUIStore } from '@/stores/useUIStore';
+import { useChatSurfaceMode } from './useChatSurfaceMode';
 import { FadeInDisabledProvider } from './message/FadeInOnReveal';
 import { streamPerfCount, streamPerfMark } from '@/stores/utils/streamDebug';
 import type { StreamPhase } from './message/types';
@@ -71,7 +72,8 @@ const MessageList = React.forwardRef<MessageListHandle, MessageListProps>(({
     streamPerfMark('react.message_list_render');
     streamPerfCount('ui.message_list.render');
     const activityRenderMode = useUIStore((state) => state.activityRenderMode);
-    const showTurnChangedFiles = useUIStore((state) => state.showTurnChangedFiles);
+    const surface = useChatSurfaceMode();
+    const showTurnChangedFiles = useUIStore((state) => state.showTurnChangedFiles) && surface === 'default';
     const showReasoningTraces = useUIStore((state) => state.showReasoningTraces);
     const collapsibleThinkingBlocks = useUIStore((state) => state.collapsibleThinkingBlocks);
     const stickyUserHeader = useUIStore((state) => state.stickyUserHeader);

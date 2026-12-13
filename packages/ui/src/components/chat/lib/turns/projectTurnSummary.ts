@@ -63,8 +63,8 @@ export const projectTurnSummary = (assistantMessages: ChatMessageEntry[]): TurnS
 /** Net file statistics recorded by the turn's settled file tools. */
 export const projectTurnChangedFiles = (
     assistantMessages: ChatMessageEntry[],
+    references = turnDiffReferences(assistantMessages),
 ): TurnChangedFile[] | undefined => {
-    const references = turnDiffReferences(assistantMessages);
     if (references.length) return undefined;
     const summary = summarizeLiveActivity(assistantMessages);
     const files = summary.changedFiles.map((change): TurnChangedFile => (

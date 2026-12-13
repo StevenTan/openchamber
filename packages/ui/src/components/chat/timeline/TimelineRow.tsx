@@ -2,6 +2,7 @@ import React from 'react';
 
 import { streamPerfCount } from '@/stores/utils/streamDebug';
 import { TurnRow } from './TurnRow';
+import { TurnFileChangesCard } from '../message/body/TurnFileChangesCard';
 import { UngroupedMessageRow } from './UngroupedMessageRow';
 import type { RenderRow } from './types';
 import { TimelineRowContext } from './timelineRowContext';
@@ -42,6 +43,15 @@ export const TimelineRow = React.memo(({ row }: { row: RenderRow }) => {
         );
     }
     streamPerfCount('ui.message_list_entry.render');
+    if (row.kind === 'turn-files') {
+        const { turn, isLastTurn } = entry;
+        return (
+            <div className="chat-message-column" data-turn-row={turn.turnId} data-timeline-row-key={row.key}>
+                <TurnFileChangesCard key={turn.turnId} files={turn.changedFiles} fileDiffs={turn.fileDiffs}
+                    turnId={turn.turnId} isLatestTurn={isLastTurn} isWorking={isLastTurn && context.sessionIsWorking} />
+            </div>
+        );
+    }
     return (
         <TurnRow
             row={row}

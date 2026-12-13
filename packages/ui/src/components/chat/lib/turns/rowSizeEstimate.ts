@@ -129,6 +129,7 @@ export const estimateTimelineRowSize = (row: TimelineRow, metrics: RowSizeMetric
     switch (row.kind) {
         case 'ungrouped': return UNGROUPED_PX;
         case 'turn-head': height = promptHeight(row.entry.turn.userMessage, metrics); break;
+        case 'turn-files': return undefined;
         case 'turn-activity': height = FOLD_HEADER_PX; break;
         case 'turn-fold': height = FOLD_HEADER_PX + Math.min(720, metrics.viewportHeight * 0.75,
             row.children.reduce((total, child) => total + (messageRowHeight(child, metrics) ?? 320), 0)); break;
