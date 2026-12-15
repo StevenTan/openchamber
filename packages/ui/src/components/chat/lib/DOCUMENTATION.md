@@ -26,6 +26,8 @@ remain with the OpenCode integration and sync modules.
   Notices awaiting the first step stay in the prompt's turn until it arrives;
   notices after an answer remain between turns unless they open the next step's
   turn.
+- A delegated task opens the child conversation's turn. The task body appears
+  above Activity, with the routing and permission instructions kept internal.
 - Background reports and compactions open turns so the agent's reaction appears
   below them. The last skipped notice between an answer ending with `stop` and
   the next assistant message separates their turns; notices between `tool-calls`

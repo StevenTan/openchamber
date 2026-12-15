@@ -27,11 +27,17 @@ export const isBackgroundReportEntry = (message: Message): boolean =>
     || readAsyncQuestionAnswer(message) !== undefined
     || readShareAnswer(message) !== undefined;
 
+export const readSubagentTask = (message: Message): string | undefined => {
+    if (message.role !== 'synthetic' || message.origin !== 'agent') return undefined;
+    if (message.metadata?.senderID) return message.description === undefined ? message.text : undefined;
+    return /^You are the subagent at \/root\/[^\n]+\n\n(.*)$/s.exec(message.text)?.[1];
+};
+
 export const isTurnOpeningNotice = (message: Message): boolean =>
-    message.role === 'compaction' || isBackgroundReportEntry(message) || isForkNotice(message);
+    message.role === 'compaction' || isBackgroundReportEntry(message) || isForkNotice(message) || readSubagentTask(message) !== undefined;
 
 export const isSkippedTimelineMessage = (message: Message): boolean =>
-    isSkippedTimelineRole(message.role) && !isBackgroundReportEntry(message) && !isForkNotice(message);
+    isSkippedTimelineRole(message.role) && !isTurnOpeningNotice(message);
 
 export const createNoticeTurnSplitter = () => {
     let afterAnswer = false;

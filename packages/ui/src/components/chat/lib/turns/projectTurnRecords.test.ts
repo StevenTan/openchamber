@@ -1,7 +1,10 @@
 import { describe, expect, test } from 'bun:test';
 import type { Message, Part } from '@/lib/opencode/model';
+import { attachSyntheticContext } from '../attachSyntheticContext';
+import { readSubagentTask } from '../timelineRoles';
 import { projectTurnRecords } from './projectTurnRecords';
 import type { ChatMessageEntry } from './types';
+import { buildTurnWindowModel } from './windowTurns';
 
 function createMessageEntry({
     id,
@@ -23,6 +26,33 @@ function createMessageEntry({
 }
 
 describe('projectTurnRecords', () => {
+    test('opens child turns on the delegated task and follow-up, keeping peer mail within the turn', () => {
+        const task: ChatMessageEntry = {
+            info: {
+                id: 'task', sessionID: 'child', role: 'synthetic', origin: 'agent', description: 'review', time: { created: 1 },
+                text: 'You are the subagent at /root/review. Your parent agent is /root.\n\nReview the change.\n\nCheck the tests.',
+            },
+            parts: [],
+        };
+        const reply = createMessageEntry({ id: 'reply', role: 'assistant', createdAt: 2 });
+        const followUp: ChatMessageEntry = {
+            info: {
+                id: 'followup', sessionID: 'child', role: 'synthetic', origin: 'agent', time: { created: 4 },
+                metadata: { senderID: 'parent' }, text: 'Check the fix.',
+            },
+            parts: [],
+        };
+        const mail = { ...followUp, info: { ...followUp.info, id: 'mail', description: 'peer', time: { created: 3 } } };
+        const next = createMessageEntry({ id: 'next', role: 'assistant', createdAt: 5 });
+        const messages = [task, reply, mail, followUp, next];
+        const projection = projectTurnRecords(attachSyntheticContext(messages));
+        expect(readSubagentTask(task.info)).toBe('Review the change.\n\nCheck the tests.');
+        expect(readSubagentTask(followUp.info)).toBe('Check the fix.');
+        expect(projection.turns.map(turn => turn.turnId)).toEqual(['task', 'followup']);
+        expect(projection.turns.map(turn => turn.assistantMessageIds)).toEqual([['reply'], ['next']]);
+        expect(buildTurnWindowModel(messages).turnIds).toEqual(['task', 'followup']);
+    });
+
     test('keeps the fork divider outside inherited and new-turn activity', () => {
         const user = createMessageEntry({ id: 'u1', role: 'user', createdAt: 1 });
         const notice: ChatMessageEntry = {

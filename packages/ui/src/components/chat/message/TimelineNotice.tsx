@@ -26,6 +26,7 @@ import type { Message, ToolPart as ToolPartType } from '@/lib/opencode/model';
 import { cn } from '@/lib/utils';
 import { readAsyncQuestionAnswer } from '@/lib/opencode/async-question';
 import { SimpleMarkdownRenderer } from '../MarkdownRenderer';
+import { readSubagentTask } from '../lib/timelineRoles';
 
 const NoticeRow: React.FC<{ children: React.ReactNode; spacingClassName?: string }> = ({ children, spacingClassName = 'pb-2' }) => (
     <div className={cn('w-full', spacingClassName)}>
@@ -330,6 +331,14 @@ const SubagentNotice: React.FC<{ message: SyntheticMessage }> = ({ message }) =>
 };
 
 export const TimelineNotice: React.FC<{ message: Message; isFirstRow?: boolean }> = ({ message, isFirstRow = false }) => {
+    const task = readSubagentTask(message);
+    if (task !== undefined) {
+        return (
+            <NoticeRow>
+                <div className="text-size-chat whitespace-pre-wrap break-words">{task}</div>
+            </NoticeRow>
+        );
+    }
     const notice = readSessionNotice(message);
     if (notice) {
         return (

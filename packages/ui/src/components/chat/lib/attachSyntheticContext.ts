@@ -1,9 +1,9 @@
 
 import type { Part, TextPart } from '@/lib/opencode/model';
 import { readContextPart } from '@/lib/messages/contextParts';
-import { readSessionNotice, sessionNoticePart, isForkNotice, type SessionNotice, type SessionNoticePlacement } from '@/lib/opencode/session-notices';
+import { readSessionNotice, sessionNoticePart, type SessionNotice, type SessionNoticePlacement } from '@/lib/opencode/session-notices';
 
-import { createNoticeTurnSplitter, isSkippedTimelineRole, isBackgroundReportEntry } from './timelineRoles';
+import { createNoticeTurnSplitter, isSkippedTimelineRole, isTurnOpeningNotice } from './timelineRoles';
 import type { ChatMessageEntry } from './turns/types';
 
 const contextPartFromSyntheticMessage = (message: ChatMessageEntry): TextPart => {
@@ -110,7 +110,7 @@ export const attachSyntheticContext = (messages: ChatMessageEntry[]): ChatMessag
         const role = message.info.role;
         const noticeIndex = splitAtNotice(message.info, index);
 
-        if (isBackgroundReportEntry(message.info) || isForkNotice(message.info)) {
+        if (isTurnOpeningNotice(message.info)) {
             endRun();
             pendingContext = [];
             openUser = null;

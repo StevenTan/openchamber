@@ -3,7 +3,7 @@ import React from 'react';
 import ChatMessage from '../ChatMessage';
 import { TimelineNotice } from '../message/TimelineNotice';
 import { readSessionNotice } from '@/lib/opencode/session-notices';
-import { isSkippedTimelineMessage, isBackgroundReportEntry, isTimelineNoticeRole } from '../lib/timelineRoles';
+import { isSkippedTimelineMessage, isTurnOpeningNotice, isTimelineNoticeRole } from '../lib/timelineRoles';
 import { areOptionalRenderRelevantMessagesEqual, areRelevantTurnGroupingContextsEqual, areRenderRelevantMessagesEqual } from '../message/renderCompare';
 import type { ChatMessageEntry, TurnGroupingContext } from '../lib/turns/types';
 import type { ReviewTransferDirection } from '@/lib/reviewFlow';
@@ -40,7 +40,7 @@ export const MessageRow = React.memo<MessageRowProps>(({
     const role = message.info.role;
     if (readSessionNotice(message.info)) return <TimelineNotice message={message.info} />;
     if (isSkippedTimelineMessage(message.info)) return null;
-    if (isTimelineNoticeRole(role) || isBackgroundReportEntry(message.info)) {
+    if (isTimelineNoticeRole(role) || isTurnOpeningNotice(message.info)) {
         return <TimelineNotice message={message.info} isFirstRow={isFirstRow} />;
     }
 

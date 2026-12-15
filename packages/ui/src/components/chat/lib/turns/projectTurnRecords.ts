@@ -1,5 +1,5 @@
 import { turnDiffReferences } from '@/lib/opencode/turn-file-diffs';
-import { readSessionNotice, isForkNotice } from '@/lib/opencode/session-notices';
+import { readSessionNotice } from '@/lib/opencode/session-notices';
 import { isHiddenUserMessage } from '../../message/hiddenUserMessage';
 import { createNoticeTurnSplitter, isTurnOpeningNotice } from '../timelineRoles';
 import { projectTurnActivity } from './projectTurnActivity';
@@ -247,7 +247,7 @@ export const projectTurnRecords = (
             groupedMessageIds.add(message.info.id);
             return;
         }
-        if (currentTurn && currentTurn.assistantMessages.length === 0 && readSessionNotice(message.info) && !isForkNotice(message.info)) {
+        if (currentTurn && currentTurn.assistantMessages.length === 0 && readSessionNotice(message.info) && !isTurnOpeningNotice(message.info)) {
             currentTurn.waitingNotices = [...(currentTurn.waitingNotices ?? []), message];
             currentTurn.messages.push(createTurnMessageRecord(message, index));
             groupedMessageIds.add(message.info.id);
