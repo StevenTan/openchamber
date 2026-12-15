@@ -21,18 +21,15 @@ import {
     sameStarter,
     starterKey,
     type DraftStarterRef,
+    type DraftStarterPrompt,
     type DraftStarterType,
 } from '@/lib/draftStarters';
 
 type StarterGroup = 'global' | 'project';
 
-export type ResolvedStarter = {
+export type ResolvedStarter = DraftStarterPrompt & {
     id: string;
-    ref: DraftStarterRef;
     group: StarterGroup;
-    label: string;
-    icon: IconName;
-    submitText: string;
     shared: boolean;
 };
 

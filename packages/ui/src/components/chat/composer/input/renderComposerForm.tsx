@@ -45,6 +45,7 @@ import { shouldPreserveDeferredEnterShift } from '../../composer/keyboardPolicy'
 import { isIMECompositionEvent } from '@/lib/ime';
 import { Icon } from '@/components/icon/Icon';
 import { DraftPresetChips } from '../../DraftPresetChips';
+import { useInputStore } from '@/sync/input-store';
 import { hasOpenDropdown } from '@/hooks/keyboard-shortcut-dom';
 import { ComposerEditor } from '../../composer/editor/ComposerEditor';
 import { composerAutoCorrect } from '../../composer/editor/autocorrect';
@@ -77,12 +78,12 @@ type Dependencies = {
     editorState: Pick<ReturnType<typeof useComposerEditorState>, 'composerRef' | 'composerViewStore'>;
     draftText: Pick<ReturnType<typeof useComposerDraftText>, 'composerText' | 'editorValueRevision'>;
     mobilePanels: Pick<ReturnType<typeof useComposerMobilePanels>, 'mobileControlsPanel' | 'setMobileControlsPanel'>;
-    sessionScope: Pick<ReturnType<typeof useComposerSessionScope>, 'isBtwActive' | 'claimComposer' | 'messageSelectionActive' | 'currentSessionId' | 'currentSessionDirectoryForSync' | 'currentDirectory' | 'newSessionDraftOpen' | 'inputMode' | 'btwComposerSessionId' | 'isBtwPanelVisible' | 'hasPendingPermission' | 'btwPanel' | 'chatDraftIdentity' | 'canEdit'>;
+    sessionScope: Pick<ReturnType<typeof useComposerSessionScope>, 'isBtwActive' | 'claimComposer' | 'messageSelectionActive' | 'currentSessionId' | 'currentSessionDirectoryForSync' | 'currentDirectory' | 'newSessionDraftOpen' | 'inputMode' | 'btwComposerSessionId' | 'isBtwPanelVisible' | 'hasPendingPermission' | 'btwPanel' | 'chatDraftIdentity' | 'draftStarter' | 'canEdit'>;
     sessionLifecycle: Pick<ReturnType<typeof useComposerSessionLifecycle>, 'handleExitBtw'>;
     draftHistory: Pick<ReturnType<typeof useComposerDraftHistory>, 'isPromptHistorySearchOpen' | 'historyValues'>;
     mobileActions: Pick<ReturnType<typeof useComposerMobileActions>, 'mobileCommentActive' | 'mobileComment' | 'pickPromptHistoryCandidate' | 'closePromptHistorySearch' | 'handleDictationSendStart' | 'handleDictationActiveChange'>;
     inlineContext: Pick<ReturnType<typeof useComposerInlineContext>, 'attachMobileCommentRef'>;
-    sendActions: Pick<ReturnType<typeof useComposerSendActions>, 'handlePrimaryAction' | 'handlePresetChipSubmit'>;
+    sendActions: Pick<ReturnType<typeof useComposerSendActions>, 'handlePrimaryAction'>;
     expansion: Pick<ReturnType<typeof useComposerExpansion>, 'isDesktopExpanded' | 'isMobileExpanded' | 'isComposerExpanded'>;
     preferences: Pick<ReturnType<typeof useComposerPreferences>, 'isMobile' | 'inputBarOffset' | 'currentTheme' | 'chatInputRadius' | 'hasHardwareKeyboard' | 'mobileReturnKeySends' | 'inputSpellcheckEnabled'>;
     draftTarget: Pick<ReturnType<typeof useComposerDraftTarget>, 'showDesktopDraftPresentation' | 'draftPresentationClassName' | 'draftHeading' | 'draftProjectLabel' | 'showDraftTargetSelectors' | 'selectedDraftProject' | 'draftProjects' | 'selectedDraftDirectory' | 'selectedDraftBranchLabel' | 'selectedDraftBranchIsKnown' | 'selectedDraftDirectoryHasUncommittedChanges' | 'projectRootBranchOption' | 'worktreeBranchOptions' | 'spaceBranchOptions' | 'draftBranchItems' | 'shouldShowDraftBranchSelector' | 'handleDraftProjectChange' | 'handleDraftDirectoryChange' | 'refreshDraftTarget' | 'handleCreateSpace' | 'handleCreateCustomWorktree' | 'handleMobileDraftPickerChange'>;
@@ -132,7 +133,7 @@ export function renderComposerForm({
     const {
         isBtwActive, claimComposer, messageSelectionActive, currentSessionId,
         currentSessionDirectoryForSync, currentDirectory, newSessionDraftOpen, inputMode,
-        btwComposerSessionId, isBtwPanelVisible, hasPendingPermission, btwPanel, chatDraftIdentity, canEdit,
+        btwComposerSessionId, isBtwPanelVisible, hasPendingPermission, btwPanel, chatDraftIdentity, draftStarter, canEdit,
     } = sessionScope;
     const { handleExitBtw } = sessionLifecycle;
     const { isPromptHistorySearchOpen, historyValues } = draftHistory;
@@ -141,7 +142,7 @@ export function renderComposerForm({
         handleDictationSendStart, handleDictationActiveChange,
     } = mobileActions;
     const { attachMobileCommentRef } = inlineContext;
-    const { handlePrimaryAction, handlePresetChipSubmit } = sendActions;
+    const { handlePrimaryAction } = sendActions;
     const { isDesktopExpanded, isMobileExpanded, isComposerExpanded } = expansion;
     const {
         isMobile, inputBarOffset, currentTheme, chatInputRadius, hasHardwareKeyboard,
@@ -170,6 +171,20 @@ export function renderComposerForm({
     const { isVSCode } = runtime;
     const { trackerPickers, guestAttachItems, openGuestAttach } = referenceActions;
     const { composerTopRows, contextChips, mobileModelAgentRow, linkedReferenceChips, predictionText, applyPrediction } = rows;
+    const starterChip = draftStarter && chatDraftIdentity ? (
+        <div className="flex pt-2">
+            <button
+                type="button"
+                className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-border bg-muted/50 px-2.5 py-1 typography-ui-label hover:bg-muted"
+                aria-label={`${t('chat.draftStarters.remove')} ${draftStarter.label}`}
+                onClick={() => useInputStore.getState().setDraftStarter(chatDraftIdentity, null)}
+            >
+                <Icon name={draftStarter.icon} className="size-4 shrink-0" />
+                <span className="truncate">{draftStarter.label}</span>
+                <Icon name="close" className="size-3.5 shrink-0 text-muted-foreground" />
+            </button>
+        </div>
+    ) : null;
     const { handlePickLocalFiles } = filePicker;
     const { openGitHubPicker, repositoryProvider } = referencePicker;
     const {
@@ -303,6 +318,7 @@ export function renderComposerForm({
                         attachments={(
                             <div className="px-3 pt-1">
                                 <AttachedFilesList draftIdentity={chatDraftIdentity} onShowPopup={handleShowAttachmentPreview} className="pt-2" />
+                                {starterChip}
                                 {linkedReferenceChips}
                                 {contextChips}
                             </div>
@@ -421,6 +437,7 @@ export function renderComposerForm({
                         {composerTopRows}
                         <div className="flex items-center gap-1 px-3 pt-1 flex-wrap relative z-10">
                             <AttachedFilesList draftIdentity={chatDraftIdentity} onShowPopup={handleShowAttachmentPreview} className="pt-2" />
+                            {starterChip}
                             {!isBtwActive ? linkedReferenceChips : null}
                             {contextChips}
                             <AttachedVSCodeFileChips draftIdentity={chatDraftIdentity} onShowPopup={handleShowAttachmentPreview} />
@@ -590,7 +607,6 @@ export function renderComposerForm({
             </div>
             {showDesktopDraftPresentation && selectedDraftProject && selectedDraftProject.kind !== 'chat' ? (
                 <DraftPresetChips
-                    onSubmit={handlePresetChipSubmit}
                     className={cn('chat-input-column mt-4', draftPresentationClassName)}
                 />
             ) : null}

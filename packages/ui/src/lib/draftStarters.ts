@@ -8,6 +8,13 @@ export type DraftStarterRef = {
     name: string;
 };
 
+export type DraftStarterPrompt = {
+    ref: DraftStarterRef;
+    label: string;
+    icon: IconName;
+    submitText: string;
+};
+
 type BuiltInStarter = {
     name: string;
     icon: IconName;

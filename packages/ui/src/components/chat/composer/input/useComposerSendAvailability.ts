@@ -16,7 +16,7 @@ type Dependencies = {
     language: Pick<ReturnType<typeof useComposerLanguage>, 'linkedReferences'>;
     draftText: Pick<ReturnType<typeof useComposerDraftText>, 'hasText' | 'composerText'>;
     editorState: Pick<ReturnType<typeof useComposerEditorState>, 'composerRef'>;
-    sessionScope: Pick<ReturnType<typeof useComposerSessionScope>, 'attachedFiles' | 'isBtwActive' | 'currentSessionId' | 'btwPanel'>;
+    sessionScope: Pick<ReturnType<typeof useComposerSessionScope>, 'attachedFiles' | 'draftStarter' | 'isBtwActive' | 'currentSessionId' | 'btwPanel'>;
     inlineContext: Pick<ReturnType<typeof useComposerInlineContext>, 'hasDrafts'>;
     queueState: Pick<ReturnType<typeof useComposerQueueState>, 'queuedMessages'>;
     sessionLifecycle: Pick<ReturnType<typeof useComposerSessionLifecycle>, 'sessionPhase'>;
@@ -30,7 +30,7 @@ export function useComposerSendAvailability({
     const sideChatDraft = useSideChatDraft();
     const { hasText, composerText } = draftText;
     const { composerRef } = editorState;
-    const { attachedFiles, isBtwActive, currentSessionId, btwPanel } = sessionScope;
+    const { attachedFiles, draftStarter, isBtwActive, currentSessionId, btwPanel } = sessionScope;
     const { hasDrafts } = inlineContext;
     const { queuedMessages } = queueState;
     const { sessionPhase } = sessionLifecycle;
@@ -40,7 +40,8 @@ export function useComposerSendAvailability({
     // only one of those chips is not empty and has to be sendable on its own.
     // BTW sends strip every reference, so the gate stays out of BTW.
     const hasLinkedReferences = linkedReferences.length > 0;
-    const hasContent = hasText || attachedFiles.length > 0 || hasDrafts || (!isBtwActive && hasLinkedReferences);
+    const hasAttachments = Boolean(draftStarter) || attachedFiles.length > 0 || hasDrafts || (!isBtwActive && hasLinkedReferences);
+    const hasContent = hasText || hasAttachments;
 
     const composerQueuedMessages = selectComposerQueue(queuedMessages);
 
@@ -60,9 +61,9 @@ export function useComposerSendAvailability({
         const currentMessage = composerRef.current?.getValue() ?? composerText.get();
         return {
             message: currentMessage,
-            hasContent: currentMessage.trim().length > 0 || attachedFiles.length > 0 || hasDrafts || (!isBtwActive && hasLinkedReferences),
+            hasContent: currentMessage.trim().length > 0 || hasAttachments,
         };
-    }, [attachedFiles.length, composerText, hasDrafts, composerRef, hasLinkedReferences, isBtwActive]);
+    }, [composerText, composerRef, hasAttachments]);
 
     return {
         getCurrentInputSnapshot, pendingFirstSend,

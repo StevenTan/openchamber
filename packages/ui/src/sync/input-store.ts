@@ -6,6 +6,7 @@ import type { AttachedFile } from "@/stores/types/sessionTypes"
 import type { InlineCommentDraftTarget } from "@/stores/useInlineCommentDraftStore"
 import { HeicConversionError, prepareAttachmentFiles, isDocumentAttachmentFilename } from "./attachment-files"
 import { getChatDraftIdentityKey, subscribeChatDraftDeletion, type ChatDraftIdentity } from "@/lib/chatDraftPersistence"
+import type { DraftStarterPrompt } from "@/lib/draftStarters"
 import { pathForDroppedFile } from "@/lib/desktop"
 import { attachmentBasename } from "@/lib/attachmentIdentity"
 import { formatFileSize } from "@/lib/fileSize"
@@ -221,7 +222,7 @@ export type InputState = {
   consumePendingSessionRestore: (sessionId: string) => string | null
   pendingSyntheticParts: SyntheticContextPart[] | null
   pinnedSyntheticParts: Map<string, SyntheticContextPart[]>
-  pendingPresetSubmit: { text: string; type: "command" | "skill" } | null
+  draftStarters: Map<string, DraftStarterPrompt>
   pendingDraftSubmit: { draftId: number; text: string } | null
   pendingGuestIssue: AttachIssueRequest | null
   pendingBtwComposerRequest: PendingBtwComposerRequest | null
@@ -237,8 +238,7 @@ export type InputState = {
 
   setPendingInputText: (text: string | null, mode?: PendingInputMode, target?: string | null) => void
   consumePendingInputText: (target?: string | null) => { text: string; mode: PendingInputMode } | null
-  requestPresetSubmit: (text: string, type: "command" | "skill") => void
-  consumePendingPresetSubmit: () => { text: string; type: "command" | "skill" } | null
+  setDraftStarter: (target: ChatDraftIdentity, starter: DraftStarterPrompt | null) => void
   requestDraftSubmit: (draftId: number, text: string) => void
   consumePendingDraftSubmit: (draftId: number | null) => string | null
   setPendingGuestIssue: (issue: AttachIssueRequest | null) => void
@@ -292,7 +292,7 @@ export const useInputStore = create<InputState>()((set, get) => ({
   },
   pendingSyntheticParts: null,
   pinnedSyntheticParts: new Map(),
-  pendingPresetSubmit: null,
+  draftStarters: new Map(),
   pendingDraftSubmit: null,
   pendingGuestIssue: null,
   pendingBtwComposerRequest: null,
@@ -350,13 +350,12 @@ export const useInputStore = create<InputState>()((set, get) => ({
     return { text: pendingInputText, mode: pendingInputMode }
   },
 
-  requestPresetSubmit: (text, type) => set({ pendingPresetSubmit: { text, type } }),
-
-  consumePendingPresetSubmit: () => {
-    const { pendingPresetSubmit } = get()
-    if (pendingPresetSubmit === null) return null
-    set({ pendingPresetSubmit: null })
-    return pendingPresetSubmit
+  setDraftStarter: (target, starter) => {
+    const key = getChatDraftIdentityKey(target)
+    const draftStarters = new Map(get().draftStarters)
+    if (starter) draftStarters.set(key, starter)
+    else draftStarters.delete(key)
+    set({ draftStarters })
   },
 
   requestDraftSubmit: (draftId, text) => set({ pendingDraftSubmit: { draftId, text } }),
@@ -588,4 +587,5 @@ export const useDraftAttachedFiles = (target: ChatDraftIdentity | null | undefin
 subscribeChatDraftDeletion((identity) => {
   useInputStore.getState().consumeComposerFocus(identity)
   useInputStore.getState().setAttachedFiles([], identity)
+  useInputStore.getState().setDraftStarter(identity, null)
 })

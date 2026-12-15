@@ -156,7 +156,13 @@ export function useComposerDraft(options: ComposerDraftOptions): ComposerDraftCo
                 : previous.sessionId === identity.sessionId);
         const carriesText = sameDraftMoved && outgoing.text.length > 0;
         if (sameDraftMoved) {
-            useInputStore.getState().moveAttachedFiles(previous, identity);
+            const input = useInputStore.getState();
+            input.moveAttachedFiles(previous, identity);
+            const starter = previousKey && input.draftStarters.get(previousKey);
+            if (starter) {
+                input.setDraftStarter(previous, null);
+                input.setDraftStarter(identity, starter);
+            }
             useLinkedReferenceDrafts.getState().move(previous, identity);
         }
         if (carriesText && previousKey) {

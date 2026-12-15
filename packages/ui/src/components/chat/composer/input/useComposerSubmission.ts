@@ -73,7 +73,7 @@ type Dependencies = {
     sending: Pick<ReturnType<typeof useSessionUIStore.getState>, 'sendMessage'>;
     inlineContext: Pick<ReturnType<typeof useComposerInlineContext>, 'isMobileCommentOpen' | 'hasDrafts' | 'inlineDraftTarget' | 'consumeDrafts'>;
     sendAvailability: Pick<ReturnType<typeof useComposerSendAvailability>, 'pendingFirstSend' | 'composerQueuedMessages' | 'getCurrentInputSnapshot' | 'hasQueuedMessages' | 'hasLinkedReferences'>;
-    sessionScope: Pick<ReturnType<typeof useComposerSessionScope>, 'isBtwActive' | 'currentSessionId' | 'btwPanel' | 'newSessionDraftOpen' | 'newSessionDraft' | 'btwDirectory' | 'currentSessionDirectoryForSync' | 'currentDirectory' | 'attachedFiles' | 'inputMode' | 'btwSessionId' | 'activeRuntimeKey' | 'chatDraftIdentity' | 'immediateBtwSubmitRef' | 'sendHeldByMissingFolder' | 'setReviewDialogOpen' | 'consumePendingSyntheticParts' | 'isPromotedBtwSession' | 'projectActionsRef' | 'clearAttachedFiles' | 'btwComposerSessionId' | 'sessionFolder' | 'isSideChat'>;
+    sessionScope: Pick<ReturnType<typeof useComposerSessionScope>, 'isBtwActive' | 'currentSessionId' | 'btwPanel' | 'newSessionDraftOpen' | 'newSessionDraft' | 'btwDirectory' | 'currentSessionDirectoryForSync' | 'currentDirectory' | 'attachedFiles' | 'draftStarter' | 'inputMode' | 'btwSessionId' | 'activeRuntimeKey' | 'chatDraftIdentity' | 'immediateBtwSubmitRef' | 'sendHeldByMissingFolder' | 'setReviewDialogOpen' | 'consumePendingSyntheticParts' | 'isPromotedBtwSession' | 'projectActionsRef' | 'clearAttachedFiles' | 'btwComposerSessionId' | 'sessionFolder' | 'isSideChat'>;
     parallelRun: Pick<ReturnType<typeof useComposerParallelRun>, 'parallel'>;
     sessionLifecycle: Pick<ReturnType<typeof useComposerSessionLifecycle>, 'sessionPhase' | 'autoReviewRunning'>;
     queueState: Pick<ReturnType<typeof useComposerQueueState>, 'messageQueueTarget' | 'takeForSend'>;
@@ -107,7 +107,7 @@ export function useComposerSubmission({
     const { pendingFirstSend, composerQueuedMessages, getCurrentInputSnapshot, hasQueuedMessages, hasLinkedReferences } = sendAvailability;
     const {
         isBtwActive, currentSessionId, btwPanel, newSessionDraftOpen, newSessionDraft, btwDirectory,
-        currentSessionDirectoryForSync, currentDirectory, attachedFiles, inputMode, btwSessionId,
+        currentSessionDirectoryForSync, currentDirectory, attachedFiles, draftStarter, inputMode, btwSessionId,
         activeRuntimeKey, chatDraftIdentity, immediateBtwSubmitRef, sendHeldByMissingFolder,
         setReviewDialogOpen, consumePendingSyntheticParts, isPromotedBtwSession, projectActionsRef,
         clearAttachedFiles, btwComposerSessionId, sessionFolder, isSideChat,
@@ -188,8 +188,15 @@ export function useComposerSubmission({
             return;
         }
 
+        const starter = queuedOnly ? undefined : draftStarter;
+        const submittedText = starter
+            ? [starter.submitText, inputSnapshot.message.trim()].filter(Boolean).join(starter.ref.type === 'command' ? ' ' : '\n')
+            : inputSnapshot.message;
+        const clearStarter = () => {
+            if (starter && chatDraftIdentity) useInputStore.getState().setDraftStarter(chatDraftIdentity, null);
+        };
         let commandPlan = !queuedOnly && inputSnapshot.hasContent
-            ? planLocalSlashCommand(inputSnapshot.message, inputMode, hasDrafts, Boolean(currentSessionId))
+            ? planLocalSlashCommand(submittedText, inputMode, hasDrafts, Boolean(currentSessionId))
             : null;
         if (commandPlan?.kind === 'prompt') {
             const magicCommand = findMagicPromptCommand(commandPlan.command.name);
@@ -236,7 +243,7 @@ export function useComposerSubmission({
         };
 
         const guestRoute = !queuedOnly && !isBtwActive && inputSnapshot.hasContent
-            ? routeGuestSlashCommand(inputSnapshot.message, inputMode, guestCommands)
+            ? routeGuestSlashCommand(submittedText, inputMode, guestCommands)
             : null;
         if (guestRoute) {
             setMessage('');
@@ -247,6 +254,7 @@ export function useComposerSubmission({
             const outcome = await runGuestCommand(guestRoute);
             if (outcome.ok) {
                 if (outcome.item) {
+                    clearStarter();
                     useInputStore.getState().setPendingGuestIssue(outcome.item);
                 } else {
                     restoreComposerText();
@@ -381,7 +389,7 @@ export function useComposerSubmission({
         const historySubmissions = buildChatInputHistorySubmissions({
             inputMode,
             queuedMessages: isServerOwnedMessageQueue() ? [] : queuedMessagesToSend,
-            composerText: inputSnapshot.message,
+            composerText: submittedText,
             composerAttachments: attachedFiles,
             includeComposer: !queuedOnly && inputSnapshot.hasContent,
         });
@@ -420,9 +428,11 @@ export function useComposerSubmission({
         // A page chip whose link the server is still taking goes out with its id.
         const linkedReferencesToSend = await withRegisteredSharedPages(linkedReferences);
 
+        const attachedPrompt = starter && commandPlan?.kind === 'prompt';
+        const composerMessage = attachedPrompt ? inputSnapshot.message : submittedText;
         const outgoing = buildOutgoingMessage({
             queued: queuedMessagesToSend,
-            composerText: !queuedOnly && inputSnapshot.hasContent ? inputSnapshot.message : null,
+            composerText: !queuedOnly && inputSnapshot.hasContent ? composerMessage : null,
             composerAttachments: attachedFiles,
             inlineComments: expandedDrafts,
             syntheticTexts: [
@@ -451,7 +461,7 @@ export function useComposerSubmission({
         let primaryText = outgoing.primaryText;
         const { primaryAttachments, additionalParts, agentMentionName, skillNames } = outgoing;
 
-        if (outgoing.isEmpty) return;
+        if (outgoing.isEmpty && !attachedPrompt) return;
 
         const actionsNote = isBtwActive ? null : planRunningActionsNote(currentSessionId ?? null, collectRunningActions(projectActionsRef.current));
         if (actionsNote?.text) additionalParts.push({ text: actionsNote.text, synthetic: true });
@@ -499,11 +509,14 @@ export function useComposerSubmission({
 
             const command = findMagicPromptCommand(commandName);
             if (command) {
-                const variables = buildCommandVariables(command, argument);
+                const variables = buildCommandVariables(command, attachedPrompt ? primaryText : argument);
                 try {
                     await sessionActions.waitForConnectionOrThrow();
                     const prompts = await loadMagicPrompts(magicPromptDirectory);
-                    const visibleText = prompts.render(command.visiblePrompt, variables.visible);
+                    const prompt = prompts.render(command.visiblePrompt, variables.visible);
+                    const visibleText = attachedPrompt && !command.buildVariables && primaryText
+                        ? `${prompt}\n\n${primaryText}`
+                        : prompt;
                     const instructionsText = prompts.render(command.instructionsPrompt, variables.instructions);
                     scrollToBottom?.();
                     await sendMessage(
@@ -518,6 +531,7 @@ export function useComposerSubmission({
                         inputMode,
                         sendMessageOptions,
                     );
+                    clearStarter();
                     if (currentSessionId) actionsNote?.commit(currentSessionId);
                 } catch (error) {
                     restoreConsumedInput();
@@ -627,6 +641,7 @@ export function useComposerSubmission({
             sendMessageOptions,
         );
         void sendPromise.then(() => {
+            clearStarter();
             if (deferredQuestions.length > 0 && getRuntimeKey() === submitRuntimeKey) {
                 void sessionActions.deferQuestionsAfterSend(deferredQuestions, sent);
             }

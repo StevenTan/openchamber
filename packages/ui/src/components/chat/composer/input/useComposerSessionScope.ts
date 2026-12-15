@@ -196,7 +196,8 @@ export function useComposerSessionScope({
 
     const pendingBtwComposerRequest = useInputStore((s) => s.pendingBtwComposerRequest);
 
-    const pendingPresetSubmit = useInputStore((s) => s.pendingPresetSubmit);
+    const starterKey = newSessionDraftOpen && chatDraftIdentity ? getChatDraftIdentityKey(chatDraftIdentity) : null;
+    const draftStarter = useInputStore((s) => starterKey ? s.draftStarters.get(starterKey) : undefined);
 
     const pendingDraftSubmit = useInputStore((s) => s.pendingDraftSubmit);
 
@@ -245,7 +246,7 @@ export function useComposerSessionScope({
         btwSessionId, isBtwPanelVisible, draftCaretModeRef, immediateBtwSubmitRef, pendingBtwComposerRequest,
         consumePendingBtwComposerRequest, btwDirectory, btwPanel, sendHeldByMissingFolderRef,
         consumePendingSyntheticParts, projectActionsRef, clearAttachedFiles, sendHeldByMissingFolder,
-        setReviewDialogOpen, isPromotedBtwSession, sessionFolder, pendingPresetSubmit, pendingDraftSubmit,
+        setReviewDialogOpen, isPromotedBtwSession, sessionFolder, draftStarter, pendingDraftSubmit,
         clearAbortPrompt, abortCurrentOperation, pickSessionAgent, addAttachedFile, setPendingInputText,
         pendingGuestIssue, consumePendingGuestIssue, pendingComposerReferenceCount, setNewSessionDraftTarget,
         hasPendingForm, trustPausedDirectory, currentManagementSessionId, draftPermissionMode,

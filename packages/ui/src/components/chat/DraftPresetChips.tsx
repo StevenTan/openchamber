@@ -33,11 +33,19 @@ import {
     type PinnableItem,
 } from './useDraftStarters';
 import { StarterPickerList, type OverflowActions } from './DraftStarterPickerList';
+import { useInputStore } from '@/sync/input-store';
 
 type DraftPresetChipsProps = {
-    onSubmit: (starter: ResolvedStarter) => void;
     className?: string;
 };
+
+function selectStarter(starter: ResolvedStarter) {
+    const input = useInputStore.getState();
+    const target = input.composerAddress?.attachments;
+    if (!target) return;
+    input.setDraftStarter(target, starter);
+    input.requestComposerFocus(target);
+}
 
 const TRASH_DROPPABLE_ID = '__draft-starter-trash__';
 
@@ -50,12 +58,11 @@ const CHIP_CLASS =
 
 const SortableChip: React.FC<{
     item: ResolvedStarter;
-    onSubmit: (starter: ResolvedStarter) => void;
     onRemove: () => void;
     onToggleShared?: () => void;
     hideRemove?: boolean;
     overflowed?: boolean;
-}> = ({ item, onSubmit, onRemove, onToggleShared, hideRemove, overflowed }) => {
+}> = ({ item, onRemove, onToggleShared, hideRemove, overflowed }) => {
     const { t } = useI18n();
     const { currentTheme } = useThemeSystem();
     const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: item.id, disabled: overflowed });
@@ -78,7 +85,7 @@ const SortableChip: React.FC<{
                         type="button"
                         {...attributes}
                         {...listeners}
-                        onClick={() => onSubmit(item)}
+                        onClick={() => selectStarter(item)}
                         className={CHIP_CLASS}
                     >
                         <Icon name={item.icon} className="size-4 shrink-0" />
@@ -125,18 +132,16 @@ const SortableChip: React.FC<{
 
 const StarterGroup: React.FC<{
     items: ResolvedStarter[];
-    onSubmit: (starter: ResolvedStarter) => void;
     onRemove: (item: ResolvedStarter) => void;
     onToggleShared?: (item: ResolvedStarter) => void;
     hideRemove?: boolean;
     overflowedIds: ReadonlySet<string>;
-}> = ({ items, onSubmit, onRemove, onToggleShared, hideRemove, overflowedIds }) => (
+}> = ({ items, onRemove, onToggleShared, hideRemove, overflowedIds }) => (
     <SortableContext items={items.filter((i) => !overflowedIds.has(i.id)).map((i) => i.id)} strategy={rectSortingStrategy}>
         {items.map((item) => (
             <SortableChip
                 key={item.id}
                 item={item}
-                onSubmit={onSubmit}
                 onRemove={() => onRemove(item)}
                 onToggleShared={onToggleShared ? () => onToggleShared(item) : undefined}
                 hideRemove={hideRemove}
@@ -219,7 +224,7 @@ const AddStarterPicker: React.FC<{
     );
 };
 
-const DraftPresetChipsContent: React.FC<DraftPresetChipsProps> = ({ onSubmit, className }) => {
+const DraftPresetChipsContent: React.FC<DraftPresetChipsProps> = ({ className }) => {
     const { global, project, pinnable, ensureLoaded, addStarter, removeStarter, reorder, shareStarter, unshareStarter } = useDraftStarters();
     const { isMobile } = useDeviceInfo();
     const [isDragging, setIsDragging] = React.useState(false);
@@ -254,7 +259,7 @@ const DraftPresetChipsContent: React.FC<DraftPresetChipsProps> = ({ onSubmit, cl
     const overflow = fitCount === null ? [] : starters.slice(fitCount);
     const overflowedIds = new Set(overflow.map((item) => item.id));
     const overflowActions: OverflowActions = {
-        onRun: onSubmit,
+        onRun: selectStarter,
         onRemove: (starter) => removeStarter(starter.group, starter.ref),
         onToggleShared: (starter) => (starter.shared ? unshareStarter(starter.ref) : shareStarter(starter.ref)),
         moveToFrontTarget: (starter) => moveToFrontTarget(starter, starter.group === 'project' ? project : global),
@@ -308,7 +313,6 @@ const DraftPresetChipsContent: React.FC<DraftPresetChipsProps> = ({ onSubmit, cl
                 {global.length > 0 ? (
                     <StarterGroup
                         items={global}
-                        onSubmit={onSubmit}
                         onRemove={(item) => removeStarter('global', item.ref)}
                         hideRemove={isMobile}
                         overflowedIds={overflowedIds}
@@ -317,7 +321,6 @@ const DraftPresetChipsContent: React.FC<DraftPresetChipsProps> = ({ onSubmit, cl
                 {project.length > 0 ? (
                     <StarterGroup
                         items={project}
-                        onSubmit={onSubmit}
                         onRemove={(item) => removeStarter('project', item.ref)}
                         onToggleShared={(item) => (item.shared ? unshareStarter(item.ref) : shareStarter(item.ref))}
                         hideRemove={isMobile}

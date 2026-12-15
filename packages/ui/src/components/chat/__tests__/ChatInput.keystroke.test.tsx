@@ -122,6 +122,7 @@ Object.assign(globalThis, {
 spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
   const path = new URL(input instanceof Request ? input.url : input.toString(), 'http://localhost/').pathname;
   if (path === '/api/config/settings') return Response.json({ projects: [{ id: 'project', path: '/workspace' }] });
+  if (path === '/api/magic-prompts') return Response.json({ version: 1, overrides: { 'session.review.visible': 'Review this workspace.' } });
   if (path.endsWith('/location')) {
     return Response.json({ directory: '/workspace', project: { id: 'project', directory: '/workspace', canonical: '/workspace' } });
   }
@@ -539,6 +540,34 @@ const typeKeys = (view: CodeMirrorView, text: string) => {
     view.dispatch({ changes: { from: end, insert: char }, selection: { anchor: end + 1 }, userEvent: 'input.type' });
   }
 };
+
+test('a starter waits for Enter and sends the latest draft with its prompt once', async () => {
+  const sent: string[] = [];
+  const { sendMessage } = useSessionUIStore.getState();
+  const { currentProviderId, currentModelId, isConnected } = useConfigStore.getState();
+  useSessionUIStore.setState({ sendMessage: async (content: string) => { sent.push(content); } });
+  try {
+    await countComposerRenders('draft', async (view) => {
+      await act(async () => { useConfigStore.setState({ currentProviderId: 'provider', currentModelId: 'model', isConnected: true }); });
+      const review = Array.from(document.querySelectorAll('button')).find((button) => button.textContent === 'Review my changes');
+      if (!review) throw new Error('Review starter missing');
+      await act(async () => { view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: 'check' } }); });
+      await act(async () => { review.click(); });
+      expect(sent).toEqual([]);
+      expect(view.state.doc.toString()).toBe('check');
+      await act(async () => {
+        typeKeys(view, ' docs');
+        view.contentDOM.dispatchEvent(keyEvent('Enter'));
+      });
+      await flushFrames();
+      expect(sent).toEqual(['Review this workspace.\n\ncheck docs']);
+      expect(view.state.doc.toString()).toBe('');
+    });
+  } finally {
+    useSessionUIStore.setState({ sendMessage });
+    useConfigStore.setState({ currentProviderId, currentModelId, isConnected });
+  }
+});
 
 test('Enter pressed right after the last key sends the whole text', async () => {
   const sent: string[] = [];
