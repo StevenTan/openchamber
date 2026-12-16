@@ -47,6 +47,17 @@ function generationUsage(data: Uint8Array) {
   return { tokens, context, ...modelID && { modelID } };
 }
 
+export function shouldCompactAntigravity(dbPath: string): boolean {
+  if (!existsSync(dbPath)) return false;
+  const db = new DatabaseSync(dbPath, { readOnly: true });
+  try {
+    const row = db.prepare('SELECT data FROM gen_metadata ORDER BY idx DESC LIMIT 1').get();
+    if (!row) return false;
+    const { context, tokens } = generationUsage(metadataBytes.parse(row.data));
+    return context.limit > 0 && context.used + tokens.output + tokens.reasoning >= context.limit * 0.8;
+  } finally { db.close(); }
+}
+
 export function readAntigravityUsage(dbPath: string, previous?: { inputIndex: number; tokens: AcpTokenUsage }) {
   if (!existsSync(dbPath)) return undefined;
   const db = new DatabaseSync(dbPath, { readOnly: true });

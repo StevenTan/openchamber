@@ -15,6 +15,13 @@ import { createMessageId } from '../dispatch-results/runtime.js';
 import type { ConversationContext } from './conversation-delivery.js';
 import { conversationContext } from './prompt-schema.js';
 
+function completedParts(message: MessageRecord, completed: number) {
+  const { sessionID } = message.info;
+  return message.parts.flatMap((part): SyncEvent[] => (part.type === 'text' || part.type === 'reasoning') && part.time?.end === undefined
+    ? [{ type: 'message.part.updated', properties: { sessionID, part: { ...part, time: { start: part.time?.start ?? message.info.time.created, end: completed } } } }]
+    : []);
+}
+
 export function createConversationRuntime(store: ConversationStorage, notify: (events: SyncEvent[], directory: string) => void = () => {}, statusChanged: (id: string, status: SessionStatus) => void = () => {}, userInput: (id: string, directory: string) => void = () => {}, observe?: (event: SyncEvent, owner?: string) => void) {
   const activity = new Map<string, SessionStatus>();
   const owners = new Map<string, { messageID?: string; turnID?: string }>();
@@ -49,6 +56,7 @@ export function createConversationRuntime(store: ConversationStorage, notify: (e
       const previousID = owners.get(info.sessionID)?.messageID;
       const previous = previousID ? store.message(info.sessionID, previousID) : undefined;
       publish([
+        ...info.role === 'compaction' && previous?.info.role === 'assistant' ? completedParts(previous, info.time.created) : [],
         ...previous?.info.role === 'assistant' && !previous.info.time.completed ? [{ type: 'message.updated' as const, properties: { info: { ...previous.info, finish: 'stop' as const, time: { ...previous.info.time, completed: info.time.created } } } }] : [],
         { type: 'message.updated', properties: { info } },
         { type: 'session.status', properties: { sessionID: info.sessionID, status: { type: 'busy' }, turnStart: { id: turnID, at: started, source: 'live' } } },
@@ -63,9 +71,7 @@ export function createConversationRuntime(store: ConversationStorage, notify: (e
         ? { ...message.info, status: result.outcome === 'succeeded' ? 'completed' : 'failed', ...error && { error } }
         : { ...message.info, ...tokens && { tokens }, time: { ...message.info.time, completed }, finish: result.outcome === 'succeeded' ? 'stop' : 'error', ...error && { error } };
       publish([
-        ...message.parts.flatMap((part): SyncEvent[] => (part.type === 'text' || part.type === 'reasoning') && part.time?.end === undefined
-          ? [{ type: 'message.part.updated', properties: { sessionID, part: { ...part, time: { start: part.time?.start ?? message.info.time.created, end: completed } } } }]
-          : []),
+        ...completedParts(message, completed),
         { type: 'message.updated', properties: { info } },
         { type: 'session.status', properties: { sessionID, status: { type: 'idle' } } },
         { type: 'session.idle', properties: { sessionID, outcome: result.outcome } },

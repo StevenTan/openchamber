@@ -30,6 +30,21 @@ message, so live events and history reads expose the same lifecycle.
 The native input count determines whether the operation advances the host's
 native index, including when the CLI exits with an error.
 
+Antigravity keeps its native compaction threshold. At 80% of the ceiling recorded
+in the latest generation, the managed PreInvocation hook ends the ACP prompt
+between model calls and signals the host through a per-conversation marker.
+Both hook termination and a final answer report `end_turn`. Only the marker
+requests a continuation. The host compacts the same native session, reloads
+it and continues within the original turn, keeping one busy interval and one
+user message. When steering arrives during mid-turn compaction, the first
+steering input carries the refreshed instructions in place of the internal
+continuation. Additional inputs follow in order within the same turn.
+A final answer that reaches the threshold triggers compaction alone. Internal
+inputs use their reply IDs so forks can remap them from the visible history.
+The checkpoint retains instruction keys for removal notices and clears their
+fingerprints. The next prompt carries the full current instruction set.
+Later prompts carry changes and removals.
+
 ## Contracts
 
 Antigravity batch deletion uses the catalog's parent and linked-chat relationships
@@ -186,8 +201,8 @@ worker; removing a released session uses the stored record directly.
   and interaction behavior. Current tool definitions supply invocation names and schemas. Native
   default prompt components remain excluded. The server build copies the prompt
   as a runtime text asset. Project rules, the skill catalog and host instructions
-  are named context entries before the first user input. Later inputs carry only
-  changed entries and explicit removals. Initial and updated values share the
+  are named context entries before the first user input and after compaction.
+  Initial and updated values share the
   same message role. Instruction fingerprints follow native input positions so
   forks and rewinds compare against the retained history.
 - Each native session receives an opaque MCP credential. HTTP headers identify

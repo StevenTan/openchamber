@@ -116,16 +116,22 @@ const connection = new AgentSideConnection(client => ({
       await client.sessionUpdate({ sessionId: input.sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } } });
       return { stopReason: 'end_turn', usage };
     }
-    if (text === 'usage') {
+    const threshold = command === 'compact between calls' || command === 'compact after answer';
+    const continuation = command?.startsWith('Continue the unfinished user request');
+    if (command === 'usage' || threshold || continuation) {
       await client.sessionUpdate({ sessionId: input.sessionId, update: { sessionUpdate: 'usage_update', used: 32, size: 128 } });
       mkdirSync(path.dirname(usagePath), { recursive: true });
       const db = new DatabaseSync(usagePath);
       db.exec('CREATE TABLE IF NOT EXISTS gen_metadata (idx INTEGER PRIMARY KEY, data BLOB); CREATE TABLE IF NOT EXISTS steps (idx INTEGER PRIMARY KEY, step_type INTEGER, metadata BLOB)');
       for (const [index, start] of boundaries.entries()) db.prepare('INSERT OR IGNORE INTO steps VALUES (?, 14, ?)').run(index, Uint8Array.from([162, 1, 2, 24, start]));
       const name = Buffer.from(selectedModels.get(input.sessionId) ?? 'fixture');
-      const chat = [34, 10, 16, 5, 24, 4, 32, 2, 40, 23, 72, 2, 74, 4, 82, 2, 32, 64, 154, 1, name.length, ...name];
+      const chat = [34, 10, 16, threshold ? 51 : 5, 24, 4, 32, 2, 40, 23, 72, 2, 74, 4, 82, 2, 32, threshold ? 100 : 64, 154, 1, name.length, ...name];
       db.prepare('INSERT INTO gen_metadata VALUES (?, ?)').run(generation, Uint8Array.from([10, chat.length, ...chat]));
       db.close();
+      if (command === 'compact between calls') {
+        await fs.writeFile(`${usagePath}.compact`, '');
+        return { stopReason: 'end_turn' };
+      }
       await client.sessionUpdate({ sessionId: input.sessionId, update: { sessionUpdate: 'tool_call', toolCallId: 'read', title: 'Read file', status: 'in_progress' } });
     }
     const waiting = command?.split('\n\n').at(-1) === 'working' ? new Promise(resolve => { pending.set(input.sessionId, resolve); }) : undefined;

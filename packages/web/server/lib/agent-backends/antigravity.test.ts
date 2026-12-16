@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import type { AcpConversationEvent } from '@openchamber/sdk/agent-backends';
 import { acpSession } from '@openchamber/sdk/conversations/antigravity';
 import { createAntigravityBackend } from './antigravity.js';
+import { copyAntigravityHistory } from './antigravity-fork.js';
 import { createBackendMcpIdentity } from './mcp-identity.js';
 import { EventEmitter, once } from 'node:events';
 import { createAgentBackendHost } from './host.js';
@@ -430,6 +431,72 @@ test('ACP sessions retain streamed history and admit an async answer during a ru
     assert.equal(failedReply?.info.role === 'assistant' && failedReply.info.finish, 'error');
   }
   assert.equal(events.filter(event => event.type === 'session.error').length, 4);
+});
+
+test('automatic compaction continues only unfinished work and refreshes instructions within the turn', async t => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'openchamber-compact-'));
+  cleanups.push(() => fs.rm(directory, { recursive: true, force: true }));
+  const storage = createConversationStorage(directory);
+  cleanups.push(async () => storage.close());
+  const executable = path.join(directory, 'agy');
+  const source = fileURLToPath(new URL('./antigravity.fixture.mjs', import.meta.url));
+  await fs.writeFile(executable, `#!/bin/sh\nexec "${process.execPath}" "${source}" "$@"\n`, { mode: 0o700 });
+  const events: import('@openchamber/sdk/conversations/events').SyncEvent[] = [];
+  const progress = new EventEmitter();
+  const backend = createAntigravityBackend({
+    runtime: createConversationRuntime(storage, batch => {
+      events.push(...batch);
+      for (const event of batch) {
+        if (event.type === 'message.updated' && event.properties.info.role === 'compaction' && event.properties.info.status === 'running') progress.emit('compacting');
+      }
+    }), storage, dataDir: directory,
+    initializeSession: async () => {}, readInstructions: async () => [{ key: 'project', text: 'Keep this rule' }],
+    turnDiffs: createTurnDiffRuntime(directory, storage, () => false), environment: () => process.env,
+    mcpServers: () => [], reassignSession: () => {}, publish: () => {}, publishForm: () => {},
+  });
+  cleanups.push(() => backend.close());
+  await backend.configure({ binary: executable });
+  const auto = await backend.create(directory, 'Auto');
+  const start = events.length;
+  await backend.send(auto.id, { id: 'msg_mid', text: 'compact between calls', files: [], context: [] });
+  await backend.wait(auto.id, t.signal);
+  const messages = (await backend.messages(auto.id, { order: 'asc' })).items;
+  assert.deepEqual(messages.map(item => item.info.role), ['user', 'assistant', 'compaction', 'assistant']);
+  const checkpoint = messages[2]?.info;
+  assert.ok(checkpoint?.role === 'compaction' && checkpoint.reason === 'auto' && checkpoint.status === 'completed');
+  assert.match(messages[3]?.parts.find(part => part.type === 'text')?.text ?? '', /Keep this rule/);
+  assert.equal(events.slice(start).filter(event => event.type === 'session.idle').length, 1);
+  assert.deepEqual((await backend.turn(auto.id, 'msg_mid'))?.inputs.map(input => input.nativeIndex), [0, 1, 2]);
+
+  await backend.send(auto.id, { id: 'msg_end', text: 'compact after answer', files: [], context: [] });
+  await backend.wait(auto.id, t.signal);
+  const final = (await backend.messages(auto.id, { order: 'asc' })).items.slice(messages.length);
+  assert.deepEqual(final.map(item => item.info.role), ['user', 'assistant', 'compaction']);
+  const answer = final[1]?.parts.find(part => part.type === 'text');
+  assert.equal(answer?.text, 'compact after answer');
+  assert.ok(answer?.time?.end);
+  await backend.send(auto.id, { id: 'msg_next', text: 'usage', files: [], context: [] });
+  await backend.wait(auto.id, t.signal);
+  const next = (await backend.messages(auto.id, { order: 'asc' })).items.at(-1);
+  assert.match(next?.parts.find(part => part.type === 'text')?.text ?? '', /Keep this rule/);
+  const forkID = 'ses_ag_compaction_fork';
+  copyAntigravityHistory(storage, auto.id, forkID, path.join(directory, 'fork.db'));
+  assert.deepEqual(storage.messages(forkID, { order: 'asc' }).items.map(item => item.info.role),
+    storage.messages(auto.id, { order: 'asc' }).items.map(item => item.info.role));
+
+  const steered = await backend.create(directory, 'Steer');
+  const compacting = once(progress, 'compacting', { signal: t.signal });
+  const before = events.length;
+  await backend.send(steered.id, { id: 'msg_run', text: 'compact between calls', files: [], context: [] });
+  await compacting;
+  await backend.send(steered.id, { id: 'msg_change', text: 'usage', files: [], context: [] });
+  await backend.wait(steered.id, t.signal);
+  const history = (await backend.messages(steered.id, { order: 'asc' })).items;
+  assert.deepEqual(history.map(item => item.info.role), ['user', 'assistant', 'compaction', 'user', 'assistant']);
+  assert.equal(history[3]?.info.id, 'msg_change');
+  assert.match(history[4]?.parts.find(part => part.type === 'text')?.text ?? '', /Keep this rule[\s\S]*usage$/);
+  assert.equal((await backend.turn(steered.id, 'msg_run'))?.inputs.at(-1)?.id, 'msg_change');
+  assert.equal(events.slice(before).filter(event => event.type === 'session.idle').length, 1);
 });
 
 test('Antigravity keeps five recent idle workers and retains running sessions until completion', { timeout: 15_000 }, async context => {
