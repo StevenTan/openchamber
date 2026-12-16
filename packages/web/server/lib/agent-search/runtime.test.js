@@ -75,6 +75,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  vi.unstubAllGlobals();
   await cleanupPlugin();
   cleanupPlugin = undefined;
   await new Promise(resolve => server.close(resolve));
@@ -149,6 +150,30 @@ it('uses the invoking model and reads credentials and model URL at call time', a
   ] });
   await tool.execute({ search_query: [{ q: 'docs' }] }, invocation());
   expect(requests[0]).toMatchObject({ model: 'chat-model', path: '/v1/model/alpha/search', authorization: 'Bearer updated-key' });
+});
+
+it('resolves the active ChatGPT login for each Codex search and follow-up', async () => {
+  const baseURL = 'https://chatgpt.com/backend-api/codex';
+  provider = { id: 'openai', integrationID: 'openai', settings: { baseURL }, headers: { 'chatgpt-account-id': 'workspace' } };
+  context.session.context.mockResolvedValue([
+    { id: 'message', type: 'assistant', model: { providerID: 'openai', id: 'chat-model' }, content: [] },
+  ]);
+  context.integration = { connection: {
+    active: vi.fn(async id => ({ id, type: 'credential' })),
+    resolve: vi.fn().mockResolvedValueOnce({ type: 'oauth', access: 'first' }).mockResolvedValueOnce({ type: 'oauth', access: 'second' }),
+  } };
+  const fetcher = vi.fn(async () => Response.json(backendResponse));
+  vi.stubGlobal('fetch', fetcher);
+  const result = await tool.execute({ search_query: [{ q: 'docs' }] }, invocation());
+  expect(result.content).toBe(backendResponse.output);
+  await tool.execute({ open: [{ ref_id: 'turn0search0' }] }, invocation());
+  expect(context.integration.connection.active).toHaveBeenCalledWith('openai');
+  expect(fetcher.mock.calls.map(([url, init]) => [
+    url.href, init.headers.get('Authorization'), init.headers.get('chatgpt-account-id'), JSON.parse(init.body).model,
+  ])).toEqual([
+    [baseURL + '/alpha/search', 'Bearer first', 'workspace', 'chat-model'],
+    [baseURL + '/alpha/search', 'Bearer second', 'workspace', 'chat-model'],
+  ]);
 });
 
 it('takes search settings and the output budget from plugin configuration', async () => {

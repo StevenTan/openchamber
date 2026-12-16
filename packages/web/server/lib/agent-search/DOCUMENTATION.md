@@ -24,6 +24,9 @@ connected server's plugin. External OpenCode and VS Code own their plugins.
 - Calls use the invoking assistant's model and the provider's current
   credentials and headers. Model `baseURL` takes precedence over provider
   `baseURL`; requests use `<baseURL>/alpha/search`.
+  For ChatGPT sign-in, the OpenAI provider supplies the Codex endpoint and
+  account header. Each search resolves the active connection through OpenCode,
+  which owns token refresh. Custom endpoints use the configured API key.
 - Backend references use `openchamber_<sessionID>`. Sessions cannot share
   search reference state. The native provider API has no session context and
   uses a fresh identifier and the default model for each call.
