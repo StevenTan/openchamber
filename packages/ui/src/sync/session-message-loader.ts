@@ -682,7 +682,7 @@ export class SessionMessageLoader {
   optimisticConfirm(input: SessionMessageTarget & { messageID: string }): void {
     const target = this.normalizeTarget(input)
     if (!target) return
-    this.getEntry(target).optimistic.delete(input.messageID)
+    this.entries.get(this.keyFor(target))?.optimistic.delete(input.messageID)
   }
 
   invalidateSession(target: SessionMessageTarget, preservedMessages: readonly Message[] = []): void {

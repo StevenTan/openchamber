@@ -3,7 +3,10 @@ import type { MessagePage } from "@/lib/opencode/client"
 import { projectInboxMessage, type InboxMessageItem } from "@/lib/opencode/projection"
 import type { Message, Part, Session, UserMessage } from "@/lib/opencode/model"
 import { ChildStoreManager } from "./child-store"
-import { SessionMessageLoader, type SessionMessagePageSource } from "./session-message-loader"
+import { SessionMessageLoader, setImperativeSessionMessageLoader, type SessionMessagePageSource } from "./session-message-loader"
+import { createEventRoutingIndex } from "./event-routing-index"
+import { handleEvent } from "./sync-event-dispatch"
+import { getRuntimeKey } from "@/lib/runtime-switch"
 import { olderMessagesCursor } from "@/lib/opencode/messageCursor"
 import {
   createFirstVisibleSessionPerformanceTracker,
@@ -1333,6 +1336,29 @@ describe("SessionMessageLoader before OpenCode is ready", () => {
       const parts = () => childStores.getChild(target.directory)?.getState().part ?? {}
       return { childStores, loader, target, cursors, ids, parts }
     }
+
+    test("a tail refresh keeps a live-confirmed prompt outside the trimmed window", async () => {
+      const target = { directory: "/repo", sessionID: "session-a" }
+      const [prompt, ...rest] = conversation(target.sessionID, 12)
+      const tail = rest.slice(-20)
+      const { childStores, loader } = createLoader(async () => response(tail, "older"))
+      loader.initializeCreatedSession(target)
+      const store = childStores.getChild(target.directory)!
+      loader.optimisticAdd({ ...target, message: prompt.info, parts: prompt.parts })
+      setImperativeSessionMessageLoader(loader)
+      try {
+        handleEvent(target.directory, { type: "message.updated", properties: { info: prompt.info } }, childStores, createEventRoutingIndex(), getRuntimeKey())
+      } finally {
+        setImperativeSessionMessageLoader(null)
+      }
+      store.setState({ message: { [target.sessionID]: [prompt, ...rest].map(record => record.info) } })
+      expect(loader.trimHistory(target)).toBe(true)
+      await loader.refreshTail(target, 20)
+      expect(store.getState().message[target.sessionID]).toEqual(tail.map(record => record.info))
+      expect(store.getState().part[prompt.info.id]).toBeUndefined()
+      loader.dispose()
+      childStores.disposeAll()
+    })
 
     test("cuts a transcript past the cold window back to its last ten turns", async () => {
       const { childStores, loader, target, cursors, ids, parts } = await openWith(25)

@@ -143,7 +143,7 @@ it('retains a small patch for a one-line edit in a 10 MiB file', async () => {
   expect(Buffer.byteLength(diff.patch)).toBeLessThan(2048);
 });
 
-it.each(['body', 'complete'])('discovers shared file tools, preserves edit previews and applies %s patches with recorded file diffs', async format => {
+it.each(['body', 'complete', 'begin-only', 'end-only'])('discovers shared file tools, preserves edit previews and applies %s patches with recorded file diffs', async format => {
   const f = await fixture();
   expect(f.config).toMatchObject({ name: 'file', codemode: false, oauth: false });
   expect(f.removed).toEqual(['read', 'write', 'edit', 'patch', 'glob', 'grep']);
@@ -156,7 +156,9 @@ it.each(['body', 'complete'])('discovers shared file tools, preserves edit previ
   await f.invoke('edit', { path: 'src/code.txt', oldString: 'before\nlast', newString: 'after\nlast' });
   expect(await fs.readFile(path.join(f.directory, 'src/code.txt'), 'utf8')).toBe('\uFEFFafter\r\nlast');
   const body = '*** Update File: src/code.txt\n*** Move to: moved.txt\n@@\n-after\n+patched\n last\n*** Add File: disposable\n+hello\n*** Delete File: disposable';
-  const patched = await f.invoke('patch', { patchText: format === 'complete' ? `*** Begin Patch\n${body}\n*** End Patch` : body });
+  const begin = format === 'complete' || format === 'begin-only' ? '*** Begin Patch\n' : '';
+  const end = format === 'complete' || format === 'end-only' ? '\n*** End Patch' : '';
+  const patched = await f.invoke('patch', { patchText: begin + body + end });
   expect(await fs.readFile(path.join(f.directory, 'moved.txt'), 'utf8')).toBe('\uFEFFpatched\nlast\n');
   await expect(fs.stat(path.join(f.directory, 'src/code.txt'))).rejects.toHaveProperty('code', 'ENOENT');
   await expect(fs.stat(path.join(f.directory, 'disposable'))).rejects.toHaveProperty('code', 'ENOENT');

@@ -21,7 +21,7 @@ own plugins.
   shows the proposed file diffs.
 - File mutations retain UTF-8 BOM handling and the upstream text matching and
   patch semantics. Patch input accepts action sections with optional outer
-  boundary lines; the service supplies them for body-only input. Edits preserve
+  boundary lines. The service supplies each missing boundary independently. Edits preserve
   source line endings; patches use the upstream patch parser's line-ending behavior.
 - Mutation execution serializes overlapping file targets in the server process.
   All patch hunks are prepared before writes begin. A write failure reports

@@ -28,7 +28,9 @@ const resource = (directory: string, file: string) => {
 
 export function parsePatch(text: string) {
   const body = text.replace(/^(?:\r?\n)+|(?:\r?\n)+$/g, '');
-  const parsed = Patch.parse(body.trimStart().startsWith('*** Begin Patch') ? body : `*** Begin Patch\n${body}\n*** End Patch`);
+  const begin = /^\s*\*\*\* Begin Patch[ \t]*\r?(?:\n|$)/.test(body) ? '' : '*** Begin Patch\n';
+  const end = /(?:^|\n)\*\*\* End Patch\s*$/.test(body) ? '' : '\n*** End Patch';
+  const parsed = Patch.parse(begin + body + end);
   if (Result.isFailure(parsed)) throw new Error(`patch verification failed: ${parsed.failure.message}`);
   if (parsed.success.length === 0) throw new Error('patch rejected: empty patch');
   return parsed.success;

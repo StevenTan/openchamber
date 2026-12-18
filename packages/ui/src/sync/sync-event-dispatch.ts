@@ -426,6 +426,14 @@ export function handleEvent(
   })
   const reducerChanged = typeof reducerResult === "boolean" ? reducerResult : reducerResult.changed
   const materializationResult = typeof reducerResult === "boolean" ? undefined : reducerResult.materialization
+  if (payload.type === "message.updated") {
+    const { info } = payload.properties
+    if (info.role === "user" || info.role === "synthetic") {
+      getImperativeSessionMessageLoader()?.optimisticConfirm({
+        directory: resolvedDirectory, sessionID: info.sessionID, messageID: info.id,
+      })
+    }
+  }
   if (payload.type === "session.revert.committed") {
     const { sessionID } = payload.properties
     getImperativeSessionMessageLoader()?.invalidateSession(
