@@ -119,9 +119,9 @@ describe('managed command tools', () => {
       }
       const value = { text: '引号 "OK"、反斜杠 \\ 和换行\n第二行', nested: { value: 7 } };
       const result = await mcpCall(client, 'exec_command', { cmd: nodeCommand(`console.log(${JSON.stringify(JSON.stringify(value))})`) });
-      expect(result.structuredContent).toMatchObject({ status: 'completed', exit_code: 0 });
+      expect(result.structuredContent).toMatchObject({ status: 'completed', exit_code: 0, tail: '', omitted_bytes: 0, output_file: null });
       expect(JSON.parse(result.content[0].text)).toEqual(result.structuredContent);
-      expect(JSON.parse(result.structuredContent.output)).toEqual(value);
+      expect(JSON.parse(result.structuredContent.head)).toEqual(value);
     });
   });
 
@@ -131,9 +131,9 @@ describe('managed command tools', () => {
       const denied = await mcpCall(client, 'write_stdin', { session_id: started.session_id, chars: 'other' }, { ...context, sessionID: 'session-b' });
       expect(denied.isError).toBe(true);
       const result = await mcpCall(client, 'write_stdin', { session_id: started.session_id, chars: '完整内容 "OK"\\\n', close_stdin: true, yield_time_ms: 5000 });
-      expect(result.structuredContent).toMatchObject({ status: 'completed', exit_code: 0, output: '完整内容 "OK"\\' });
+      expect(result.structuredContent).toMatchObject({ status: 'completed', exit_code: 0, head: '完整内容 "OK"\\' });
       const retained = await run('write_stdin', { session_id: started.session_id, offset: -1 });
-      expect(retained.output).toBe(result.structuredContent.output);
+      expect(retained.head).toBe(result.structuredContent.head);
     });
   });
 
@@ -147,7 +147,7 @@ describe('managed command tools', () => {
     nativeTransport = new StreamableHTTPClientTransport(new URL(mcpConfig.url), { requestInit: { headers: { authorization: `Bearer ${environment.OPENCHAMBER_AGENT_TOOL_TOKEN}` } } });
     await nativeClient.connect(nativeTransport);
     expect(await run('load', { key: 'kept' })).toEqual({ value: 42 });
-    expect(await run('write_stdin', { session_id: started.session_id, chars: 'still running', close_stdin: true, yield_time_ms: 5000 })).toMatchObject({ status: 'completed', exit_code: 0, output: 'still running' });
+    expect(await run('write_stdin', { session_id: started.session_id, chars: 'still running', close_stdin: true, yield_time_ms: 5000 })).toMatchObject({ status: 'completed', exit_code: 0, head: 'still running' });
   });
 
   it('cancels an MCP launch through the standard cancellation notification', async () => {
@@ -238,14 +238,14 @@ describe('managed command tools', () => {
   it('captures standard output, errors, Unicode and the exit code', async () => {
     const result = await run('exec_command', { cmd: nodeCommand('console.log("你好"); console.error("stderr"); process.exitCode=7'), yield_time_ms: 5000 });
     expect(result).toMatchObject({ status: 'completed', exit_code: 7, truncated: false });
-    expect(result.output).toContain('你好');
-    expect(result.output).toContain('stderr');
+    expect(result.head).toContain('你好');
+    expect(result.head).toContain('stderr');
     expect(result.session_id).toMatch(/^\d+$/);
   });
 
   it('runs the selected shell and checks its compound commands', async () => {
     const result = await run('exec_command', { cmd: 'printf %s "$BASH_VERSION"', shell: '/bin/bash', login: false });
-    expect(result.output).toMatch(/^\d+\./);
+    expect(result.head).toMatch(/^\d+\./);
     approvals.mockImplementation(async ({ resources }) => {
       if (resources.some(resource => resource.startsWith('rm '))) throw new Error('rm denied');
     });
@@ -264,9 +264,8 @@ describe('managed command tools', () => {
 
   it('applies the token budget to UTF-8 output while retaining both ends', async () => {
     const result = await run('exec_command', { cmd: nodeCommand('process.stdout.write("开头" + "😀".repeat(100) + "结尾")'), max_output_tokens: 4 });
-    expect(result.output).toMatch(/^开头/);
-    expect(result.output).toMatch(/结尾$/);
-    expect(result.output).toContain('tokens truncated');
+    expect(result).toMatchObject({ head: '开头', tail: '结尾', omitted_bytes: 400 });
+    expect(result).not.toHaveProperty('output');
     expect(result.truncated).toBe(true);
   });
 
@@ -274,11 +273,11 @@ describe('managed command tools', () => {
     const cmd = nodeCommand('console.log(JSON.stringify({ stdin: !!process.stdin.isTTY, stdout: !!process.stdout.isTTY, stderr: !!process.stderr.isTTY })); process.stdin.on("end", () => console.log("stdin closed")); process.stdin.resume()');
     const piped = await run('exec_command', { cmd, yield_time_ms: 250 });
     expect(piped.status).toBe('running');
-    expect(piped.output).toBe('{"stdin":false,"stdout":false,"stderr":false}');
+    expect(piped.head).toBe('{"stdin":false,"stdout":false,"stderr":false}');
     const closed = await run('write_stdin', { session_id: piped.session_id, close_stdin: true, yield_time_ms: 1000 });
-    expect(closed).toMatchObject({ status: 'completed', exit_code: 0, output: 'stdin closed' });
+    expect(closed).toMatchObject({ status: 'completed', exit_code: 0, head: 'stdin closed' });
     const terminal = await run('exec_command', { cmd, tty: true, yield_time_ms: 500 });
-    expect(terminal.output).toContain('{"stdin":true,"stdout":true,"stderr":true}');
+    expect(terminal.head).toContain('{"stdin":true,"stdout":true,"stderr":true}');
     await run('write_stdin', { session_id: terminal.session_id, chars: '\x03', yield_time_ms: 5000 });
   });
 
@@ -286,26 +285,26 @@ describe('managed command tools', () => {
     const started = await run('exec_command', { cmd: nodeCommand('setTimeout(() => console.log("first"), 100); setTimeout(() => console.log("last"), 300)'), yield_time_ms: 0 });
     const result = await run('write_stdin', { session_id: started.session_id, yield_time_ms: 5000 });
     expect(result).toMatchObject({ status: 'completed', exit_code: 0 });
-    expect([started.output, result.output].join('\n')).toBe('first\nlast');
+    expect([started.head, result.head].join('\n')).toBe('first\nlast');
   });
 
   it('collects launch output through completion even when it resembles a prompt', async () => {
     const result = await run('exec_command', { cmd: nodeCommand('process.stdout.write("Password: "); setTimeout(() => console.log("done"), 150)'), yield_time_ms: 5000 });
-    expect(result).toMatchObject({ status: 'completed', exit_code: 0, output: 'Password: done' });
+    expect(result).toMatchObject({ status: 'completed', exit_code: 0, head: 'Password: done' });
   });
 
   it('supplies pipe input and EOF together without terminal echo', async () => {
     const started = await run('exec_command', { cmd: nodeCommand('let text=""; process.stdin.setEncoding("utf8"); process.stdin.on("data", part => text += part); process.stdin.on("end", () => console.log("received:" + text))'), yield_time_ms: 250 });
     const result = await run('write_stdin', { session_id: started.session_id, chars: 'hello', close_stdin: true, yield_time_ms: 1000 });
-    expect(result).toMatchObject({ status: 'completed', exit_code: 0, output: 'received:hello' });
+    expect(result).toMatchObject({ status: 'completed', exit_code: 0, head: 'received:hello' });
   });
 
   it('keeps a pipe open across writes until explicit EOF', async () => {
     const started = await run('exec_command', { cmd: nodeCommand('process.stdin.on("data", data => process.stdout.write("received:" + data)); process.stdin.on("end", () => console.log("EOF"))'), yield_time_ms: 250 });
     const first = await run('write_stdin', { session_id: started.session_id, chars: 'first\n', yield_time_ms: 250 });
-    expect(first).toMatchObject({ status: 'running', output: 'received:first' });
+    expect(first).toMatchObject({ status: 'running', head: 'received:first' });
     const last = await run('write_stdin', { session_id: started.session_id, chars: 'last\n', close_stdin: true, yield_time_ms: 1000 });
-    expect(last).toMatchObject({ status: 'completed', output: 'received:last\nEOF' });
+    expect(last).toMatchObject({ status: 'completed', head: 'received:last\nEOF' });
   });
 
   it('rejects pipe EOF for a PTY while keeping it writable', async () => {
@@ -333,7 +332,7 @@ describe('managed command tools', () => {
 
   it('keeps EOF final and reports later writes without stopping the command runtime', async () => {
     const started = await run('exec_command', { cmd: nodeCommand('process.stdin.on("end", () => console.log("EOF")); process.stdin.resume(); setInterval(() => {}, 1000)'), yield_time_ms: 250 });
-    expect((await run('write_stdin', { session_id: started.session_id, close_stdin: true, yield_time_ms: 250 })).output).toBe('EOF');
+    expect((await run('write_stdin', { session_id: started.session_id, close_stdin: true, yield_time_ms: 250 })).head).toBe('EOF');
     const warnings = vi.spyOn(process, 'emitWarning');
     try {
       for (let index = 0; index < 12; index++) {
@@ -347,7 +346,7 @@ describe('managed command tools', () => {
 
   it.skipIf(process.platform === 'win32')('reports a child-closed input pipe while keeping command cancellation usable', async () => {
     const started = await run('exec_command', { cmd: `exec ${nodeCommand('require("fs").closeSync(0); console.log("ready"); setInterval(() => {}, 1000)')}`, shell: '/bin/sh', login: false, yield_time_ms: 250 });
-    expect(started.output).toBe('ready');
+    expect(started.head).toBe('ready');
     await expect(run('write_stdin', { session_id: started.session_id, chars: 'hello' })).rejects.toThrow();
     expect((await run('write_stdin', { session_id: started.session_id, chars: '\x03', yield_time_ms: 1000 })).status).toBe('completed');
   });
@@ -356,7 +355,7 @@ describe('managed command tools', () => {
     let descendant;
     try {
       const result = await run('exec_command', { cmd: nodeCommand('const { spawn } = require("node:child_process"); const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: ["ignore", "inherit", "inherit"] }); console.log(child.pid); child.unref()'), yield_time_ms: 3000 });
-      descendant = Number(result.output.trim());
+      descendant = Number(result.head.trim());
       expect(result).toMatchObject({ status: 'completed', exit_code: 0 });
       expect(descendant).toBeGreaterThan(0);
       await expect.poll(() => {
@@ -389,14 +388,14 @@ describe('managed command tools', () => {
   it('keeps a PTY alive across waits and sends input without adding a newline', async () => {
     const started = await run('exec_command', { cmd: nodeCommand('console.log("ready"); process.stdin.once("data", data => { console.log("received:" + data.toString().trim()); process.exit(0) })'), tty: true, yield_time_ms: 1000 });
     expect(started.status).toBe('running');
-    expect(started.output).toContain('ready');
+    expect(started.head).toContain('ready');
     const waiting = await run('write_stdin', { session_id: started.session_id, chars: 'hello', yield_time_ms: 20 });
     expect(waiting.status).toBe('running');
-    expect(waiting.output).not.toContain('received:');
+    expect(waiting.head).not.toContain('received:');
     const ended = await run('write_stdin', { session_id: started.session_id, chars: '\n', yield_time_ms: 5000 });
     expect(ended).toMatchObject({ status: 'completed', exit_code: 0 });
-    expect(ended.output).toContain('received:hello');
-    expect(ended.output).not.toContain('ready');
+    expect(ended.head).toContain('received:hello');
+    expect(ended.head).not.toContain('ready');
   });
 
   it('waits on the existing process and interrupts it with Ctrl+C', async () => {
@@ -404,7 +403,7 @@ describe('managed command tools', () => {
     const before = performance.now();
     const waiting = await run('write_stdin', { session_id: started.session_id, yield_time_ms: 100 });
     expect(waiting.status).toBe('running');
-    expect(waiting.output).toBe('');
+    expect(waiting.head).toBe('');
     expect(performance.now() - before).toBeGreaterThanOrEqual(4900);
     const result = await run('write_stdin', { session_id: started.session_id, chars: '\x03', yield_time_ms: 5000 });
     expect(result.status).toBe('completed');
@@ -417,22 +416,22 @@ describe('managed command tools', () => {
   });
 
   it('retains output for paginated inspection after a truncated response', async () => {
-    const result = await run('exec_command', { cmd: nodeCommand('console.log("begin" + "x".repeat(100000) + "end")'), max_output_tokens: 25, yield_time_ms: 5000 });
+    const result = await run('exec_command', { cmd: nodeCommand('console.log("begin" + "x".repeat(5000) + "end")'), max_output_tokens: 25, yield_time_ms: 5000 });
     expect(result.truncated).toBe(true);
-    expect(result.output).toContain("tokens truncated");
-    expect(result.output).toContain('begin');
-    expect(result.output).toContain('end');
-    const retained = await run('write_stdin', { session_id: result.session_id, offset: -1, max_output_tokens: 200000 });
-    expect(retained.output).toBe('begin' + 'x'.repeat(100000) + 'end');
+    expect(result.omitted_bytes).toBe(4908);
+    expect(result.head).toContain('begin');
+    expect(result.tail).toContain('end');
+    const retained = await run('write_stdin', { session_id: result.session_id, offset: -1 });
+    expect(retained.head).toBe('begin' + 'x'.repeat(5000) + 'end');
   });
 
   it('previews the beginning and end across all unread output lines', async () => {
     const result = await run('exec_command', { cmd: nodeCommand('console.log("FIRST\\n" + "middle\\n".repeat(2000) + "LAST")'), max_output_tokens: 10, yield_time_ms: 5000 });
-    expect(result.output).toMatch(/^FIRST\n/);
-    expect(result.output).toMatch(/\nLAST$/);
+    expect(result.head).toMatch(/^FIRST\n/);
+    expect(result.tail).toMatch(/\nLAST$/);
     expect(result.truncated).toBe(true);
     const selected = await run('write_stdin', { session_id: result.session_id, offset: 2000, length: 2, max_output_tokens: 25 });
-    expect(selected.output).toBe('middle\nLAST');
+    expect(selected.head).toBe('middle\nLAST');
   });
 
   it('enforces shell permission before executing a command', async () => {
@@ -468,7 +467,7 @@ describe('managed command tools', () => {
 
   it('rejects a missing working directory and keeps subsequent commands usable', async () => {
     await expect(run('exec_command', { cmd: 'true', workdir: path.join(root, 'missing'), yield_time_ms: 5000 })).rejects.toThrow('ENOENT');
-    expect((await run('exec_command', { cmd: 'printf usable', yield_time_ms: 5000 })).output).toBe('usable');
+    expect((await run('exec_command', { cmd: 'printf usable', yield_time_ms: 5000 })).head).toBe('usable');
   });
 
   it('checks each command in compound statements and substitutions', async () => {
@@ -482,12 +481,12 @@ describe('managed command tools', () => {
 
   it('uses configured command environment variables', async () => {
     const result = await run('exec_command', { cmd: nodeCommand('console.log(process.env.COMMAND_TOOL_CONFIGURED_ENV)'), yield_time_ms: 5000 });
-    expect(result.output.trim()).toBe('configured');
+    expect(result.head.trim()).toBe('configured');
   });
 
   it('retains complete Unicode characters in a truncated preview', async () => {
     const result = await run('exec_command', { cmd: nodeCommand('process.stdout.write("😀".repeat(100))'), max_output_tokens: 2, yield_time_ms: 5000 });
-    expect(result.output).toBe('😀…98 tokens truncated…😀');
+    expect(result).toMatchObject({ head: '😀', tail: '😀', omitted_bytes: 392 });
   });
 
   it('checks relative directory symlinks against the command working directory', async () => {
@@ -504,12 +503,12 @@ describe('managed command tools', () => {
   it('permits a command to create the directory it subsequently enters', async () => {
     const directory = path.join(root, 'created', 'nested');
     const result = await run('exec_command', { cmd: `mkdir -p ${quote(directory)} && cd ${quote(directory)} && pwd`, yield_time_ms: 5000 });
-    expect(await fs.realpath(result.output.trim())).toBe(await fs.realpath(directory));
+    expect(await fs.realpath(result.head.trim())).toBe(await fs.realpath(directory));
   });
 
   it('interrupts a command while another continuation is waiting', async () => {
     const started = await run('exec_command', { cmd: nodeCommand('console.log("ready"); setInterval(() => {}, 1000)'), yield_time_ms: 1000 });
-    expect(started.output).toContain('ready');
+    expect(started.head).toContain('ready');
     const waiting = run('write_stdin', { session_id: started.session_id, yield_time_ms: 2000 });
     const before = performance.now();
     const interrupting = run('write_stdin', { session_id: started.session_id, chars: '\x03', yield_time_ms: 1000 }).then(result => ({ result, elapsed: performance.now() - before }));
@@ -545,10 +544,10 @@ describe('managed command tools', () => {
   });
 
   it('captures sustained output completely while keeping tool responses small', async () => {
-    const result = await run('exec_command', { cmd: nodeCommand('process.stdout.write("x".repeat(2000000))'), yield_time_ms: 10000, max_output_tokens: 5 });
+    const result = await run('exec_command', { cmd: nodeCommand('process.stdout.write("x".repeat(2000000))'), yield_time_ms: 10000, max_output_tokens: 3000000 });
     expect(result.status).toBe('completed');
-    expect(result.output).toMatch(/^x{10}…\d+ tokens truncated…x{10}$/);
+    expect(result).toMatchObject({ head: 'x'.repeat(16384), tail: 'x'.repeat(16384), omitted_bytes: 2000000 - 32768, truncated: true });
     const retained = await run('write_stdin', { session_id: result.session_id, offset: -result.total_lines, max_output_tokens: 3000000 });
-    expect(retained.output.replaceAll('\n', '').length).toBe(2000000);
+    expect(retained).toEqual(result);
   });
 });

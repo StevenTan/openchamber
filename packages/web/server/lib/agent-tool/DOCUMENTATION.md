@@ -9,6 +9,16 @@ MCP activity records belong to the host conversation runtime for both backends.
 Tool start fixes the owning assistant message; completion updates that same part
 with its result, metadata and image attachments. Native history imports preserve
 these host-owned parts.
+The host saves every managed call's text under
+`conversations/tool-outputs/session-<sessionID>/<activityID>.txt` in its
+data directory. `state.metadata.toolOutput` holds `head`, `tail`,
+`omitted_bytes` and the absolute `output_file`. Up to 2048 UTF-8 bytes fit in
+`head` with an empty tail and zero omitted bytes. Longer previews keep both
+ends at character boundaries. Files contain command streams, structured Code
+Mode results as JSON, or the other tools' text blocks joined by newlines.
+Images stay in attachments. An archive write failure leaves the tool result
+intact without a file reference.
+
 The OpenCode adapter in `../opencode/managed-agent-tools.ts` supplies those host
 dependencies; `../opencode/agent-tool-plugin.ts` writes its policy plugins.
 Session control and browser operations are independently enabled:

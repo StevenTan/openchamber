@@ -116,7 +116,7 @@ export function createConversationRuntime(store: ConversationStorage, notify: (e
       const base = { sessionID, messageID: call.messageID };
       const output = call.result?.content.filter(item => item.type === 'text').map(item => item.text).join('\n') ?? '';
       const metadata = z.record(z.string(), z.json()).parse({ ...recorded?.type === 'tool' && recorded.state.status !== 'pending' && recorded.state.metadata, ...call.result?._meta, ...call.metadata, openchamberActivityID: call.id });
-      const fetchCall = z.object({ id: z.string(), input: z.record(z.string(), z.json()), status: z.enum(['running', 'completed', 'error']), time: z.object({ start: z.number(), end: z.number().optional() }) }).optional().parse(metadata.fetchCall);
+      const fetchCall = z.object({ id: z.string(), input: z.record(z.string(), z.json()), toolOutput: z.record(z.string(), z.json()).optional(), status: z.enum(['running', 'completed', 'error']), time: z.object({ start: z.number(), end: z.number().optional() }) }).optional().parse(metadata.fetchCall);
       delete metadata.fetchCall;
       if (call.namespace === 'openchamber' && call.name === 'execute') {
         for (const key of ['toolCalls', 'openchamberToolCalls']) {
@@ -125,6 +125,9 @@ export function createConversationRuntime(store: ConversationStorage, notify: (e
         }
       }
       const error = call.error ?? (call.result?.isError ? output : undefined);
+      if (call.namespace === 'openchamber_commands' && call.name === 'write_stdin' && call.result?.structuredContent?.output_file) {
+        store.outputs.retain(sessionID, sessionID, call.messageID, z.string().parse(call.result.structuredContent.output_file));
+      }
       const input = z.record(z.string(), z.json()).parse(call.input);
       const part: ToolPart = { ...base, id: partID, callID: call.callID, type: 'tool', tool: `${call.namespace}_${call.name}`,
         state: error !== undefined ? { status: 'error', input, error, metadata, time: { start: call.started, end: call.completed ?? call.started } }
@@ -133,10 +136,11 @@ export function createConversationRuntime(store: ConversationStorage, notify: (e
       const events: SyncEvent[] = [{ type: 'message.part.updated', properties: { sessionID, part } }];
       if (fetchCall) {
         const id = `host_fetch_${call.callID}_${fetchCall.id}`;
+        const fetchMetadata = { openchamberActivityID: id, ...fetchCall.toolOutput && { toolOutput: fetchCall.toolOutput } };
         const fetchPart: ToolPart = { ...base, id, callID: id, type: 'tool', tool: 'webfetch', state: fetchCall.status === 'error'
-          ? { status: 'error', input: fetchCall.input, error: 'Fetch failed', metadata: { openchamberActivityID: id }, time: { start: fetchCall.time.start, end: z.number().parse(fetchCall.time.end) } }
-          : fetchCall.status === 'completed' ? { status: 'completed', input: fetchCall.input, output: '', metadata: { openchamberActivityID: id }, time: { start: fetchCall.time.start, end: z.number().parse(fetchCall.time.end) } }
-            : { status: 'running', input: fetchCall.input, metadata: { openchamberActivityID: id }, time: { start: fetchCall.time.start } } };
+          ? { status: 'error', input: fetchCall.input, error: 'Fetch failed', metadata: fetchMetadata, time: { start: fetchCall.time.start, end: z.number().parse(fetchCall.time.end) } }
+          : fetchCall.status === 'completed' ? { status: 'completed', input: fetchCall.input, output: '', metadata: fetchMetadata, time: { start: fetchCall.time.start, end: z.number().parse(fetchCall.time.end) } }
+            : { status: 'running', input: fetchCall.input, metadata: fetchMetadata, time: { start: fetchCall.time.start } } };
         events.push({ type: 'message.part.updated', properties: { sessionID, part: fetchPart } });
       }
       publish(events, directory);
@@ -174,6 +178,7 @@ export function createConversationRuntime(store: ConversationStorage, notify: (e
         cursor = page.cursor.next;
       } while (cursor);
       store.session(to, db => {
+        store.outputs.fork(from, to, db);
         for (const [oldID, newID] of identities) db.run("UPDATE message_parts SET data = json_set(data, '$.state.metadata.openchamberTurnDiff.turnID', ?) WHERE json_extract(data, '$.state.metadata.openchamberTurnDiff.turnID') = ?", [newID, oldID]);
       });
       store.copyDiffs(from, to, identities);

@@ -1,6 +1,6 @@
 import { CodeMode, Extension, Tool } from "@opencode/codemode";
 import { Effect, Predicate, Schema } from "effect";
-import { display } from "./fetch.js";
+import { display, fetchBodies } from "./fetch.js";
 
 export interface ScriptTool {
   id: string;
@@ -21,7 +21,7 @@ export interface ScriptCall {
   time: { start: number; end?: number };
 }
 
-export function scriptRuntime(tools: readonly ScriptTool[], progress: (update: { completedTools: number; fetchCall?: ScriptCall }) => Effect.Effect<void>, extensions: readonly Extension.Extension[] = []) {
+export function scriptRuntime(tools: readonly ScriptTool[], progress: (update: { completedTools: number; fetchCall?: ScriptCall }, text?: string) => Effect.Effect<void>, extensions: readonly Extension.Extension[] = []) {
   let completedTools = 0;
   let nextFetch = 0;
   const files: Array<{ type: "file"; uri: string; mime: string }> = [];
@@ -38,7 +38,10 @@ export function scriptRuntime(tools: readonly ScriptTool[], progress: (update: {
       if (!row) return;
       row.status = result.status === "success" ? "completed" : "error";
       row.time.end = Date.now();
-      yield* progress({ completedTools: ++completedTools, fetchCall: row });
+      const text = result.status === "failure" ? String(result.error)
+        : result.status === "interrupted" ? "Fetch interrupted"
+        : Predicate.isObject(result.value) ? fetchBodies.get(result.value)?.() : undefined;
+      yield* progress({ completedTools: ++completedTools, fetchCall: row }, text);
     }),
   }, tools: Object.fromEntries(tools.map(tool => [tool.path, Tool.make({
     description: tool.description, input: tool.input, output: tool.output,

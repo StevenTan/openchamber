@@ -139,6 +139,8 @@ test('staged history edits survive restart and commit native and display history
     native.prepare('INSERT INTO executor_metadata VALUES (?, ?)').run(index, metadata);
   }
   const file = path.join(directory, 'edited.txt');
+  const log = storage.outputs.allocate(session.id, 'assistant_1', 'reverted-command');
+  await fs.writeFile(log, 'command output');
   await fs.writeFile(file, 'Current workspace content');
   const events: AcpConversationEvent[] = [];
   const make = () => createAntigravityBackend({ runtime: createConversationRuntime(storage), storage, dataDir: directory, turnDiffs: { begin: async () => {}, finish: async () => {}, remove: async () => {} }, environment: () => process.env, mcpServers: () => [], reassignSession: () => {}, initializeSession: async () => {}, readInstructions: async () => [], publish: event => events.push(event), publishForm: () => {} });
@@ -158,6 +160,7 @@ test('staged history edits survive restart and commit native and display history
   assert.deepEqual((await reopened.get(session.id)).revert, { messageID: 'terminal_1' });
   native.exec('BEGIN IMMEDIATE');
   await assert.rejects(reopened.commitRevert(session.id), { errcode: 5 });
+  assert.equal(await fs.readFile(log, 'utf8'), 'command output');
   assert.equal((await reopened.messages(session.id, {})).items.length, 8);
   assert.equal(native.prepare('SELECT COUNT(*) AS count FROM steps').get()?.count, 6);
   assert.deepEqual((await reopened.get(session.id)).revert, { messageID: 'terminal_1' });
@@ -165,6 +168,7 @@ test('staged history edits survive restart and commit native and display history
   await new Promise<void>(resolve => setImmediate(resolve));
   native.exec('ROLLBACK');
   assert.equal(await commitError, undefined);
+  await assert.rejects(fs.stat(log), { code: 'ENOENT' });
   assert.deepEqual((await reopened.messages(session.id, { order: 'asc' })).items.map(item => item.info.id), ['user_0', 'assistant_0']);
   assert.equal((await reopened.get(session.id)).nativeID, session.nativeID);
   assert.equal((await reopened.get(session.id)).revert, undefined);

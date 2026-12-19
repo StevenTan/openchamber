@@ -388,6 +388,7 @@ constructor retains its existing `Object.assign` behavior.
   by default. Even sizes favor the older side. `turnLimit: 1` reads just the hit's turn.
   `includeOutputs` adds completed tool results and errors, including messages
   containing only tool results. Outputs default to 2000 characters each.
+  Managed calls with an archived result include its host path in `output_file`.
   `maxOutputCharsPerItem` (0–20000) caps each text and each result separately,
   with `truncated: true` on clipped items. Reasoning and tool inputs stay private.
 - `session.status` and `session.messages` ask the session's backend for the session first,

@@ -43,10 +43,20 @@ External OpenCode and VS Code lifecycles receive no plugin injection.
   A pipe EOF continuation uses the write window even when its text is empty.
 - Output uses Desktop Commander's line buffer and pagination. The buffer retains
   up to 50 Mi characters per command, with lines split at 1 Mi characters.
-  `max_output_tokens` defaults to 10000 approximate tokens, at four UTF-8 bytes
-  per token. Previews retain the beginning and end on character boundaries;
-  omission markers are additional to the retained-text budget. `truncated`
-  reports omitted output.
+  Output text reassembles split lines without adding newline characters.
+- Model previews default to 4096 approximate tokens (16 KiB of UTF-8 text).
+  Larger requests are capped at 8192 (32 KiB). Smaller budgets, including zero, apply as requested.
+  `head` holds a complete read when it fits. Otherwise `head` and `tail`
+  retain both ends on character boundaries. `omitted_bytes` measures the gap
+  within this read. `truncated` also covers pagination and buffer eviction.
+  `output_file` is null if the archive is unavailable.
+- Code Mode's in-memory command server shares handles and permissions with
+  direct calls. JavaScript receives the selected text in `output` without a
+  default token limit or model cap. Supplying `max_output_tokens` limits that inner call
+  and marks the gap inline. The host records a bounded preview separately.
+- The host streams stdout and stderr into one private `output_file` before
+  line splitting, eviction or token limits. Every continuation references
+  that command log. Reading another page does not append to it.
 - Default reads advance the line cursor. An unfinished line is returned again
   when it changes. `offset` and `length` inspect retained lines; negative offsets
   count from the end. `read_from` and `total_lines` describe the retained buffer.

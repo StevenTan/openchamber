@@ -8,8 +8,10 @@ import { prepareCommandSpawn } from "./process.js";
 import { shutdownTerminalProcesses } from "../../terminal/shutdown.js";
 import type { CommandProcess } from "./process.js";
 import type { ProcessState } from "./process-detection.js";
+import type { CommandLog, ToolOutput } from "../../agent-tool/output.js";
 
 interface CommandOptions {
+  archive?: ToolOutput | undefined;
   workdir: string;
   login?: boolean;
   tty?: boolean;
@@ -39,9 +41,11 @@ interface StreamTails {
 }
 
 interface TerminalSession {
+  log?: CommandLog | undefined;
   pid: number;
   process: CommandProcess;
   outputLines: string[];
+  wrappedAfter: Set<number>;
   lastReadIndex: number;
   lastReadOpenLine: string | undefined;
   startTime: Date;
@@ -68,7 +72,8 @@ interface OutputSnapshot {
 }
 
 interface PaginatedOutputResult {
-  lines: string[];
+  log?: CommandLog | undefined;
+  text: string;
   totalLines: number;
   readFrom: number;
   readCount: number;
@@ -136,7 +141,7 @@ export class TerminalManager {
   }
   private async startCommand(
     command: string,
-    { workdir, login = true, tty = false, shell, signal }: CommandOptions,
+    { workdir, login = true, tty = false, shell, signal, archive }: CommandOptions,
   ): Promise<ManagedSession> {
     const spawn = await prepareCommandSpawn(tty);
     signal?.throwIfAborted();
@@ -165,9 +170,11 @@ export class TerminalManager {
     let resolveClosed!: () => void;
     const completion = new AbortController();
     const session: ManagedSession = {
+      log: archive?.startCommand(),
       pid: childProcess.pid,
       process: childProcess,
       outputLines: [],
+      wrappedAfter: new Set(),
       lastReadIndex: 0,
       lastReadOpenLine: "",
       startTime: new Date(),
@@ -184,9 +191,11 @@ export class TerminalManager {
     };
     this.sessions.set(childProcess.pid, session);
     const dataSubscription = childProcess.onData((data, stream = "stdout") => {
+      session.log?.write(data);
       this.recordOutput(session, stream, data);
     });
     const exitSubscription = childProcess.onExit(({ exitCode, signal: exitSignal }) => {
+      session.log?.end();
       dataSubscription.dispose();
       exitSubscription.dispose();
       closeNative?.();
@@ -248,6 +257,7 @@ export class TerminalManager {
     let lastIndex = session.outputLines.length - 1;
     let overlong = session.outputLines.slice(-1).join("");
     while (overlong.length > MAX_LINE_CHARS) {
+      session.wrappedAfter.add(session.evictedLines + lastIndex);
       session.outputLines[lastIndex] = overlong.slice(0, MAX_LINE_CHARS);
       overlong = overlong.slice(MAX_LINE_CHARS);
       session.outputLines.push(overlong);
@@ -266,6 +276,7 @@ export class TerminalManager {
     if (evicted > 0) {
       session.outputLines.splice(0, evicted);
       session.evictedLines += evicted;
+      for (const index of session.wrappedAfter) if (index < session.evictedLines) session.wrappedAfter.delete(index);
       session.lastReadIndex = Math.max(0, session.lastReadIndex - evicted);
     }
   }
@@ -364,9 +375,18 @@ export class TerminalManager {
     const readCount = linesToRead.length;
     const endIndex = startIndex + readCount;
     const remaining = Math.max(0, readableEnd - endIndex);
+    const segments: string[] = [];
+    let from = 0;
+    for (const index of session.wrappedAfter) {
+      const next = index - session.evictedLines - startIndex + 1;
+      if (next <= 0 || next >= readCount) continue;
+      segments.push(linesToRead.slice(from, next).join("\n"));
+      from = next;
+    }
 
     return {
-      lines: linesToRead,
+      text: from ? segments.join("") + linesToRead.slice(from).join("\n") : linesToRead.join("\n"),
+      ...session.log && { log: session.log },
       totalLines,
       readFrom: startIndex,
       readCount,

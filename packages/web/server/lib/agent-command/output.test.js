@@ -1,7 +1,20 @@
 import { describe, expect, it } from 'vitest';
-import { truncateOutput } from './src/output.ts';
+import { modelOutput, truncateOutput } from './src/output.ts';
 
 describe('command output token budget', () => {
+  it('keeps escaped JSON within the backend budget and counts omitted source bytes', () => {
+    const text = '中😀"\n\\'.repeat(5000);
+    const result = modelOutput({ truncated: false, output_file: '/logs/command.txt' }, text, 10000, 10000);
+    expect(Buffer.byteLength(JSON.stringify(result))).toBeLessThanOrEqual(10000);
+    expect(text.startsWith(result.head) && text.endsWith(result.tail)).toBe(true);
+    expect(result.omitted_bytes).toBe(Buffer.byteLength(text) - Buffer.byteLength(result.head + result.tail));
+  });
+
+  it('distinguishes pagination from a zero-token preview', () => {
+    expect(modelOutput({ truncated: true, output_file: null }, 'line')).toMatchObject({ truncated: true, head: 'line', tail: '', omitted_bytes: 0 });
+    expect(modelOutput({ truncated: false, output_file: null }, '😀', 0)).toMatchObject({ truncated: true, head: '', tail: '', omitted_bytes: 4 });
+  });
+
   it('retains complete output within the estimated token budget', () => {
     expect(truncateOutput('你好😀', 3)).toEqual({ output: '你好😀', truncated: false });
   });

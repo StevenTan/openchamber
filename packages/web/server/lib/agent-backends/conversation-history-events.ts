@@ -12,8 +12,9 @@ export function recordHistoryEvent(store: ConversationStorage, event: SyncEvent)
   }
   return store.session(sessionID, db => {
     if (event.type === 'session.revert.committed') {
-      db.run(`DELETE FROM messages WHERE session_id = ? AND (turn_sequence, ordinal) >=
-        (SELECT turn_sequence, ordinal FROM messages WHERE session_id = ? AND id = ?)`, [sessionID, sessionID, event.properties.to]);
+      const removed = db.all(`DELETE FROM messages WHERE session_id = ? AND (turn_sequence, ordinal) >=
+        (SELECT turn_sequence, ordinal FROM messages WHERE session_id = ? AND id = ?) RETURNING id`, [sessionID, sessionID, event.properties.to]);
+      store.outputs.remove(sessionID, removed.map(row => String(row.id)));
       return;
     }
     if (event.type === 'message.compaction.delta') {
@@ -34,6 +35,7 @@ export function recordHistoryEvent(store: ConversationStorage, event: SyncEvent)
     }
     if (event.type === 'message.removed') {
       db.run('DELETE FROM messages WHERE session_id = ? AND id = ?', [sessionID, messageID]);
+      store.outputs.remove(sessionID, [messageID]);
       return messageID;
     }
     if (event.type === 'message.part.updated') {

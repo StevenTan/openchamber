@@ -2,6 +2,20 @@
 
 ## Ownership
 
+The conversation index tracks managed tool output files by session and
+assistant message. Forks share files for copied messages, keeping paths
+stable through session ID changes. Deleting a session or permanently removing
+messages releases their references and deletes files with no remaining owner.
+Each call's inputs and preview live in its tool part.
+
+For `exec_command`, `write_stdin` and Code Mode `execute`, Antigravity receives
+up to 10,000 bytes of serialized text over MCP. Larger previews carry a
+message and call reference. The PostToolUse hook reads the recorded preview
+for that conversation, tool and call and supplies it to the model through
+`overwriteResult`. If the record is unavailable, the shorter MCP preview
+remains usable. The in-memory command response to a script is independent
+of that ceiling.
+
 The host starts Antigravity through the official ACP SDK. Its process, settings,
 native profile and conversation records belong to OpenChamber's data directory.
 The executable can be configured in General settings. With the default `agy`

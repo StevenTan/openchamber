@@ -6,6 +6,7 @@ import { loadSqliteOpener } from '../message-search/sqlite.js';
 import type { SqliteConnection } from '../message-search/sqlite.js';
 import { migrateConversationStorage } from './conversation-storage-migration.js';
 import { createConversationIndex } from './conversation-index.js';
+import { createToolOutputFiles } from './tool-output-files.js';
 import { readPartPatches } from './conversation-patches.js';
 import { initializeMessages, messageTransaction, readMessage, readMessageInfo, readPart, replaceMessageParts, saveMessageInfo, savePart } from './conversation-messages.js';
 import type { Part } from '@openchamber/sdk/conversations/model';
@@ -23,6 +24,7 @@ export function createConversationStorage(dataDir: string) {
   const index = open(path.join(directory, 'index.sqlite'));
   index.exec('PRAGMA journal_mode = WAL; CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, backend_id TEXT NOT NULL, data TEXT NOT NULL)');
   const catalog = createConversationIndex(index);
+  const outputs = createToolOutputFiles(directory, index);
   const connections = new Map<string, SqliteConnection>();
   const file = (id: string) => path.join(sessions, `${encodeURIComponent(id)}.sqlite`);
   const closeSession = (id: string) => { connections.get(id)?.close(); connections.delete(id); };
@@ -58,6 +60,7 @@ export function createConversationStorage(dataDir: string) {
   const readSession = <Value>(id: string, work: (db: SqliteConnection) => Value): Value | undefined => fs.existsSync(file(id)) ? session(id, work) : undefined;
   const storage = {
     index,
+    outputs,
     catalog,
     session,
     readSession,
@@ -164,6 +167,7 @@ export function createConversationStorage(dataDir: string) {
     },
     clearDiffs(id: string) { readSession(id, db => db.exec('DELETE FROM file_changes; DELETE FROM file_turns; DELETE FROM file_actions')); },
     rename(from: string, to: string) {
+      outputs.rename(from, to);
       closeSession(from);
       if (fs.existsSync(file(from))) {
         fs.renameSync(file(from), file(to));
@@ -177,6 +181,7 @@ export function createConversationStorage(dataDir: string) {
     },
     remove(id: string) {
       closeSession(id);
+      outputs.remove(id);
       fs.rmSync(file(id), { force: true });
       fs.rmSync(path.join(dataDir, 'tool-activity', `${id}.jsonl`), { force: true });
       index.run('DELETE FROM sessions WHERE id = ?', [id]);

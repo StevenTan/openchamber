@@ -50,14 +50,18 @@ script is cancelled, including while reading a response body. Skill filtering us
   response methods, webfetch approval and redirect deny rules. Await calls whose
   completion matters; pending calls stop when the script ends. Independent calls
   support `Promise.allSettled`.
-- Results preserve structured values and attach tool images to the outer result.
-  `max_output_tokens` defaults to 10,000 approximate text tokens. An oversized
-  result is saved as complete JSON under the session directory's
-  `.openchamber/tool-output/<callID>.json`; the model receives a preview and
-  `outputFile` path for selective reading. These files follow the workspace's
-  lifetime. Image attachments are independent of the text budget.
+- Inside the script, commands return their selected text in `output`.
+  Only an explicit inner `max_output_tokens` clips it to a token budget.
+  The outer `execute` result sends `ok`, `head`, `tail`, `omitted_bytes`,
+  `truncated` and `output_file` to the model. The text budget defaults to
+  4096 approximate tokens and caps at 8192 (four UTF-8 bytes per token).
+  The host archives the complete JSON result.
+  Without a host archive the service saves oversized results under the workspace's
+  `.openchamber/tool-output/`. Images are independent of the text budget.
 - MCP progress notifications and final metadata carry `completedTools`. Each
   service records its own activity, and fetch progress updates one fetch activity.
+  Text response bodies and fetch errors are archived separately from the
+  script result, without request or response headers.
   Transcript parts show child activity separately; the outer part carries the
   script and its returned output.
 - Scripted file changes use the original outer call identity and the same

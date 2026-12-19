@@ -189,7 +189,14 @@ export function createAntigravityBackend(options: Options) {
       const hooksPath = path.join(root, 'profile', 'config', 'hooks.json');
       const hooks = existsSync(hooksPath) ? JSON.parse(await fs.readFile(hooksPath, 'utf8')) : {};
       const hook = fileURLToPath(new URL('./antigravity-pre-invocation.js', import.meta.url));
-      hooks.openchamber = { PreInvocation: [{ type: 'command', command: helperShellCommand(hook, [path.join(root, 'profile', 'antigravity-acp', 'conversations')]) }] };
+      const previewHook = fileURLToPath(new URL('./antigravity-post-tool.js', import.meta.url));
+      hooks.openchamber = {
+        PreInvocation: [{ type: 'command', command: helperShellCommand(hook, [path.join(root, 'profile', 'antigravity-acp', 'conversations')]) }],
+        PostToolUse: [{
+          matcher: '^mcp_openchamber_(commands_exec_command|commands_write_stdin|execute)$',
+          hooks: [{ type: 'command', command: helperShellCommand(previewHook, [path.join(options.dataDir, 'conversations')]) }],
+        }],
+      };
       await fs.writeFile(hooksPath, JSON.stringify(hooks));
       process = spawn(command.binary, command.args, {
         env: command.env, cwd: command.cwd, stdio: ['pipe', 'pipe', 'pipe'],

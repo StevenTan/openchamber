@@ -664,7 +664,7 @@ export const createAgentToolRuntime = (dependencies: AgentToolDependencies) => {
   const questionMcp = createQuestionMcpRuntime(questionRuntime, resolveMcpContext, permissions);
   const fileMcp = createFileMcpRuntime(permissions, resolveMcpContext, dependencies.turnDiffs);
   const controlMcp = createControlMcpRuntime(() => controlTools, execute, resolveMcpContext, trackInflight, { ...TOOL_OUTPUT_SCHEMA, type: 'object' }, permissions, dependencies.collaborate);
-  const mcpServices = createAgentMcpServices({ openchamber_commands: commandToolRuntime.mcp, file: fileMcp, browser: browserMcp, request: questionMcp, openchamber: controlMcp }, { resolveContext: resolveMcpContext, permissions, browserEnabled: () => webEnabled, authorize: authorizeMcp });
+  const mcpServices = createAgentMcpServices({ openchamber_commands: commandToolRuntime.scriptMcp, file: fileMcp, browser: browserMcp, request: questionMcp, openchamber: controlMcp }, { resolveContext: resolveMcpContext, permissions, browserEnabled: () => webEnabled, authorize: authorizeMcp });
 
   return {
     configureTools,

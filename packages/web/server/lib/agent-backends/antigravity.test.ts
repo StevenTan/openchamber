@@ -2,6 +2,7 @@ import { createAntigravityConversations } from './antigravity-conversations.js';
 import { deliverConversation } from './conversation-delivery.js';
 import { afterEach, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { z } from 'zod';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -110,7 +111,7 @@ test('ACP sessions retain streamed history and admit an async answer during a ru
     await activity.record(session.id, 'other-file-call', { messageID: conversationRuntime.messages(session.id, { limit: 1 }).items[0]?.info.id ?? '', turnID: 'msg_first' })('file', 'write', {}, async () => ({ content: [] }));
     return { directory, projectDirectory: directory, rules: [{ action: '*', resource: '*', effect: 'allow' }] };
   }, publish: () => {} });
-  const activity = createToolActivity({ changed: async (id, call) => conversationRuntime.tool(id, call, directory) });
+  const activity = createToolActivity({ allocateOutput: storage.outputs.allocate, changed: async (id, call) => conversationRuntime.tool(id, call, directory) });
   const files = createFileMcpRuntime(permissions, request => ({ sessionID: session.id, messageID: conversationRuntime.messages(session.id, { limit: 1 }).items[0]?.info.id ?? '', callID: String(request.requestId), signal: request.signal, record: activity.record(session.id, String(request.requestId), { messageID: conversationRuntime.messages(session.id, { limit: 1 }).items[0]?.info.id ?? '', turnID: 'msg_first' }) }), turnDiffs);
   const fileServer = await files.createServer();
   const fileClient = new Client({ name: 'file-test', version: '1' });
@@ -138,6 +139,10 @@ test('ACP sessions retain streamed history and admit an async answer during a ru
   assert.ok('saved' in saved.structuredContent.data);
   assert.equal(saved.structuredContent.data.saved, true);
   const memoryCall = conversationRuntime.messages(session.id, { limit: 1 }).items[0]?.parts.at(-1);
+  const savedText = memoryCall?.type === 'tool' && memoryCall.state.status === 'completed' && memoryCall.state.metadata?.toolOutput;
+  const { output_file } = z.object({ output_file: z.string() }).parse(savedText);
+  assert.deepEqual(savedText, { head: 'Saved', tail: '', omitted_bytes: 0, output_file });
+  assert.equal(await fs.readFile(output_file, 'utf8'), 'Saved');
   assert.deepEqual(memoryCall?.type === 'tool' && memoryCall.state.status !== 'pending' && memoryCall.state.metadata?.openchamber, { schemaVersion: 1, action: 'memory.save', description: 'Remember something', ok: true });
   assert.deepEqual(call?.type === 'tool' && call.state.status !== 'pending' && call.state.metadata?.openchamberTurnDiff, { turnID: 'msg_first', revision: 1 });
   await backend.model(session.id, 'fixture');

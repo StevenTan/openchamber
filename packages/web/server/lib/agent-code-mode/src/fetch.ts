@@ -78,12 +78,14 @@ const redirected = (request: Init, status: number, from: string, to: URL): Init 
   }
 }
 
+export const fetchBodies = new WeakMap<object, () => string>()
+
 const read = async (result: { response: Response; url: string; redirects: number }) => {
   const response = result.response
   const bytes = await response.bytes()
   const headers = Object.fromEntries(response.headers)
   const text = () => new TextDecoder().decode(bytes)
-  return {
+  const output = {
     url: result.url,
     status: response.status,
     statusText: response.statusText,
@@ -98,5 +100,8 @@ const read = async (result: { response: Response; url: string; redirects: number
     json: async (): Promise<Schema.Json> => JSON.parse(text()),
     bytes: async () => bytes,
   }
+  if (/^(text\/|application\/(?:[\w.-]+\+)?(?:json|xml|javascript|x-www-form-urlencoded)\b)/i.test(headers["content-type"] ?? "text/plain"))
+    fetchBodies.set(output, text)
+  return output
 }
 

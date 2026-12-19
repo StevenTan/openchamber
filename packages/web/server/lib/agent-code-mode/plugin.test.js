@@ -27,7 +27,7 @@ import { createToolActivity } from '../agent-tool/activity.js';
 const cleanup = [];
 afterEach(async () => { for (const close of cleanup.splice(0).reverse()) await close(); vi.unstubAllEnvs(); });
 
-async function fixture({ pluginOptions, events = Stream.never, ...dependencies } = {}) {
+async function fixture({ pluginOptions, events = Stream.never, maxResultBytes, ...dependencies } = {}) {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'code-mode-mcp-'));
   cleanup.push(() => fs.rm(directory, { recursive: true, force: true }));
   await fs.symlink(new URL('../../../node_modules', import.meta.url), path.join(directory, 'node_modules'), 'dir');
@@ -42,10 +42,14 @@ async function fixture({ pluginOptions, events = Stream.never, ...dependencies }
   await turnDiffs.begin({ sessionID: 'session', turnID: 'message', directory });
   let listener;
   const recorded = new Map();
-  const activity = createToolActivity({ changed: async (_sessionID, call) => { recorded.set(call.id, structuredClone(call)); } });
+  const activity = createToolActivity({ allocateOutput: history.outputs.allocate, changed: async (_sessionID, call) => {
+    const fetch = call.metadata?.fetchCall;
+    if (fetch) recorded.set(call.id + ':' + fetch.id, structuredClone(fetch));
+    recorded.set(call.id, structuredClone(call));
+  } });
   const runtime = createAgentToolRuntime({ resolveMcpContext: extra => {
     const context = resolveOpenCodeMcpContext(extra);
-    return { ...context, messageID: 'message', record: activity.record(context.sessionID, context.callID, { messageID: 'message' }) };
+    return { ...context, maxResultBytes, messageID: 'message', record: activity.record(context.sessionID, context.callID, { messageID: 'message' }) };
   }, crypto,
     resolveSessionDirectory: async () => directory, getActivePort: () => listener.address().port, permissions: policy,
     turnDiffs,
@@ -134,9 +138,9 @@ it('runs shared MCP files and commands concurrently with structured output, prog
   const f = await fixture();
   const result = await f.run('return await Promise.all([tools.file.write({path:"probe.txt",content:"MCP_BODY",toolSummary:"Write probe"}), tools.openchamber_commands.exec_command({cmd:"printf command-proof",yield_time_ms:1000,toolSummary:"Run probe"})]);');
   expect(result.output.ok).toBe(true);
-  expect(result.output.value[1]).toMatchObject({ status: 'completed', output: 'command-proof', exit_code: 0 });
+  expect(JSON.parse(result.output.head)[1]).toMatchObject({ status: 'completed', output: 'command-proof', exit_code: 0 });
   expect(await fs.readFile(path.join(f.directory, 'probe.txt'), 'utf8')).toBe('MCP_BODY');
-  expect(result.metadata).toEqual({ completedTools: 2 });
+  expect(result.metadata).toEqual({ completedTools: 2, truncated: false });
   expect([...f.recorded.values()].filter(call => call.name === 'write' || call.name === 'exec_command').map(call => call.completed)).toEqual([expect.any(Number), expect.any(Number)]);
   expect((await f.run('return await tools.openchamber_commands.exec_command({cmd:"printf invalid",unknownArgument:true});')).output.ok).toBe(false);
   expect(f.progress.some(update => update.completedTools === 2)).toBe(true);
@@ -147,12 +151,78 @@ it('runs shared MCP files and commands concurrently with structured output, prog
   expect(viewed.content).toContainEqual({ type: 'file', mime: 'image/png', uri: `data:image/png;base64,${image}` });
 });
 
+it('shares a complete UTF-8 log across command waits and pagination without replaying lines', async () => {
+  const f = await fixture();
+  const command = 'printf "开始"; read line; printf "%s" "$line"; printf "结束"';
+  const start = JSON.parse((await f.run(`return await tools.openchamber_commands.exec_command({cmd:${JSON.stringify(command)},yield_time_ms:250,login:false});`)).output.head);
+  expect(start.status).toBe('running');
+  expect(await fs.readFile(start.output_file, 'utf8')).toBe('开始');
+  const middle = '中😀'.repeat(1200);
+  const read = async args => JSON.parse((await f.run(`return await tools.openchamber_commands.write_stdin(${JSON.stringify({ session_id: start.session_id, ...args })});`)).output.head);
+  const end = await read({ chars: middle + '\n', max_output_tokens: 4, yield_time_ms: 5000 });
+  expect(end).toMatchObject({ status: 'completed', truncated: true, output_file: start.output_file });
+  const reread = await f.run(`const r = await tools.openchamber_commands.write_stdin({session_id:${JSON.stringify(start.session_id)},offset:-1}); return [r.truncated, r.output_file, r.output.length];`);
+  expect(JSON.parse(reread.output.head)).toEqual([false, start.output_file, middle.length + 4]);
+  const expected = '开始' + middle + '结束';
+  expect(await fs.readFile(start.output_file, 'utf8')).toBe(expected);
+  const [first, last] = [...f.recorded.values()].filter(call => call.namespace === 'openchamber_commands');
+  expect(first.metadata.toolOutput).toEqual({ head: '开始', tail: '', omitted_bytes: 0, output_file: start.output_file });
+  const { head, tail, omitted_bytes } = last.metadata.toolOutput;
+  expect(expected.startsWith(head) && expected.endsWith(tail)).toBe(true);
+  expect(omitted_bytes).toBe(Buffer.byteLength(expected) - Buffer.byteLength(head + tail));
+  expect(omitted_bytes).toBeGreaterThan(0);
+});
+
+it('lets JS parse long single-line JSON before applying the model preview budget', async () => {
+  const f = await fixture();
+  await fs.writeFile(path.join(f.directory, 'large.json'), JSON.stringify({ value: '中'.repeat(1100000) }));
+  const result = await f.run('const r = await tools.openchamber_commands.exec_command({cmd:"cat large.json"}); return [r.truncated, JSON.parse(r.output).value.length];');
+  expect(result.output).toMatchObject({ ok: true, head: '[false,1100000]', tail: '', omitted_bytes: 0, truncated: false, output_file: expect.any(String) });
+  const command = [...f.recorded.values()].find(call => call.name === 'exec_command');
+  expect(command.result.structuredContent.omitted_bytes).toBeGreaterThan(3000000);
+  expect(Buffer.byteLength(command.result.structuredContent.head + command.result.structuredContent.tail)).toBeLessThanOrEqual(16384);
+});
+
+it('caps the outer preview while allowing larger command budgets inside JS', async () => {
+  const f = await fixture();
+  const text = '"'.repeat(40000);
+  await fs.writeFile(path.join(f.directory, 'large.txt'), text);
+  const result = await f.invoke('openchamber_execute', {
+    code: 'const r = await tools.openchamber_commands.exec_command({cmd:"cat large.txt",max_output_tokens:10000}); return r.output;',
+    max_output_tokens: 10000,
+  });
+  expect(result.output).toMatchObject({ ok: true, truncated: true, omitted_bytes: text.length - 32768 });
+  expect(result.metadata.truncated).toBe(true);
+  expect(JSON.parse(result.content[0].text)).toEqual(result.output);
+  expect(JSON.parse(await fs.readFile(result.output.output_file, 'utf8')).value).toBe(text);
+});
+
+it('keeps the recorded preview intact when AGY needs a shorter MCP response', async () => {
+  const f = await fixture({ maxResultBytes: 10000 });
+  const { output } = await f.run('await tools.openchamber_commands.store({key:"large",value:"x".repeat(40000)}); return (await tools.openchamber_commands.load({key:"large"})).value;');
+  const call = [...f.recorded.values()].find(item => item.name === 'execute');
+  expect(output.openchamberPreview).toEqual({ messageID: 'message', callID: call.callID });
+  expect(Buffer.byteLength(JSON.stringify(output))).toBeLessThanOrEqual(10000);
+  expect(output.omitted_bytes + Buffer.byteLength(output.head + output.tail)).toBe(40000);
+  expect(call.result.structuredContent).toMatchObject({ omitted_bytes: 40000 - 16384, output_file: output.output_file });
+  expect(call.result.structuredContent).not.toHaveProperty('openchamberPreview');
+});
+
 it('bounds model output and preserves the complete structured result in a readable file', async () => {
   const f = await fixture();
   const result = await f.invoke('openchamber_execute', { code: 'return "x".repeat(1024 * 1024);', max_output_tokens: 256 });
-  expect(result.output).toMatchObject({ ok: true, truncated: true, outputFile: expect.any(String) });
+  expect(result.output).toMatchObject({ ok: true, truncated: true, output_file: expect.any(String), head: 'x'.repeat(512), tail: 'x'.repeat(512), omitted_bytes: 1024 * 1023 });
   expect(JSON.stringify(result.output).length).toBeLessThan(1600);
-  expect(JSON.parse(await fs.readFile(result.output.outputFile, 'utf8')).value).toBe('x'.repeat(1024 * 1024));
+  expect(JSON.parse(await fs.readFile(result.output.output_file, 'utf8')).value).toBe('x'.repeat(1024 * 1024));
+  expect([...f.recorded.values()][0].metadata.toolOutput.output_file).toBe(result.output.output_file);
+});
+
+it('budgets escaped script text including the fallback path when the archive is unavailable', async () => {
+  const f = await fixture({ resolveMcpContext: request => ({ ...resolveOpenCodeMcpContext(request), maxResultBytes: 10000 }) });
+  const result = await f.run('return "\\n".repeat(10000);');
+  expect(result.output).toMatchObject({ ok: true, truncated: true, output_file: expect.any(String) });
+  expect(Buffer.byteLength(JSON.stringify(result.output))).toBeLessThanOrEqual(10000);
+  expect(JSON.parse(await fs.readFile(result.output.output_file, 'utf8')).value).toBe('\n'.repeat(10000));
 });
 
 it('reports constant-size progress while nested services record their own results', async () => {
@@ -162,8 +232,8 @@ it('reports constant-size progress while nested services record their own result
   for (const count of [20, 40]) {
     f.progress.length = 0;
     const result = await f.run(`for (let i = 0; i < ${count}; i++) await tools.openchamber_commands.load({key:"sample"}); return 1;`);
-    expect(result.output.value).toBe(1);
-    expect(result.metadata).toEqual({ completedTools: count });
+    expect(result.output.head).toBe('1');
+    expect(result.metadata).toEqual({ completedTools: count, truncated: false });
     expect(f.progress).toHaveLength(count);
     sizes.push(f.progress.reduce((sum, value) => sum + Buffer.byteLength(JSON.stringify(value)), 0));
   }
@@ -182,12 +252,12 @@ it('shares control, schedule and terminal calls between direct MCP and scripts w
   const direct = await f.client.callTool({ name: 'control', arguments: { action: 'session.list' }, _meta: { 'ai.opencode/sessionID': 'session' } });
   expect(direct.structuredContent).toMatchObject({ ok: true, action: 'session.list' });
   const result = await f.run('return await Promise.allSettled([tools.openchamber.control({action:"session.list"}), tools.openchamber.schedule({action:"list"}), tools.openchamber.terminal({action:"list"})]);');
-  expect(result.output.value.map(value => value.value.action)).toEqual(['session.list', 'schedule.list', 'terminal.list']);
+  expect(JSON.parse(result.output.head).map(value => value.value.action)).toEqual(['session.list', 'schedule.list', 'terminal.list']);
   for (const [, , directory, options] of executeAction.mock.calls) {
     expect(directory).toBe(f.directory);
     expect(options).toMatchObject({ contextSessionId: 'session', contextCallId: expect.any(String), signal: expect.any(AbortSignal) });
   }
-  expect(result.metadata).toEqual({ completedTools: 3 });
+  expect(result.metadata).toEqual({ completedTools: 3, truncated: false });
   expect([...f.recorded.values()].filter(call => ['control', 'schedule', 'terminal'].includes(call.name)).map(call => call.metadata.openchamber.action)).toEqual(['session.list', 'session.list', 'schedule.list', 'terminal.list']);
   f.permissions.push({ action: 'openchamber', resource: '*', effect: 'deny' });
   const count = executeAction.mock.calls.length;
@@ -199,9 +269,9 @@ it('shares control, schedule and terminal calls between direct MCP and scripts w
 it('keeps memory scoped to the calling session and exposes no tool discovery', async () => {
   const f = await fixture();
   expect((await f.run('return await tools.openchamber_commands.store({key:"saved",value:{number:7}});')).output.ok).toBe(true);
-  expect((await f.run('return await tools.openchamber_commands.load({key:"saved"});')).output.value).toEqual({ value: { number: 7 } });
+  expect(JSON.parse((await f.run('return await tools.openchamber_commands.load({key:"saved"});')).output.head)).toEqual({ value: { number: 7 } });
   expect((await f.run('return await tools.openchamber_commands.load({key:"saved"});', 'other-session')).output.ok).toBe(false);
-  expect((await f.run('return {global:typeof search,tool:typeof tools.search};')).output.value).toEqual({ global: 'undefined', tool: 'undefined' });
+  expect(JSON.parse((await f.run('return {global:typeof search,tool:typeof tools.search};')).output.head)).toEqual({ global: 'undefined', tool: 'undefined' });
   const unknown = await f.run('return await tools.openchamber_commands_exec_command({cmd:"pwd"});');
   expect(unknown.output.ok).toBe(false);
   expect(JSON.stringify(unknown)).not.toContain('Use search');
@@ -209,7 +279,11 @@ it('keeps memory scoped to the calling session and exposes no tool discovery', a
 
 it('enforces shared permissions and schema constraints and preserves fetch', async () => {
   const f = await fixture();
-  expect((await f.run(`return await (await fetch(${JSON.stringify(f.url)})).text();`)).output.value).toBe('FETCH_BODY');
+  expect((await f.run(`return await (await fetch(${JSON.stringify(f.url)})).text();`)).output.head).toBe('FETCH_BODY');
+  expect((await f.run(`return (await fetch(${JSON.stringify(f.url)})).status;`)).output.head).toBe('200');
+  const requests = [...f.recorded.values()].filter(call => call.tool === 'fetch');
+  expect(requests).toHaveLength(2);
+  for (const call of requests) expect(await fs.readFile(call.toolOutput.output_file, 'utf8')).toBe('FETCH_BODY');
   expect((await f.run('return await tools.file.write({path:"missing-content"});')).output.ok).toBe(false);
   f.permissions.push({ action: 'edit', resource: '*', effect: 'deny' });
   expect((await f.run('return await tools.file.write({path:"denied",content:"x"});')).output.ok).toBe(false);

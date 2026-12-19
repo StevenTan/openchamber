@@ -10,6 +10,7 @@ interface ToolOutput {
   callId: string;
   status: 'completed' | 'error';
   output: string;
+  output_file?: string;
   truncated?: boolean;
 }
 
@@ -54,6 +55,7 @@ export function messageOptions(input: ControlInput) {
 }
 
 type ReadOptions = ReturnType<typeof messageOptions>;
+const archivedOutput = z.object({ output_file: z.string() });
 
 function clip(value: string, max: number | undefined) {
   if (max === undefined || value.length <= max) return value;
@@ -76,7 +78,8 @@ function project(record: SessionMessage, options: ReadOptions): TextMessage | un
     if (state.status !== 'completed' && state.status !== 'error') return [];
     const raw = state.status === 'error' ? [state.error, state.output].filter(Boolean).join('\n') : state.output;
     const output = clip(raw, options.maxOutputCharsPerItem ?? 2000);
-    return [{ tool, callId: callID, status: state.status, output, ...output.length < raw.length && { truncated: true } }];
+    const file = archivedOutput.safeParse(state.metadata?.toolOutput);
+    return [{ tool, callId: callID, status: state.status, output, ...file.success && { output_file: file.data.output_file }, ...output.length < raw.length && { truncated: true } }];
   });
   if (!value && !outputs?.length) return;
   const text = clip(value, options.maxOutputCharsPerItem);

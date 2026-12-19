@@ -20,7 +20,7 @@ export function rewindAntigravityHistory(db: SqliteConnection, nativePath: strin
   const inputIndex = input.nativeIndex;
   db.run('ATTACH DATABASE ? AS native_history', [nativePath]);
   try {
-    db.transaction(() => {
+    const removed = db.transaction(() => {
       const step = db.get('SELECT idx, metadata FROM native_history.steps WHERE step_type = 14 ORDER BY idx LIMIT 1 OFFSET ?', [inputIndex]);
       if (!step) throw new OpenChamberControlError('Native history boundary not found', 409);
       const index = z.number().parse(step.idx);
@@ -31,7 +31,7 @@ export function rewindAntigravityHistory(db: SqliteConnection, nativePath: strin
       db.run('DELETE FROM native_history.steps WHERE idx >= ?', [index]);
       db.run('DELETE FROM native_history.gen_metadata WHERE idx >= ?', [generation]);
       db.run('DELETE FROM native_history.executor_metadata WHERE idx >= ?', [generation]);
-      db.run('DELETE FROM messages WHERE (turn_sequence, ordinal) >= (?, ?)', [boundary.turn_sequence, boundary.ordinal]);
+      const deleted = db.all('DELETE FROM messages WHERE (turn_sequence, ordinal) >= (?, ?) RETURNING id', [boundary.turn_sequence, boundary.ordinal]);
       if (inputPosition === 0) db.run('DELETE FROM turns WHERE sequence >= ?', [row.sequence]);
       else {
         turn.inputs = turn.inputs.slice(0, inputPosition);
@@ -43,21 +43,27 @@ export function rewindAntigravityHistory(db: SqliteConnection, nativePath: strin
         db.run('DELETE FROM turns WHERE sequence > ?', [row.sequence]);
         db.run('UPDATE turns SET data = ?, summary = ? WHERE sequence = ?', [JSON.stringify(turn), JSON.stringify(turn), row.sequence]);
       }
+      return deleted.map(row => String(row.id));
     }, 'immediate');
+    return { messageID: cutoff, forkNotice, removed };
   } finally {
     db.exec('DETACH DATABASE native_history');
   }
-  return { messageID: cutoff, forkNotice };
 }
 
 export async function commitAntigravityHistory(storage: ConversationStorage, sessionID: string, nativePath: string, messageID: string, forkNoticeID: string) {
   const deadline = performance.now() + 2000;
+  let result: ReturnType<typeof rewindAntigravityHistory>;
   for (;;) {
     try {
-      return storage.session(sessionID, db => rewindAntigravityHistory(db, nativePath, messageID, forkNoticeID));
+      result = storage.session(sessionID, db => rewindAntigravityHistory(db, nativePath, messageID, forkNoticeID));
+      break;
     } catch (error) {
       if (!z.object({ errcode: z.literal(5) }).safeParse(error).success || performance.now() >= deadline) throw error;
       await wait(25);
     }
   }
+  const { removed, ...reverted } = result;
+  storage.outputs.remove(sessionID, removed);
+  return reverted;
 }

@@ -33,7 +33,7 @@ export function createBackendMcpIdentity() {
       const sessionID = sessions.get(token);
       if (!sessionID) throw new Error('Unknown OpenChamber MCP session');
       const source = z.object({ messageID: z.string(), turnID: z.string().optional() }).optional().parse(request._meta?.['openchamber/source']);
-      return { sessionID, callID: randomUUID(), signal: request.signal, ...source };
+      return { sessionID, callID: randomUUID(), signal: request.signal, maxResultBytes: 10_000, ...source };
     },
   };
   return identity;

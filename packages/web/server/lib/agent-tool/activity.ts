@@ -2,12 +2,14 @@ import { randomUUID } from 'node:crypto';
 import type { AgentToolCall } from '@openchamber/sdk/agent-backends';
 import { z } from 'zod';
 import { toolResultMetadata } from './tool-metadata.js';
+import { ToolOutput } from './output.js';
 import type { McpCallContext } from './mcp-context.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 
 const jsonObject = (value: NonNullable<CallToolResult['structuredContent']>) => z.record(z.string(), z.json()).parse(JSON.parse(JSON.stringify(value)));
 
 export function createToolActivity(options: {
+  allocateOutput?(sessionID: string, messageID: string, activityID: string): string;
   changed(sessionID: string, call: AgentToolCall & { messageID: string }, turnID: string | undefined): Promise<void>;
 }) {
   const save = async (sessionID: string, turnID: string | undefined, call: AgentToolCall & { messageID: string }) => {
@@ -18,14 +20,21 @@ export function createToolActivity(options: {
     const parsedInput = jsonObject(input);
     const call: AgentToolCall & { messageID: string } = { id: randomUUID(), callID, namespace, name, input: parsedInput, started: Date.now(), ...turnID && { turnID }, messageID, ...source?.partID && { partID: source.partID } };
     await save(sessionID, turnID, call);
+    const allocate = options.allocateOutput;
+    const archive = allocate && new ToolOutput((id = call.id) => allocate(sessionID, messageID, id));
     try {
-      const result = await execute(metadata => save(sessionID, turnID, { ...call, metadata: jsonObject(metadata) }));
+      const result = await execute(metadata => save(sessionID, turnID, { ...call, metadata: jsonObject(metadata) }), archive);
       const { structuredContent, _meta, ...rest } = result;
       const recorded = { ...rest, content: result.content, ...structuredContent && { structuredContent: jsonObject(structuredContent) }, ..._meta && { _meta: jsonObject(_meta) } };
-      await save(sessionID, turnID, { ...call, completed: Date.now(), result: recorded, ...recorded.structuredContent && !result.isError && { metadata: jsonObject(toolResultMetadata(namespace, name, recorded.structuredContent, parsedInput)) } });
+      const text = result.content.filter(item => item.type === 'text').map(item => item.text).join('\n');
+      const toolOutput = await archive?.save(text);
+      const metadata = recorded.structuredContent && !result.isError ? toolResultMetadata(namespace, name, recorded.structuredContent, parsedInput) : {};
+      await save(sessionID, turnID, { ...call, completed: Date.now(), result: recorded, metadata: jsonObject({ ...metadata, ...toolOutput && { toolOutput } }) });
       return result;
     } catch (error) {
-      await save(sessionID, turnID, { ...call, completed: Date.now(), error: error instanceof Error ? error.message : String(error) });
+      const message = error instanceof Error ? error.message : String(error);
+      const toolOutput = await archive?.save(message);
+      await save(sessionID, turnID, { ...call, completed: Date.now(), error: message, ...toolOutput && { metadata: { toolOutput } } });
       throw error;
     }
   };

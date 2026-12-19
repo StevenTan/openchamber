@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { z } from 'zod';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -9,6 +10,8 @@ import { createConversationStorage } from './conversation-storage.js';
 import { createAntigravityStorage, type StoredConversation } from './antigravity-storage.js';
 import type { Session } from '@openchamber/sdk/conversations/model';
 import { createConversationRuntime } from './conversation-runtime.js';
+import { createToolActivity } from '../agent-tool/activity.js';
+import { copyAntigravityHistory } from './antigravity-fork.js';
 import { MAX_PATCH_BYTES } from './conversation-patches.js';
 import { deflateSync } from 'node:zlib';
 
@@ -81,6 +84,40 @@ test('converts the saved SQLite turn collection and enforces the limit on existi
   assert.equal(storage.session('session', db => db.get("SELECT name FROM sqlite_master WHERE name = 'turn_diffs'")), null);
 });
 
+test('forks keep only inherited tool files across rename, reopen and deletion', async t => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'conversation-output-'));
+  let storage = createConversationStorage(directory);
+  t.after(async () => { storage.close(); await fs.rm(directory, { recursive: true }); });
+  const history = createConversationRuntime(storage);
+  const activity = createToolActivity({ allocateOutput: storage.outputs.allocate, changed: async (id, call) => history.tool(id, call, directory) });
+  const reply = (sessionID: string, id: string): MessageRecord => ({ info: { id, sessionID, role: 'assistant', agent: 'test', providerID: 'test', modelID: 'test', time: { created: 1 } }, parts: [] });
+  const first = reply('source', 'first');
+  storage.saveMessages([first, reply('source', 'later')]);
+  const invoke = (messageID: string) => activity.record('source', 'call', { messageID });
+  await invoke('first')('file', 'write', {}, async () => ({ content: [{ type: 'text', text: '' }] }));
+  await assert.rejects(invoke('later')('file', 'write', {}, async () => { throw new Error('failed'); }), /failed/);
+  const fileFor = (id: string, messageID: string) => {
+    const part = storage.message(id, messageID)?.parts[0];
+    const output = part?.type === 'tool' && part.state.status !== 'pending' && part.state.metadata?.toolOutput;
+    return z.object({ output_file: z.string() }).parse(output).output_file;
+  };
+  const shared = fileFor('source', 'first');
+  const later = fileFor('source', 'later');
+  assert.equal(await fs.readFile(later, 'utf8'), 'failed');
+  await history.fork('source', 'copy', async () => ({ items: [reply('copy', 'copied')], cursor: {} }), async () => ({ items: [first], cursor: {} }));
+  assert.equal(fileFor('copy', 'copied'), shared);
+  copyAntigravityHistory(storage, 'copy', 'branch', path.join(directory, 'native.db'));
+  storage.rename('branch', 'renamed');
+  storage.close();
+  storage = createConversationStorage(directory);
+  storage.remove('source');
+  await assert.rejects(fs.stat(later), { code: 'ENOENT' });
+  storage.remove('copy');
+  assert.equal(await fs.readFile(shared, 'utf8'), '');
+  storage.remove('renamed');
+  await assert.rejects(fs.stat(shared), { code: 'ENOENT' });
+});
+
 test('conversation databases isolate history and diffs while only five remain open', async t => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'conversation-storage-'));
   t.after(() => fs.rm(directory, { recursive: true }));
@@ -100,7 +137,7 @@ test('conversation databases isolate history and diffs while only five remain op
   storage.saveDiff(diff);
   const session: StoredConversation = { id: 'session-0', nativeID: 'native', directory, title: 'Saved', created: 1, updated: 2, draft: false, config: [], forms: [], turns: [] };
   createAntigravityStorage(storage).save(session);
-  assert.deepEqual(storage.index.all("SELECT name FROM sqlite_master WHERE type = 'table'").map(row => row.name), ['sessions', 'conversations']);
+  assert.deepEqual(storage.index.all("SELECT name FROM sqlite_master WHERE type = 'table'").map(row => row.name), ['sessions', 'conversations', 'tool_outputs']);
   storage.close();
   storage = createConversationStorage(directory);
   assert.deepEqual(storage.message('session-0', 'message'), records[0]);

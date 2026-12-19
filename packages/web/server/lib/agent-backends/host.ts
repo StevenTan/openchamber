@@ -108,6 +108,7 @@ export function createAgentBackendHost(options: Options) {
   });
   configureAntigravityQuotaReader(() => backend.quota());
   const activity = createToolActivity({
+    allocateOutput: storage.outputs.allocate,
     changed: async (sessionID, call) => { history.tool(sessionID, call, storage.catalog.get(sessionID)?.directory ?? ''); },
   });
   let conversationFetch: typeof fetch | undefined;

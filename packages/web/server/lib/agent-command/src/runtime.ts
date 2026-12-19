@@ -5,7 +5,6 @@ import path from "node:path";
 import { z } from "zod";
 import { TerminalManager } from "./terminal-manager.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { truncateOutput } from "./output.js";
 import { commandWait, continuationWait } from "./wait.js";
 import { commandInput, stdinInput, commandTools, type CommandArguments, type CommandResult, type RuntimeResult, type CommandToolName, type CommandToolContext } from "./contracts.js";
 import { createCommandMcpRuntime } from "./mcp.js";
@@ -73,26 +72,25 @@ export function createCommandToolRuntime({
     await Promise.all([mcp.close(), ...[...previous.values()].map((manager) => manager.close())]);
   };
 
-  const readResult = (
+  const readResult = async (
     manager: TerminalManager,
     pid: number,
-    input: { offset?: number | undefined; length?: number | undefined; max_output_tokens: number },
-  ): CommandResult => {
+    input: { offset?: number | undefined; length?: number | undefined },
+    archive: CommandToolContext["archive"],
+  ): Promise<CommandResult> => {
     const result = manager.readOutputPaginated(
       pid,
       input.offset ?? 0,
       input.length ?? Number.MAX_SAFE_INTEGER,
     );
     if (!result) throw new Error("Command session not found");
-    const preview = truncateOutput(result.lines.join("\n"), input.max_output_tokens);
+    const file = result.log && await archive?.snapshot(result.log);
     const response: CommandResult = {
       status: result.isComplete ? "completed" : "running",
       session_id: String(pid),
-      output: preview.output,
-      truncated:
-        result.remaining > 0 ||
-        preview.truncated ||
-        (result.evictedLines ?? 0) > 0,
+      ...file && { output_file: file },
+      output: result.text,
+      truncated: result.remaining > 0 || (result.evictedLines ?? 0) > 0,
       read_from: result.readFrom,
       total_lines: result.totalLines,
     };
@@ -106,7 +104,7 @@ export function createCommandToolRuntime({
   const execute = async (
     tool: CommandToolName,
     input: CommandArguments,
-    { sessionID, signal }: CommandToolContext,
+    { sessionID, signal, archive }: CommandToolContext,
   ): Promise<RuntimeResult> => {
     if (closed) throw new Error("Command runtime is closed");
     if (tool === "clock_sleep") return clock.sleep(commandTools.clock_sleep.input.parse(input), { sessionID, signal });
@@ -130,10 +128,10 @@ export function createCommandToolRuntime({
       const started = await manager.executeCommand(
         args.cmd,
         commandWait(args.yield_time_ms),
-        { workdir: args.workdir, login: args.login, tty: args.tty, shell: args.shell, signal },
+        { workdir: args.workdir, login: args.login, tty: args.tty, shell: args.shell, signal, archive },
       );
       signal?.throwIfAborted();
-      return readResult(manager, started.pid, args);
+      return readResult(manager, started.pid, {}, archive);
     }
     const manager = managers.get(sessionID);
     if (!manager) throw new Error("Command session not found");
@@ -144,20 +142,22 @@ export function createCommandToolRuntime({
     if (args.offset === undefined || args.offset === 0)
       await manager.waitForOutput(pid, continuationWait(args.chars, args.yield_time_ms, args.close_stdin), signal);
     signal?.throwIfAborted();
-    return readResult(manager, pid, args);
+    return readResult(manager, pid, args, archive);
   };
 
-  const mcp = createCommandMcpRuntime(async (tool, input, context) => {
+  const authorized = async (tool: CommandToolName, input: CommandArguments, context: CommandToolContext) => {
     const controller = new AbortController();
     const untrack = trackInflight(context.sessionID, controller);
     try {
-      const invocation = { sessionID: context.sessionID, signal: AbortSignal.any([context.signal, controller.signal]) };
+      const invocation = { sessionID: context.sessionID, signal: AbortSignal.any([context.signal, controller.signal]), archive: context.archive };
       const approved = await authorizeCommand(permissions, tool, input, invocation);
       return await execute(tool, approved, invocation);
     } finally {
       untrack();
     }
-  }, resolveMcpContext);
+  };
+  const mcp = createCommandMcpRuntime(authorized, resolveMcpContext, "model");
+  const scriptMcp = createCommandMcpRuntime(authorized, resolveMcpContext, "script");
 
   const registerRoutes = (
     app: CallbackApp,
@@ -184,6 +184,7 @@ export function createCommandToolRuntime({
 
   return {
     mcp,
+    scriptMcp,
     wait: async (sessionID: string) => { await managers.get(sessionID)?.wait(); },
     registerRoutes,
     close: () => {

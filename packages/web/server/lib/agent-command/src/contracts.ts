@@ -1,14 +1,16 @@
 import { z } from "zod";
 
 import { AGENT_MCP_SERVERS } from "../../agent-tool/catalog.js";
+import type { ToolOutput } from "../../agent-tool/output.js";
+import { MAX_MODEL_OUTPUT_TOKENS, MODEL_OUTPUT_TOKENS } from "./output.js";
 
 export const COMMAND_MCP_SERVER = AGENT_MCP_SERVERS.commands.name;
 
 const waitTime = (value: number) =>
   z.number().int().min(0).default(value);
-const outputLimit = z.number().int().min(0).default(10000);
+const outputLimit = z.number().int().min(0).optional();
 const outputDescription =
-  "Output token budget. Defaults to 10000 tokens, estimated at four UTF-8 bytes per token. Truncated responses retain the beginning and end; omission markers are additional. Inspect retained output with write_stdin using offset and length.";
+  `Direct calls default to ${MODEL_OUTPUT_TOKENS} tokens, capped at ${MAX_MODEL_OUTPUT_TOKENS} (4 UTF-8 bytes per token). Read head and tail, omitted_bytes counts the gap. Use output_file for the full log. Code Mode JS gets .output without this cap.`;
 export const commandInput = z
   .object({
     cmd: z.string().min(1).describe("Shell command to execute."),
@@ -72,15 +74,26 @@ export const stdinInput = z
   })
   .strict();
 
-export const commandOutput = z.object({
+const commandState = z.object({
   status: z.enum(["running", "completed"]),
   session_id: z.string(),
-  output: z.string(),
   truncated: z.boolean(),
   read_from: z.number(),
   total_lines: z.number(),
   exit_code: z.number().nullable().optional(),
   signal: z.union([z.number(), z.string()]).optional(),
+});
+
+export const commandOutput = commandState.extend({
+  head: z.string(),
+  tail: z.string(),
+  omitted_bytes: z.number(),
+  output_file: z.string().nullable(),
+});
+
+export const scriptCommandOutput = commandState.extend({
+  output: z.string(),
+  output_file: z.string().optional(),
 });
 
 export const commandTools = {
@@ -113,9 +126,10 @@ export const commandTools = {
 
 export type CommandToolName = keyof typeof commandTools;
 export type CommandArguments = z.input<typeof commandTools[CommandToolName]["input"]>;
-export type CommandResult = z.infer<typeof commandOutput>;
-export type RuntimeResult = z.infer<typeof commandTools[CommandToolName]["output"]>;
+export type CommandResult = z.infer<typeof scriptCommandOutput>;
+export type RuntimeResult = CommandResult | z.infer<typeof commandTools["clock_sleep" | "store" | "load"]["output"]>;
 export interface CommandToolContext {
+  archive?: ToolOutput | undefined;
   sessionID: string;
   signal: AbortSignal;
 }

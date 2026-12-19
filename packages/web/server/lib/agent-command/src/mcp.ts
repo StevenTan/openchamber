@@ -1,20 +1,23 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { RequestHandlerExtra } from "@modelcontextprotocol/sdk/shared/protocol.js";
 import type { CallToolResult, ServerNotification, ServerRequest } from "@modelcontextprotocol/sdk/types.js";
-import { commandTools, type CommandArguments, type RuntimeResult, type CommandToolContext, type CommandToolName } from "./contracts.js";
+import { commandTools, scriptCommandOutput, type CommandArguments, type CommandResult, type RuntimeResult, type CommandToolContext, type CommandToolName } from "./contracts.js";
+import { modelOutput, truncateOutput } from "./output.js";
 import { createMcpRuntime } from "../../agent-tool/mcp.js";
-import { recordMcpCall, type ResolveMcpContext } from "../../agent-tool/mcp-context.js";
+import { modelMcpResponse, recordMcpCall, type ResolveMcpContext } from "../../agent-tool/mcp-context.js";
 
 export function createCommandMcpRuntime(
   execute: (tool: CommandToolName, input: CommandArguments, context: CommandToolContext) => Promise<RuntimeResult>,
   resolveContext: ResolveMcpContext,
+  target: "model" | "script",
 ) {
-  return createMcpRuntime(() => createCommandMcpServer(execute, resolveContext));
+  return createMcpRuntime(() => createCommandMcpServer(execute, resolveContext, target));
 }
 
 function createCommandMcpServer(
   execute: (tool: CommandToolName, input: CommandArguments, context: CommandToolContext) => Promise<RuntimeResult>,
   resolveContext: ResolveMcpContext,
+  target: "model" | "script",
 ) {
   const server = new McpServer({ name: "openchamber-commands", version: "1.0.0" });
   for (const name of ["exec_command", "write_stdin", "clock_sleep", "store", "load"] as const) {
@@ -22,13 +25,25 @@ function createCommandMcpServer(
     server.registerTool(name, {
       description: definition.description,
       inputSchema: definition.input,
-      outputSchema: definition.output,
+      outputSchema: target === "script" && (name === "exec_command" || name === "write_stdin") ? scriptCommandOutput : definition.output,
     }, async (input: CommandArguments, extra: RequestHandlerExtra<ServerRequest, ServerNotification>): Promise<CallToolResult> => {
       const context = resolveContext(extra);
-      return recordMcpCall(context, "openchamber_commands", name, input, async () => {
-        const result = await execute(name, input, context);
-        return { structuredContent: result, content: [{ type: "text", text: JSON.stringify(result) }] };
+      let scriptResult: CommandResult | undefined;
+      const recorded = await recordMcpCall(context, "openchamber_commands", name, input, async (_, archive) => {
+        const result = await execute(name, input, { ...context, archive });
+        if (!("output" in result)) return { structuredContent: result, content: [{ type: "text" as const, text: JSON.stringify(result) }] };
+        const { output, output_file, ...state } = result;
+        const limit = "max_output_tokens" in input ? input.max_output_tokens : undefined;
+        if (target === "script") {
+          const clipped = limit === undefined ? undefined : truncateOutput(output, limit);
+          scriptResult = clipped?.truncated ? { ...result, ...clipped } : result;
+        }
+        const transportOnly = target === "model" && context.record && context.messageID;
+        const visible = modelOutput({ ...state, output_file: output_file ?? null }, output, limit, transportOnly ? undefined : context.maxResultBytes);
+        return { structuredContent: visible, content: [{ type: "text" as const, text: JSON.stringify(visible) }], _meta: { truncated: visible.truncated } };
       });
+      if (scriptResult) return { structuredContent: scriptResult, content: [] };
+      return name === "exec_command" || name === "write_stdin" ? modelMcpResponse(context, recorded) : recorded;
     });
   }
   return server;
