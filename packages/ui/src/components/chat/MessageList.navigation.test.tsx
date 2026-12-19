@@ -21,7 +21,7 @@ import type { RuntimeAPIs } from '@/lib/api/types';
 const { default: MessageList } = await import('./MessageList');
 const { MarkdownContent } = await import('./MarkdownRendererImpl');
 
-test('quote reveal finds prose between activity groups, including a source prepended from history', async () => {
+test('completed activity folds once and quote reveal still reaches the current turn and prepended history', async () => {
     const dom = new Window({ url: 'https://app.test' });
     const frames = new Map<number, FrameRequestCallback>();
     let nextFrame = 0;
@@ -37,7 +37,7 @@ test('quote reveal finds prose between activity groups, including a source prepe
         clientHeight: { configurable: true, get: () => 800 },
         clientWidth: { configurable: true, get: () => 800 },
     });
-    dom.HTMLElement.prototype.getBoundingClientRect = () => new dom.DOMRect(0, 0, 800, 320);
+    dom.HTMLElement.prototype.getBoundingClientRect = () => new dom.DOMRect(0, 0, 800, 72);
     const matchMedia = dom.matchMedia.bind(dom);
     dom.matchMedia = (query) => {
         const result = matchMedia(query);
@@ -48,7 +48,7 @@ test('quote reveal finds prose between activity groups, including a source prepe
         window: dom, document: dom.document, navigator: dom.navigator, HTMLElement: dom.HTMLElement, Element: dom.Element,
         Node: dom.Node, localStorage: dom.localStorage, sessionStorage: dom.sessionStorage,
         getComputedStyle: dom.getComputedStyle.bind(dom), ResizeObserver: dom.ResizeObserver, MutationObserver: dom.MutationObserver,
-        requestAnimationFrame, cancelAnimationFrame, Highlight: TestHighlight,
+        requestAnimationFrame, cancelAnimationFrame, Highlight: TestHighlight, CustomEvent: dom.CustomEvent,
         CSS: { highlights, escape: (value: string) => value }, IS_REACT_ACT_ENVIRONMENT: true,
     };
     const previous = Object.keys(values).map((name) => [name, Object.getOwnPropertyDescriptor(globalThis, name)] as const);
@@ -87,7 +87,10 @@ test('quote reveal finds prose between activity groups, including a source prepe
     };
     const recent = turn('recent', 10);
     const older = turn('older', 1);
-    let messages = recent;
+    let messages = recent.map(message => message.info.role === 'assistant' && message.info.finish === 'stop'
+        ? { ...message, info: { ...message.info, finish: undefined, time: { created: message.info.time.created } } }
+        : message);
+    let working = true;
     let store: ChatQuoteHighlightStore | undefined;
     let finishLoad: ((loaded: boolean) => void) | undefined;
     const ref = React.createRef<MessageListHandle>();
@@ -99,7 +102,7 @@ test('quote reveal finds prose between activity groups, including a source prepe
         const [scrollNode, setScrollNode] = React.useState<HTMLElement | null>(null);
         const register = React.useCallback((list: TimelineListHandle | null) => { setScrollNode(list?.getScrollableNode() ?? null); }, []);
         return <>
-            <MessageList ref={ref} sessionKey="quote-navigation" messages={messages} isLoadingOlder={false} registerList={register} scrollContainerProps={{ 'data-scrollbar': 'chat' }} />
+            <MessageList ref={ref} sessionKey="quote-navigation" messages={messages} sessionIsWorking={working} isLoadingOlder={false} registerList={register} scrollContainerProps={{ 'data-scrollbar': 'chat' }} />
             <ChatQuoteHighlightLayer store={quoteStore} scrollNode={scrollNode}
                 loadHistoryUntilMessage={async (id) => messages.some((message) => message.info.id === id) || new Promise<boolean>((resolve) => { finishLoad = resolve; })}
                 scrollToMessage={async (id, options) => ref.current?.scrollToMessageId(id, options) ?? false} />
@@ -142,6 +145,19 @@ test('quote reveal finds prose between activity groups, including a source prepe
     try {
         await render();
         for (let index = 0; index < 5; index += 1) await flush();
+        const activity = () => host.querySelector<HTMLButtonElement>('[data-turn-activity]')!;
+        const group = () => host.querySelector<HTMLButtonElement>('[data-activity-group]')!;
+        expect(activity().getAttribute('aria-expanded')).toBe('true');
+        await act(async () => group().click());
+        expect(group().getAttribute('aria-expanded')).toBe('true');
+        messages = recent;
+        working = false;
+        await render();
+        expect(activity().getAttribute('aria-expanded')).toBe('false');
+        expect(host.querySelector('[data-message-id="recent-answer"]')?.textContent).toContain('Done.');
+        await act(async () => activity().click());
+        for (let index = 0; index < 5; index += 1) await flush();
+        expect(group().getAttribute('aria-expanded')).toBe('false');
         expect(host.querySelector('[data-message-id="recent-source"]')).not.toBeNull();
         await reveal('recent');
         await expectHighlight('recent');

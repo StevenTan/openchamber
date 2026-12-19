@@ -10,6 +10,7 @@ export const useTimelineRowIndexes = (rows: RenderRow[]) => React.useMemo(() => 
     const rowIndexes = new Map<string, number>();
     const hiddenGroups = new Map<string, string[]>();
     const reasoningGroups = new Map<string, string[]>();
+    let latestActivity: Extract<RenderRow, { kind: 'turn-activity' }> | undefined;
     for (const [index, row] of rows.entries()) {
         rowIndexes.set(row.key, index);
         if (row.kind === 'ungrouped') {
@@ -18,6 +19,7 @@ export const useTimelineRowIndexes = (rows: RenderRow[]) => React.useMemo(() => 
             turnIndexes.set(row.entry.turn.turnId, index);
             messageIndexes.set(row.entry.turn.userMessage.info.id, index);
         } else if (row.kind === 'turn-activity' || row.kind === 'turn-fold') {
+            if (row.kind === 'turn-activity') latestActivity = row;
             const parent = row.kind === 'turn-activity' ? [row.key] : [];
             for (const child of row.kind === 'turn-activity' ? row.hidden : [row]) {
                 if (child.kind === 'turn-message') {
@@ -42,5 +44,5 @@ export const useTimelineRowIndexes = (rows: RenderRow[]) => React.useMemo(() => 
         }
     }
     for (const id of visibleMessages) hiddenGroups.delete(id);
-    return { pageIndexes, messageIndexMap: messageIndexes, turnIndexMap: turnIndexes, rowIndexByKey: rowIndexes, hiddenGroups, reasoningGroups };
+    return { pageIndexes, messageIndexMap: messageIndexes, turnIndexMap: turnIndexes, rowIndexByKey: rowIndexes, hiddenGroups, reasoningGroups, latestActivity };
 }, [rows]);

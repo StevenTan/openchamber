@@ -2,6 +2,7 @@ import React from 'react';
 import type { LegendListRef } from '@legendapp/list/react';
 
 import { useUIStore } from '@/stores/useUIStore';
+import { useCompletedActivityCollapse } from '@/hooks/useCompletedActivityCollapse';
 import { FadeInDisabledProvider } from './message/FadeInOnReveal';
 import { streamPerfCount, streamPerfMark } from '@/stores/utils/streamDebug';
 import type { StreamPhase } from './message/types';
@@ -109,6 +110,8 @@ const MessageList = React.forwardRef<MessageListHandle, MessageListProps>(({
     const { shouldAnimateUserMessage, onUserAnimationConsumed } = useUserSendAnimation(sessionKey, messages);
 
     const indexes = useTimelineRowIndexes(rows);
+    useCompletedActivityCollapse(sessionIsWorking, indexes.latestActivity, rows, toggleTurnActivity);
+
     const handleToggleTurnActivity = useStableEvent((key: string, expanded: boolean) => {
         const row = rows.find(candidate => candidate.key === key)!;
         toggleTurnActivity(key, expanded, expanded ? [] : resetActivityDetails(row, rows));
