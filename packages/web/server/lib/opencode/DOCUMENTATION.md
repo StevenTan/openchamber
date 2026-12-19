@@ -1640,11 +1640,10 @@ and project agent configuration after plugin registration, so same-name custom
 agents can override the bundled definition. The plugin writes only its own
 instance directory. External OpenCode and VS Code own their agent configuration.
 
-The base behavior, writing style, communication, response formatting and work
-rules use the `gpt-6.1-sol` instructions template from
-[OpenAI's model catalog](https://github.com/openai/codex/blob/226fa88979b1a9d76dc36f339ee9c5fbdb2c8e7f/codex-rs/models-manager/models.json).
-Identity, progress delivery and tool invocation names match the OpenCode host.
-Skills, Code Mode and web research have separate host-specific instructions.
+The bundled prompt adapts the Codex `gpt-6.3-astra` instructions template for
+OpenCode. OpenChamber supplies the tool names, parallel Code Mode examples,
+skill paths, file link format and web research rules. OpenCode loads user and
+project rules separately from `AGENTS.md`.
 
 ### Session title prompt
 
