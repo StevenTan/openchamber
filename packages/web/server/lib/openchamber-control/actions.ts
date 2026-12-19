@@ -173,8 +173,8 @@ export const CONTROL_ONLY_PARAMETER_PROPERTIES = Object.freeze({
   mine: { type: 'boolean', description: 'session.list: only the sessions you created with ownWork, each with its status' },
   cursor: { type: 'string', description: 'session.search or session.messages: pass next for older results with the same filters, omit messageId' },
   turnLimit: { type: 'integer', minimum: 1, maximum: 10, description: 'session.messages: read whole turns instead of counting messages with limit' },
-  includeOutputs: { type: 'boolean', description: 'session.messages: include tool results and errors (default off, 2000 characters each)' },
-  maxOutputCharsPerItem: { type: 'integer', minimum: 0, maximum: 20000, description: 'session.messages: cap each message text and each tool result, 0 for metadata only' },
+  includeOutputs: { type: 'boolean', description: 'session.messages: include tool results and errors with exec_command input.cmd and optional input.workdir (default off, 2000 characters per field)' },
+  maxOutputCharsPerItem: { type: 'integer', minimum: 0, maximum: 20000, description: 'session.messages: cap each message text, tool result, command and working directory. 0 for metadata only' },
 });
 
 const ACTIONS_BY_TOOL: Readonly<Record<string, readonly string[]>> = Object.freeze({

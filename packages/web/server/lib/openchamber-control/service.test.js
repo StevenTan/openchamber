@@ -1294,7 +1294,14 @@ describe('OpenChamber control service', () => {
     const tool = { id: 'result', type: 'assistant', time: { created: 4 }, content: [
       { type: 'reasoning', text: 'hidden' },
       { type: 'tool', id: 'call', name: 'exec_command', time: { created: 4 }, state: {
-        status: 'completed', input: { cmd: 'hidden' }, content: [{ type: 'text', text: '成功了' }],
+        status: 'completed', input: { cmd: 'ls -l', workdir: '/repo', toolSummary: 'hidden' }, content: [{ type: 'text', text: '成功了' }],
+        metadata: { toolOutput: { output_file: '/logs/result' } },
+      } },
+      { type: 'tool', id: 'failed', name: 'openchamber_commands_exec_command', time: { created: 4 }, state: {
+        status: 'error', input: { cmd: 'false' }, error: { type: 'error', message: 'failed' }, content: [],
+      } },
+      { type: 'tool', id: 'stdin', name: 'openchamber_commands_write_stdin', time: { created: 4 }, state: {
+        status: 'completed', input: { chars: 'hidden' }, content: [],
       } },
     ] };
     client.session.message = { get: vi.fn(async () => hit) };
@@ -1306,10 +1313,19 @@ describe('OpenChamber control service', () => {
     const input = { sessionId: 'ses_1', directory: '/repo', messageId: 'hit' };
     const around = await service.execute('session.messages', input);
     expect(around.messages.map(m => m.id)).toEqual(['u1', 'u2', 'hit', 'u5']);
-    const turn = await service.execute('session.messages', { ...input, turnLimit: 1, includeOutputs: true, maxOutputCharsPerItem: 2 });
+    const withTools = { ...input, turnLimit: 1, includeOutputs: true };
+    const full = await service.execute('session.messages', withTools);
+    expect(full.messages[2].outputs).toEqual([
+      { tool: 'exec_command', callId: 'call', status: 'completed', input: { cmd: 'ls -l', workdir: '/repo' }, output: '成功了', output_file: '/logs/result' },
+      { tool: 'openchamber_commands_exec_command', callId: 'failed', status: 'error', input: { cmd: 'false' }, output: 'failed' },
+      { tool: 'openchamber_commands_write_stdin', callId: 'stdin', status: 'completed', output: '' },
+    ]);
+    const metadata = await service.execute('session.messages', { ...withTools, maxOutputCharsPerItem: 0 });
+    expect(metadata.messages[2].outputs[0]).not.toHaveProperty('input');
+    const turn = await service.execute('session.messages', { ...withTools, maxOutputCharsPerItem: 2 });
     expect(turn.messages.map(m => m.id)).toEqual(['u2', 'hit', 'result']);
     expect(turn.messages[1]).toMatchObject({ text: '🍏模', truncated: true });
-    expect(turn.messages[2].outputs).toEqual([{ tool: 'exec_command', callId: 'call', status: 'completed', output: '成功', truncated: true }]);
+    expect(turn.messages[2].outputs[0]).toMatchObject({ input: { cmd: 'ls', workdir: '/r' }, inputTruncated: true, output: '成功', truncated: true });
     expect(JSON.stringify(turn)).not.toContain('hidden');
   });
 

@@ -387,10 +387,14 @@ constructor retains its existing `Object.assign` behavior.
   `session.search` centers the read on its turn, with one turn on either side
   by default. Even sizes favor the older side. `turnLimit: 1` reads just the hit's turn.
   `includeOutputs` adds completed tool results and errors, including messages
-  containing only tool results. Outputs default to 2000 characters each.
+  containing only tool results. For `exec_command`, each result includes
+  the recorded `input.cmd` and any explicit `input.workdir`. Other tool
+  inputs and reasoning stay private.
   Managed calls with an archived result include its host path in `output_file`.
-  `maxOutputCharsPerItem` (0–20000) caps each text and each result separately,
-  with `truncated: true` on clipped items. Reasoning and tool inputs stay private.
+  `maxOutputCharsPerItem` (0–20000) caps message text, output, command and
+  working directory separately. Output and command fields default to 2000
+  characters each. A zero limit omits the input. Clipped text and output
+  set `truncated`. Clipped command fields set `inputTruncated`.
 - `session.status` and `session.messages` ask the session's backend for the session first,
   because the active-session map names only running sessions: a session it
   does not name is idle or does not exist. An unknown id is a 404. A lookup

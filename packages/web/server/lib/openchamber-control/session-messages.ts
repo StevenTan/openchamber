@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { ToolInput } from '@openchamber/sdk/conversations/model';
 import type { ApplicationSessions, SessionMessage } from '../agent-backends/sessions.js';
 import { asNonEmptyString, isString } from '../shared/guards.js';
 import type { ControlInput } from './contracts.js';
@@ -9,6 +10,8 @@ interface ToolOutput {
   tool: string;
   callId: string;
   status: 'completed' | 'error';
+  input?: { cmd: string; workdir?: string };
+  inputTruncated?: boolean;
   output: string;
   output_file?: string;
   truncated?: boolean;
@@ -68,6 +71,16 @@ function clip(value: string, max: number | undefined) {
   return value.slice(0, end);
 }
 
+function commandFields(tool: string, input: ToolInput, max: number) {
+  if (max === 0 || (tool !== 'exec_command' && tool !== 'openchamber_commands_exec_command') || !isString(input.cmd)) return {};
+  const cmd = clip(input.cmd, max);
+  const workdir = isString(input.workdir) ? clip(input.workdir, max) : undefined;
+  return {
+    input: { cmd, ...workdir !== undefined && { workdir } },
+    ...(cmd !== input.cmd || (workdir !== undefined && workdir !== input.workdir)) && { inputTruncated: true },
+  };
+}
+
 function project(record: SessionMessage, options: ReadOptions): TextMessage | undefined {
   const { type: role } = record;
   if ((role !== 'user' && role !== 'assistant') || (options.role !== 'all' && options.role !== role)) return;
@@ -77,9 +90,14 @@ function project(record: SessionMessage, options: ReadOptions): TextMessage | un
   const outputs = record.tools?.flatMap<ToolOutput>(({ tool, callID, state }) => {
     if (state.status !== 'completed' && state.status !== 'error') return [];
     const raw = state.status === 'error' ? [state.error, state.output].filter(Boolean).join('\n') : state.output;
-    const output = clip(raw, options.maxOutputCharsPerItem ?? 2000);
+    const max = options.maxOutputCharsPerItem ?? 2000;
+    const output = clip(raw, max);
     const file = archivedOutput.safeParse(state.metadata?.toolOutput);
-    return [{ tool, callId: callID, status: state.status, output, ...file.success && { output_file: file.data.output_file }, ...output.length < raw.length && { truncated: true } }];
+    return [{
+      tool, callId: callID, status: state.status, ...commandFields(tool, state.input, max), output,
+      ...file.success && { output_file: file.data.output_file },
+      ...output.length < raw.length && { truncated: true },
+    }];
   });
   if (!value && !outputs?.length) return;
   const text = clip(value, options.maxOutputCharsPerItem);
