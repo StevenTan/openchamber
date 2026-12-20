@@ -2,7 +2,12 @@ import { existsSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { z } from 'zod';
 import type { UsageUpdate } from '@agentclientprotocol/sdk';
-import type { AcpInputUsage, AcpTokenUsage } from '@openchamber/sdk/agent-backends';
+import type { AcpInputUsage, AcpTokenUsage, AcpTurn } from '@openchamber/sdk/agent-backends';
+import type { MessageRecord } from '@openchamber/sdk/conversations/http';
+import type { AssistantMessage } from '@openchamber/sdk/conversations/model';
+import type { StoredConversation } from './antigravity-storage.js';
+import type { ConversationRuntime } from './conversation-runtime.js';
+import type { ConversationStorage } from './conversation-storage.js';
 import { parseProto } from './vendor/protobuf.js';
 
 const metadataBytes = z.instanceof(Uint8Array);
@@ -47,15 +52,80 @@ function generationUsage(data: Uint8Array) {
   return { tokens, context, ...modelID && { modelID } };
 }
 
-export function shouldCompactAntigravity(dbPath: string): boolean {
-  if (!existsSync(dbPath)) return false;
+function latestGeneration(dbPath: string) {
+  if (!existsSync(dbPath)) return;
   const db = new DatabaseSync(dbPath, { readOnly: true });
   try {
     const row = db.prepare('SELECT data FROM gen_metadata ORDER BY idx DESC LIMIT 1').get();
-    if (!row) return false;
-    const { context, tokens } = generationUsage(metadataBytes.parse(row.data));
-    return context.limit > 0 && context.used + tokens.output + tokens.reasoning >= context.limit * 0.8;
+    if (row) return generationUsage(metadataBytes.parse(row.data));
   } finally { db.close(); }
+}
+
+const compactionLimit = (limit: number) => Math.ceil(limit * 0.8);
+
+export function shouldCompactAntigravity(dbPath: string): boolean {
+  const sample = latestGeneration(dbPath);
+  if (!sample) return false;
+  const { context, tokens } = sample;
+  return context.limit > 0 && context.used + tokens.output + tokens.reasoning >= compactionLimit(context.limit);
+}
+
+export function antigravityContext(dbPath: string, modelID: string, context: AcpInputUsage['context'], streaming = false) {
+  if (streaming && !existsSync(`${dbPath}-wal`)) return context;
+  let sample;
+  try {
+    sample = latestGeneration(dbPath);
+  } catch (error) {
+    if (z.object({ errcode: z.literal(5) }).safeParse(error).success
+      || (error instanceof Error && error.message === 'no such table: gen_metadata')) return context;
+    throw error;
+  }
+  if (!sample || !sample.context.limit || (sample.modelID && sample.modelID !== modelID)) return context;
+  return { ...context, compactionLimit: compactionLimit(sample.context.limit) };
+}
+
+export function liveContext(dbPath: string, turns: AcpTurn[], { modelID, context: previous }: Pick<AssistantMessage, 'modelID' | 'context'>,
+  { used, size }: Pick<UsageUpdate, 'used' | 'size'>) {
+  const context = { used, limit: size };
+  const current = antigravityContext(dbPath, modelID, context, true);
+  if (current.compactionLimit) return current;
+  if (previous?.limit === size && previous.compactionLimit) return { ...previous, used };
+  for (let i = turns.length - 1; i >= 0; i--) {
+    const sample = turns[i]?.usage.findLast(item => item.modelID === modelID && item.context.limit === context.limit);
+    if (sample?.context.compactionLimit) return { ...context, compactionLimit: sample.context.compactionLimit };
+  }
+  return context;
+}
+
+export function restoreContextLimit(dbPath: string, records: MessageRecord[], streaming: boolean) {
+  const latest = records.reduce<MessageRecord['info'] | undefined>((last, { info }) =>
+    info.role === 'assistant' && info.context && (!last || info.time.created > last.time.created) ? info : last, undefined);
+  if (latest?.role === 'assistant' && latest.context && !latest.context.compactionLimit) {
+    latest.context = antigravityContext(dbPath, latest.modelID, latest.context, streaming);
+  }
+}
+
+export function refreshHistoryUsage(options: { storage: ConversationStorage; runtime: ConversationRuntime },
+  dbPath: string, session: StoredConversation, turn: AcpTurn) {
+  const usage = readAntigravityUsage(dbPath,
+    session.tokens && turn.inputs[0] ? { inputIndex: turn.inputs[0].nativeIndex, tokens: session.tokens } : undefined);
+  if (!usage) return;
+  session.tokens = usage.sessionTokens;
+  const inputs = new Set(turn.inputs.map(input => input.nativeIndex));
+  turn.usage = usage.samples.filter(sample => inputs.has(sample.inputIndex));
+  for (const input of turn.inputs) {
+    const samples = turn.usage.filter(sample => sample.inputIndex === input.nativeIndex);
+    const latest = samples.at(-1);
+    if (!latest) continue;
+    const tokens = samples.map(sample => sample.tokens).reduce(addTokens);
+    const info = options.storage.messageInfo(session.id, input.assistantID);
+    if (info?.role !== 'assistant') continue;
+    const threshold = compactionLimit(latest.context.limit);
+    latest.context = { ...(info.context ?? latest.context), ...threshold > 0 && { compactionLimit: threshold } };
+    options.runtime.publish([{ type: 'message.updated', properties: { info: { ...info, tokens,
+      ...latest.context.limit > 0 && { context: latest.context }, ...latest.modelID && { modelID: latest.modelID },
+    } } }], session.directory);
+  }
 }
 
 export function readAntigravityUsage(dbPath: string, previous?: { inputIndex: number; tokens?: AcpTokenUsage }) {

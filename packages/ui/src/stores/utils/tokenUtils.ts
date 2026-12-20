@@ -45,7 +45,17 @@ export type ContextFillMessage = {
     tokens?: TokenBreakdown;
     status?: string;
     error?: AssistantMessage['error'];
-    context?: { used: number; limit: number };
+    context?: AssistantMessage['context'];
+};
+
+export const latestContextLimit = (messages: readonly ContextFillMessage[]): number => {
+    for (let index = messages.length - 1; index >= 0; index--) {
+        const message = messages[index];
+        if (message?.role === 'assistant' && message.context) {
+            return message.context.compactionLimit ?? message.context.limit;
+        }
+    }
+    return 0;
 };
 
 type LatestContextFill =

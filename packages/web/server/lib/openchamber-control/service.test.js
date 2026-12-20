@@ -1,3 +1,4 @@
+import { Schema } from 'effect';
 import { describe, expect, it, vi } from 'vitest';
 
 import os from 'node:os';
@@ -1332,6 +1333,9 @@ describe('OpenChamber control service', () => {
       { type: 'tool', id: 'stdin', name: 'openchamber_commands_write_stdin', time: { created: 4 }, state: {
         status: 'completed', input: { chars: '' }, content: [{ type: 'text', text: 'start' + 'a'.repeat(1000) + 'end' }],
       } },
+      { type: 'tool', id: 'exit', name: 'exec_command', time: { created: 4 }, state: {
+        status: 'completed', input: { cmd: 'exit 2' }, content: [{ type: 'text', text: '{"exit_code":2}' }],
+      } },
       { type: 'text', text: 'Done' },
     ] };
     client.session.message = { get: vi.fn(async () => hit) };
@@ -1347,6 +1351,8 @@ describe('OpenChamber control service', () => {
     expect(older.messages.map(m => m.id)).toEqual(['u2', 'result', 'u1']);
     const withTools = { ...input, turnLimit: 1, finalOnly: false };
     const full = await service.execute('session.messages', withTools);
+    const decode = Schema.decodeUnknownSync(Schema.Json);
+    decode(full);
     expect(full.messages.map(m => m.id)).toEqual(['u2', 'hit', 'result']);
     const parts = full.messages[2].parts;
     expect(parts).toMatchObject([
@@ -1354,11 +1360,13 @@ describe('OpenChamber control service', () => {
       { tool: 'exec_command', status: 'completed', input: { cmd: 'ls -l', workdir: '/repo' }, output_file: '/logs/result' },
       { tool: 'exec_command', status: 'failed', input: { cmd: 'false' }, error: 'failed', preview: 'partial log' },
       { tool: 'write_stdin', status: 'completed', preview: expect.stringMatching(/^start.*omitted.*end$/) },
+      { tool: 'exec_command', status: 'failed', exit_code: 2 },
       'Done',
     ]);
     expect(Buffer.byteLength(parts[3].preview)).toBeLessThanOrEqual(512);
     expect(JSON.stringify(full)).not.toMatch(/成功了|hidden/);
     const metadata = await service.execute('session.messages', { ...withTools, maxOutputCharsPerItem: 0 });
+    decode(metadata);
     expect(JSON.stringify(metadata)).not.toMatch(/ls -l|progress|Done|start/);
     const turn = await service.execute('session.messages', { ...withTools, maxOutputCharsPerItem: 2 });
     expect(turn.messages[1]).toMatchObject({ text: '🍏模', truncated: true });

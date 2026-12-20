@@ -1,12 +1,14 @@
 import React from 'react';
 
 import {
+  contextUsageLimit,
   findAnsweringModelKey,
   findSessionModelKey,
   limitsForAnsweringModel,
   type ContextWindowLimits,
 } from '@/lib/routing/contextWindowLimits';
 import { useConfigStore } from '@/stores/useConfigStore';
+import { latestContextLimit } from '@/stores/utils/tokenUtils';
 import { useDirectorySync } from '@/sync/sync-context';
 
 export const useContextWindowLimits = (sessionId: string | null, directory?: string): ContextWindowLimits => {
@@ -16,12 +18,7 @@ export const useContextWindowLimits = (sessionId: string | null, directory?: str
   const providers = useConfigStore((state) => state.providers);
   const backendID = useDirectorySync(React.useCallback((state) => state.session.find(candidate => candidate.id === sessionId)?.backendID, [sessionId]), directory);
   const reportedContextLimit = useDirectorySync(React.useCallback((state) => {
-    const messages = state.message[sessionId ?? ''] ?? [];
-    for (let index = messages.length - 1; index >= 0; index--) {
-      const message = messages[index];
-      if (message.role === 'assistant' && message.context) return message.context.limit;
-    }
-    return 0;
+    return latestContextLimit(state.message[sessionId ?? ''] ?? []);
   }, [sessionId]), directory);
 
   const sessionModelKey = useDirectorySync(
@@ -44,7 +41,7 @@ export const useContextWindowLimits = (sessionId: string | null, directory?: str
     const answering = limitsForAnsweringModel(answeringModelKey, providers);
     if (answering.context > 0) return answering;
     const limit = getCurrentModel()?.limit;
-    return { context: limit?.context ?? 0, output: limit?.output ?? 0 };
+    return { context: contextUsageLimit(currentProviderId, limit), output: limit?.output ?? 0 };
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- the getter's output tracks the selected model ids
   }, [sessionModelKey, answeringModelKey, currentProviderId, currentModelId, getCurrentModel, providers, reportedContextLimit, backendID]);
 };

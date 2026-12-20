@@ -5,11 +5,12 @@ import type { IconName } from '@/components/icon/icons';
 import { preloadProviderLogos } from '@/hooks/useProviderLogo';
 import { useTabletLayout } from '@/lib/device';
 import { useI18n } from '@/lib/i18n';
+import { contextUsageLimit } from '@/lib/routing/contextWindowLimits';
 import { clampPercent, isExtensionQuotaProviderId, resolveUsageTone } from '@/lib/quota';
 import { UsageProviderCards } from '@/components/usage/UsageProviderCards';
 import { useUsageProviderGroups, type UsageProviderGroup } from '@/components/usage/usageGroups';
 import { cn } from '@/lib/utils';
-import { findLatestContextFill } from '@/stores/utils/tokenUtils';
+import { findLatestContextFill, latestContextLimit } from '@/stores/utils/tokenUtils';
 import { useConfigStore } from '@/stores/useConfigStore';
 import { useQuotaAutoRefresh, useQuotaStore } from '@/stores/useQuotaStore';
 import { useUIStore, type TimeFormatPreference } from '@/stores/useUIStore';
@@ -18,12 +19,6 @@ import { useSessionMessages } from '@/sync/sync-context';
 import { MOBILE_HEADER_BUTTON_CLASS } from '@/components/ui/mobileHeader';
 
 const TABLET_METADATA_POPOVER_WIDTH = 380;
-
-const getNumericLimit = (limit: unknown, key: 'context' | 'output'): number | undefined => {
-  if (!limit || typeof limit !== 'object') return undefined;
-  const value = (limit as Partial<Record<'context' | 'output', unknown>>)[key];
-  return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
-};
 
 const formatTokens = (value: number): string => {
   if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1)}M`;
@@ -363,9 +358,11 @@ export const MobileSessionMetadataButton = React.memo(function MobileSessionMeta
   const provider = modelRef ? providers.find((entry) => entry.id === modelRef.providerID) : undefined;
   const liveModel = provider?.models.find((model) => model.id === modelRef?.modelID);
   const metadata = modelRef ? getModelMetadata(modelRef.providerID, modelRef.modelID) : undefined;
-  const contextLimit = getNumericLimit((liveModel as { limit?: unknown } | undefined)?.limit, 'context')
-    ?? metadata?.limit?.context
-    ?? 0;
+  const reportedLimit = React.useMemo(() => latestContextLimit(activeSessionMessages), [activeSessionMessages]);
+  const contextLimit = reportedLimit || contextUsageLimit(modelRef?.providerID, {
+    input: liveModel?.limit.input,
+    context: liveModel?.limit.context ?? metadata?.limit?.context,
+  });
   const contextFill = React.useMemo(() => findLatestContextFill(activeSessionMessages), [activeSessionMessages]);
 
   const contextDisplay = React.useMemo<ContextDisplay>(() => {

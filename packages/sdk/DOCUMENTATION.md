@@ -9,6 +9,9 @@ shared history-truncation event with the conversation's existing identity.
 The `@openchamber/sdk/conversations/*` entries own shared conversation, message,
 catalog and interaction types. The Antigravity projection supplies identical
 message identities and parts for stored history and live UI updates.
+Assistant messages keep the reported `context.used` and `context.limit`.
+When present, `context.compactionLimit` is the token count at which the host
+triggers compaction. Usage meters use it in place of the raw context window.
 Its session projection takes `time.idle` from the latest completed turn and
 `time.viewed` from the host-persisted viewed completion watermark.
 Session pages can identify unavailable backends. Consumers may use the returned

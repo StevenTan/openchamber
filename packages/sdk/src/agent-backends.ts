@@ -1,4 +1,4 @@
-import type { InputOrigin, SessionOutcome, StructuredError, Session } from './conversations/model.js';
+import type { AssistantMessage, InputOrigin, SessionOutcome, StructuredError, Session } from './conversations/model.js';
 import type { NewSessionResponse, SessionNotification, ContentBlock } from '@agentclientprotocol/sdk';
 import type { TurnDiffReference } from './turn-diffs.js';
 import type { z } from 'zod';
@@ -36,7 +36,7 @@ export interface AcpInputUsage {
   generation?: number;
   modelID?: string;
   tokens: AcpTokenUsage;
-  context: { used: number; limit: number };
+  context: NonNullable<AssistantMessage['context']>;
 }
 
 export interface AcpTurn {

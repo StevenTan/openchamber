@@ -6,6 +6,7 @@ This module owns routing-state parsing, Auto selection notices and context-limit
 
 ## Invariants
 
+- For OpenAI models configured with matching input and context limits of 272,000 or 500,000 tokens, usage meters show the 95% usable window. Model pickers show the configured window. OpenCode owns the separate compaction threshold.
 - The Auto sentinel never names a real OpenCode provider. An unavailable routing route reports `available: false`, while failed reads throw; a transport failure cannot become an empty routing configuration.
 - Unknown classification sources drop independently so a newer server cannot invalidate otherwise readable state. The full classification view wins over the legacy classifier shape, and omitted optional fields retain compatibility with older servers that reject unsupported save fields.
 - Endpoint keys remain on the server. A string replaces a custom key, null removes it, and omission preserves it; an endpoint test saves nothing. Environment-pinned endpoints remain read-only.

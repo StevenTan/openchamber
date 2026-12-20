@@ -5,7 +5,29 @@ import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { readAntigravityUsage } from './antigravity-usage.js';
+import { liveContext, readAntigravityUsage, shouldCompactAntigravity } from './antigravity-usage.js';
+
+test('live context follows the native compaction threshold while keeping ACP usage and window size', async () => {
+  const directory = await mkdtemp(path.join(tmpdir(), 'agy-meter-'));
+  const file = path.join(directory, 'conversation.db');
+  const db = new DatabaseSync(file);
+  try {
+    db.exec('PRAGMA journal_mode=WAL; CREATE TABLE gen_metadata (idx INTEGER PRIMARY KEY, data BLOB)');
+    const insert = db.prepare('INSERT INTO gen_metadata(data) VALUES (?)');
+    const reply = { modelID: 'neon', context: { used: 100000, limit: 1048576, compactionLimit: 204800 } };
+    const update = { used: 396734, size: 1048576 };
+    assert.deepEqual(liveContext(file, [], reply, update), { ...reply.context, used: update.used });
+    assert.deepEqual(liveContext(file, [], reply, { used: 32000, size: 128000 }), { used: 32000, limit: 128000 });
+    insert.run(Uint8Array.from([10, 14, 34, 4, 16, 255, 255, 24, 74, 6, 82, 4, 32, 128, 160, 31]));
+    assert.deepEqual(liveContext(file, [], reply, update), { used: update.used, limit: update.size, compactionLimit: 409600 });
+    assert.equal(shouldCompactAntigravity(file), false);
+    insert.run(Uint8Array.from([10, 14, 34, 4, 16, 128, 128, 25, 74, 6, 82, 4, 32, 128, 160, 31]));
+    assert.equal(shouldCompactAntigravity(file), true);
+  } finally {
+    db.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
 
 test('native usage reads the latest generation and totals without creating a missing database', async () => {
   const directory = await mkdtemp(path.join(tmpdir(), 'agy-usage-'));

@@ -100,7 +100,7 @@ export type AssistantMessage = MessageBase & {
   tokens?: TokenUsageInfo
   snapshot?: { start?: string; end?: string; files?: string[] }
   retry?: { attempt: number; at: number; error: StructuredError }
-  context?: { used: number; limit: number }
+  context?: { used: number; limit: number; compactionLimit?: number }
 }
 
 export type SyntheticMessage = MessageBase & {

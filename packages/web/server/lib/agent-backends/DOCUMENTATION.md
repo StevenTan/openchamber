@@ -212,6 +212,13 @@ worker; removing a released session uses the stored record directly.
   `conversation-runtime.ts` records normalized message events and their insertion
   order before publishing them. History reads query these same messages. The latest
   assistant message for each input includes its native token and context measurements.
+  ACP supplies the live token count and raw window. The usage meter takes
+  `context.compactionLimit` from the same 80% threshold as the compaction hook.
+  During streaming, read only a WAL-backed native database so a read cannot
+  block the writer creating the schema. Until the generation is available,
+  reuse a measurement for the same model and window. Check again on completion.
+  History reads can supply a missing limit on the latest measured reply
+  without rewriting stored messages.
   Completing a native reply closes its text and reasoning parts before publishing
   the completed message, so settled media retains its owning session identity.
   Each admitted input records the selected model and variant for its reply,

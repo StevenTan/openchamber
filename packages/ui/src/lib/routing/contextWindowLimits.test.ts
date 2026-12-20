@@ -27,6 +27,18 @@ describe('findSessionModelKey', () => {
 });
 
 describe('limitsForAnsweringModel', () => {
+  test('reserves Codex headroom only on matching OpenAI input and context windows', () => {
+    const read = (provider: string, context: number, input: number) => limitsForAnsweringModel(
+      `${provider}/gpt-6.3-astra-fast`,
+      [{ id: provider, models: [{ id: 'gpt-6.3-astra-fast', limit: { context, input, output: 128_000 } }] }],
+    );
+    expect(read('openai', 272_000, 272_000)).toEqual({ context: 258_400, output: 128_000 });
+    expect(read('openai', 500_000, 500_000).context).toBe(475_000);
+    expect(read('openai', 628_000, 500_000).context).toBe(628_000);
+    expect(read('openai', 200_000, 200_000).context).toBe(200_000);
+    expect(read('other', 272_000, 272_000).context).toBe(272_000);
+  });
+
   test('reads the answering model window from the provider list, zero when it is missing', () => {
     const providers = [{ id: 'zai', models: [{ id: 'glm-4', limit: { context: 1_000_000, output: 128_000 } }] }];
     expect(limitsForAnsweringModel('zai/glm-4', providers)).toEqual({ context: 1_000_000, output: 128_000 });

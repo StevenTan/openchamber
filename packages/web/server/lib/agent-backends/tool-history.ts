@@ -43,7 +43,10 @@ export function clip(value: string, max: number | undefined) {
 }
 
 function outcome(tool: string, state: ToolPart['state']) {
-  if (state.status === 'error') return { status: 'failed', error: state.error, exit_code: state.metadata?.exit_code };
+  if (state.status === 'error') {
+    const code = state.metadata?.exit_code;
+    return { status: 'failed', error: state.error, ...code !== undefined && { exit_code: code } };
+  }
   if (state.status !== 'completed') return { status: state.status };
   const metadata = state.metadata;
   const control = metadata?.openchamber;
@@ -59,13 +62,15 @@ function outcome(tool: string, state: ToolPart['state']) {
   if (tool !== 'exec_command' && tool !== 'write_stdin') return { status: 'success' };
   const result = structuredResult(state.output);
   if ((metadata?.status ?? result?.status) === 'running') {
-    return { status: 'running', session_id: metadata?.session_id ?? result?.session_id };
+    const sessionID = metadata?.session_id ?? result?.session_id;
+    return { status: 'running', ...sessionID !== undefined && { session_id: sessionID } };
   }
   const code = metadata?.exit_code ?? result?.exit_code;
+  const exit = code !== undefined ? { exit_code: code } : {};
   const signal = result?.signal;
-  if (!signal && (code === 0 || code == null)) return { status: code === 0 ? 'success' : 'completed', exit_code: code };
+  if (!signal && (code === 0 || code == null)) return { status: code === 0 ? 'success' : 'completed', ...exit };
   const diagnostic = (isString(result?.output) ? result.output : [result?.head, result?.tail].filter(isString).join('\n')).trim();
-  return { status: 'failed', exit_code: code, signal, ...diagnostic && { diagnostic: excerpt(diagnostic) } };
+  return { status: 'failed', ...exit, ...signal !== undefined && { signal }, ...diagnostic && { diagnostic: excerpt(diagnostic) } };
 }
 
 interface ShortenedInput {

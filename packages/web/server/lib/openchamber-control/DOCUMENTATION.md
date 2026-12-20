@@ -395,7 +395,8 @@ constructor retains its existing `Object.assign` behavior.
   `finalOnly: false` to read progress and tool activity. Text-only messages
   use `text`. Messages with tools use `parts`, an ordered array of text strings
   and compact tool records. Neither mode includes reasoning.
-  Tool records include arguments, status and available exit codes. Read
+  Tool records include arguments and status. They omit unavailable exit codes,
+  signals and command session IDs so Code Mode can read the records directly. Read
   `output_file` for archived output and `input_file` for shortened archived
   arguments. Unarchived results have a head and tail preview of up to 512
   UTF-8 bytes. `maxOutputCharsPerItem` (0–20000) caps each text segment, string

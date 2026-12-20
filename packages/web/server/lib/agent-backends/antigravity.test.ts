@@ -187,12 +187,12 @@ test('ACP sessions retain streamed history and admit an async answer during a ru
   assert.equal(live.tokens, undefined);
   await usageCompleted;
   assert.deepEqual(session.turns.at(-1)?.usage.at(-1)?.tokens, { input: 5, output: 2, reasoning: 2, cache: { read: 23, write: 2 } });
-  assert.deepEqual(session.turns.at(-1)?.usage.at(-1)?.context, { used: 32, limit: 128 });
+  assert.deepEqual(session.turns.at(-1)?.usage.at(-1)?.context, { used: 32, limit: 128, compactionLimit: 52 });
   assert.deepEqual(session.tokens, session.turns.at(-1)?.usage.at(-1)?.tokens);
   assert.equal(session.turns.at(-1)?.usage.at(-1)?.modelID, 'second');
   const measured = await backend.message(session.id, 'msg_usage_assistant');
   assert.equal(measured?.info.role === 'assistant' && measured.info.modelID, 'second');
-  assert.deepEqual(measured?.info.role === 'assistant' && measured.info.context, { used: 32, limit: 128 });
+  assert.deepEqual(measured?.info.role === 'assistant' && measured.info.context, { used: 32, limit: 128, compactionLimit: 52 });
   const streamed = new Promise<void>(resolve => { onUpdate = resolve; });
   await backend.send(session.id, { id: 'msg_native', text: 'native usage', files: [], context: [] });
   await streamed;
@@ -201,7 +201,7 @@ test('ACP sessions retain streamed history and admit an async answer during a ru
   const report = storage.messageInfo(session.id, liveReplyID);
   assert.ok(report?.role === 'assistant');
   assert.equal(report.time.completed, undefined);
-  assert.deepEqual(report.context, { used: 33, limit: 128 });
+  assert.deepEqual(report.context, { used: 33, limit: 128, compactionLimit: 52 });
   assert.deepEqual(report.tokens, { input: 9, output: 2, reasoning: 2, cache: { read: 23, write: 2 } });
   await backend.wait(session.id, new AbortController().signal);
   assert.deepEqual(session.tokens, { input: 14, output: 4, reasoning: 4, cache: { read: 46, write: 4 } });

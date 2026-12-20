@@ -28,13 +28,14 @@ import { toolContentShellChars } from '@/lib/opencode/toolContentShells';
 import { composeContextBreakdown, type ContextBuckets } from './contextBreakdown';
 import { computeSessionTokenTotals } from '@/components/chat/work-status/contextUsage';
 import { useContextWindowLimits } from '@/hooks/useContextWindowLimits';
+import { contextUsageLimit } from '@/lib/routing/contextWindowLimits';
 
 type SessionMessage = { info: Message; parts: Part[] };
 
 type ProviderModelLike = {
   id?: string;
   name?: string;
-  limit?: { context?: number };
+  limit?: { context?: number; input?: number };
 };
 
 type ProviderLike = {
@@ -266,7 +267,7 @@ const resolveProviderAndModel = (
   return {
     providerName: provider?.name || providerID || '-',
     modelName: model?.name || modelID || '-',
-    contextLimit: typeof model?.limit?.context === 'number' ? model.limit.context : null,
+    contextLimit: contextUsageLimit(providerID, model?.limit) || null,
   };
 };
 
@@ -510,7 +511,8 @@ export const ContextPanelContent: React.FC = () => {
       latestAssistantInfo?.modelID || '',
     );
 
-    const isNative = currentSession?.backendID === 'antigravity';
+    const isNative = currentSession?.backendID === 'antigravity'
+      || (latestAssistantInfo?.role === 'assistant' && latestAssistantInfo.context?.compactionLimit !== undefined);
     const contextLimit = isNative ? contextWindow.context : providerModel.contextLimit;
     const contextTokens = isNative && contextFill?.state === 'measured' ? contextFill.totalTokens : tokenBreakdown.total;
     const usagePercent = isCompacted

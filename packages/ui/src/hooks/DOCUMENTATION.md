@@ -10,6 +10,10 @@ A hook here owns the lifetime of what it subscribes to. Mechanics that another m
 
 ## Invariants
 
+- Context meters use the latest measured assistant message. A reported
+  compaction limit takes priority over the model window. The model picker
+  continues to show the original window.
+
 - Mobile folder sorting owns pending drag measurements and their cancellation on unmount. Folding starts after the drag source has a measured rectangle; drop and cancel restore the saved folder expansion state.
 
 ### Session activity and queued sends

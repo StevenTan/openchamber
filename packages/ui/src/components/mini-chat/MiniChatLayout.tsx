@@ -9,6 +9,7 @@ import { WindowsWindowControls } from '@/components/desktop/WindowsWindowControl
 import { SessionSwitcherDropdown } from '@/components/session/SessionSwitcherDropdown';
 import { cn } from '@/lib/utils';
 import { normalizePath } from '@/lib/pathNormalization';
+import { contextUsageLimit } from '@/lib/routing/contextWindowLimits';
 import { findWorktreeHoldingDirectory } from '@/lib/worktrees/worktreePaths';
 import { getInlineStartSide, useI18n } from '@/lib/i18n';
 import { invokeDesktop, isElectronShell } from '@/lib/desktop';
@@ -22,7 +23,7 @@ import { useGitBranchLabel, useGitStore } from '@/stores/useGitStore';
 import { useConfigStore } from '@/stores/useConfigStore';
 import { Icon } from "@/components/icon/Icon";
 import { useRuntimeAPIs } from '@/hooks/useRuntimeAPIs';
-import { buildSessionContextUsage, isSameContextUsage } from '@/stores/utils/tokenUtils';
+import { buildSessionContextUsage, isSameContextUsage, latestContextLimit } from '@/stores/utils/tokenUtils';
 import type { SessionContextUsage } from '@/stores/types/sessionTypes';
 import { isChatDirectoryPath } from '@/lib/chatDirectories';
 import { followZonePlacementOfOtherWindows } from '@/components/layout/zoneSync';
@@ -155,11 +156,9 @@ const MiniChatHeader: React.FC<{ mode: MiniChatMode }> = ({ mode }) => {
     return undefined;
   }, [currentSessionMessages, providers]);
   const modelForLimits = currentModel?.limit ? currentModel : latestAssistantModel;
-  const limit = modelForLimits && typeof modelForLimits.limit === 'object' && modelForLimits.limit !== null
-    ? (modelForLimits.limit as Record<string, unknown>)
-    : null;
-  const contextLimit = limit && typeof limit.context === 'number' ? limit.context : 0;
-  const outputLimit = limit && typeof limit.output === 'number' ? limit.output : 0;
+  const reportedLimit = React.useMemo(() => latestContextLimit(currentSessionMessages), [currentSessionMessages]);
+  const contextLimit = reportedLimit || contextUsageLimit(modelForLimits?.providerID, modelForLimits?.limit);
+  const outputLimit = modelForLimits?.limit.output ?? 0;
   const contextUsage = React.useMemo<SessionContextUsage | null>(() => (
     currentSessionId ? buildSessionContextUsage(currentSessionMessages, contextLimit, outputLimit) : null
   ), [contextLimit, currentSessionId, currentSessionMessages, outputLimit]);

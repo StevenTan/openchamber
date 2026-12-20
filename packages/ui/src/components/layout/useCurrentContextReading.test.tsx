@@ -4,7 +4,7 @@ import React, { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { OpenCode } from '@opencode/client'
 import { opencodeClient } from '@/lib/opencode/client'
-import type { Message, Session } from '@/lib/opencode/model'
+import type { AssistantMessage, Message, Session } from '@/lib/opencode/model'
 import { useSessionUIStore } from '@/sync/session-ui-store'
 import { SyncProvider, useDirectoryStore } from '@/sync/sync-context'
 import { installHookTestDom } from '../session/sidebar/test-utils/testDom'
@@ -44,7 +44,7 @@ const session = (updated: number): Session => ({
   agent: 'build',
 })
 
-const assistant = (id: string, total: number): Message => ({
+const assistant = (id: string, total: number): AssistantMessage => ({
   id,
   sessionID: SESSION_ID,
   role: 'assistant',
@@ -153,5 +153,8 @@ describe('useCurrentContextReading', () => {
     const message = { ...assistant('msg_1', 50000), context: { used: 32000, limit: 128000 } }
     await seed([native], [message])
     expect(reading).toMatchObject({ fill: { state: 'measured', totalTokens: 32000 }, limit: 128000 })
+    const context = { used: 396734, limit: 1048576, compactionLimit: 409600 }
+    await seed([native], [{ ...message, context }])
+    expect(reading).toMatchObject({ fill: { state: 'measured', totalTokens: 396734 }, limit: 409600 })
   })
 })

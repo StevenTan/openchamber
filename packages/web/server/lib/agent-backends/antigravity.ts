@@ -18,7 +18,7 @@ import { deleteSessionBatch } from './session-deletion.js';
 import { isEnterpriseMode } from '../enterprise-mode.js';
 import { resolveAntigravityExecutable, installAntigravityExecutable, AntigravityNotInstalledError } from './antigravity-executable.js';
 import { createAntigravityAuthentication } from './antigravity-auth.js';
-import { readAntigravityUsage, liveTurnTokens, turnTokens, addTokens, readAntigravityInputCount, shouldCompactAntigravity } from './antigravity-usage.js';
+import { readAntigravityUsage, liveTurnTokens, turnTokens, addTokens, readAntigravityInputCount, shouldCompactAntigravity, antigravityContext, liveContext, restoreContextLimit, refreshHistoryUsage } from './antigravity-usage.js';
 import { helperShellCommand } from '../git/helper-launch.js';
 import { parseAntigravityQuota } from './antigravity-quota.js';
 import type { createTurnDiffRuntime } from '../turn-diffs/runtime.js';
@@ -109,33 +109,20 @@ export function createAntigravityBackend(options: Options) {
     recoverAntigravityTools(options.storage, usagePath(session), session.id, messages.map(row => z.string().parse(row.message_id)),
       part => options.runtime.publish([{ type: 'message.part.updated', properties: { sessionID: session.id, part } }], session.directory));
   };
-  const refreshHistoryUsage = (session: StoredConversation, turn: AcpTurn) => {
-    const usage = readAntigravityUsage(usagePath(session),
-      session.tokens && turn.inputs[0] ? { inputIndex: turn.inputs[0].nativeIndex, tokens: session.tokens } : undefined);
-    if (!usage) return;
-    session.tokens = usage.sessionTokens;
-    const inputs = new Set(turn.inputs.map(input => input.nativeIndex));
-    turn.usage = usage.samples.filter(sample => inputs.has(sample.inputIndex));
-    for (const input of turn.inputs) {
-      const samples = turn.usage.filter(sample => sample.inputIndex === input.nativeIndex);
-      const latest = samples.at(-1);
-      if (!latest) continue;
-      const tokens = samples.map(sample => sample.tokens).reduce(addTokens);
-      const info = options.storage.messageInfo(session.id, input.assistantID);
-      if (info?.role !== 'assistant') continue;
-      if (info.context) latest.context = info.context;
-      options.runtime.publish([{ type: 'message.updated', properties: { info: { ...info, tokens,
-        ...latest.context.limit > 0 && { context: latest.context }, ...latest.modelID && { modelID: latest.modelID },
-      } } }], session.directory);
-    }
-  };
   const finishUsage = (session: StoredConversation, turn: AcpTurn, input: AcpTurn['inputs'][number], usage: Usage | undefined, compact: boolean) => {
     if (compact || turn.inputs.length > 1) {
-      refreshHistoryUsage(session, turn);
+      refreshHistoryUsage(options, usagePath(session), session, turn);
       return;
     }
     const info = options.storage.messageInfo(session.id, input.assistantID);
     if (info?.role !== 'assistant') return;
+    if (info.context) {
+      const context = antigravityContext(usagePath(session), info.modelID, info.context);
+      if (context.compactionLimit !== info.context.compactionLimit) {
+        info.context = context;
+        options.storage.saveInfo(info);
+      }
+    }
     const tokens = usage ? turnTokens(usage) : info.tokens;
     if (!tokens) return;
     session.tokens = session.tokens ? addTokens(session.tokens, tokens) : tokens;
@@ -154,8 +141,9 @@ export function createAntigravityBackend(options: Options) {
     if (turn) history().save(session, turn);
   };
   const readHistory = async (id: string) => {
-    flushActive(await get(id));
-    return history();
+    const session = await get(id);
+    flushActive(session);
+    return usagePath(session);
   };
   const update = async (notification: SessionNotification) => {
     if (titles.update(notification)) return;
@@ -178,10 +166,10 @@ export function createAntigravityBackend(options: Options) {
     const messageID = options.runtime.owner(session.id)?.messageID;
     const message = messageID && options.runtime.messageTail(session.id, messageID);
     if (notification.update.sessionUpdate === 'usage_update' && message && message.info.role === 'assistant') {
-      const { used, size } = notification.update;
+      const context = liveContext(usagePath(session), session.turns, message.info, notification.update);
       const tokens = turn.inputs.length === 1 && liveTurnTokens(notification.update);
       options.runtime.publish([{ type: 'message.updated', properties: { info: {
-        ...message.info, context: { used, limit: size }, ...tokens && { tokens },
+        ...message.info, context, ...tokens && { tokens },
       } } }], session.directory);
     }
     if (message) {
@@ -620,9 +608,22 @@ export function createAntigravityBackend(options: Options) {
     },
     finalReplyIDs: (id: string) => options.storage.readSession(id, db => finalReplyIDs(db, id)) ?? new Set<string>(),
     toolFiles: options.storage.outputs.references,
-    userMessageID: async (id: string, number: number) => (await readHistory(id)).userMessageID(id, number),
-    messages: async (id: string, input: MessageListOptions) => (await readHistory(id)).messages(id, input),
-    message: async (id: string, messageID: string) => (await readHistory(id)).message(id, messageID),
+    async userMessageID(id: string, number: number) {
+      await readHistory(id);
+      return history().userMessageID(id, number);
+    },
+    async messages(id: string, input: MessageListOptions) {
+      const dbPath = await readHistory(id);
+      const page = history().messages(id, input);
+      restoreContextLimit(dbPath, page.items, active.has(id));
+      return page;
+    },
+    async message(id: string, messageID: string) {
+      const dbPath = await readHistory(id);
+      const record = history().message(id, messageID);
+      if (record) restoreContextLimit(dbPath, [record], active.has(id));
+      return record;
+    },
     async turn(id: string, turnID: string) { await ready; return active.get(id)?.id === turnID ? active.get(id) : history().turn(id, turnID); },
     async wait(sessionID: string, signal: AbortSignal) {
       signal.throwIfAborted();

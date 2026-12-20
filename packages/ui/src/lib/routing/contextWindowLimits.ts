@@ -25,8 +25,17 @@ export const findSessionModelKey = (session: SessionModelLike | undefined): stri
   return `${model.providerID}/${model.id}`;
 };
 
-type ProviderModelLike = { id: string; limit?: { context?: number; output?: number } };
+type ModelLimit = { context?: number; input?: number; output?: number };
+type ProviderModelLike = { id: string; limit?: ModelLimit };
 type ProviderLike = { id: string; models: readonly ProviderModelLike[] };
+
+export const contextUsageLimit = (providerId: string | undefined, limit?: ModelLimit): number => {
+  const context = limit?.context ?? 0;
+  if (providerId === 'openai' && limit?.input === context && (context === 272_000 || context === 500_000)) {
+    return context * 0.95;
+  }
+  return context;
+};
 
 export const limitsForAnsweringModel = (
   answeringModelKey: string | null,
@@ -37,5 +46,5 @@ export const limitsForAnsweringModel = (
   const providerId = answeringModelKey.slice(0, separator);
   const modelId = answeringModelKey.slice(separator + 1);
   const model = providers.find((provider) => provider.id === providerId)?.models.find((entry) => entry.id === modelId);
-  return { context: model?.limit?.context ?? 0, output: model?.limit?.output ?? 0 };
+  return { context: contextUsageLimit(providerId, model?.limit), output: model?.limit?.output ?? 0 };
 };
