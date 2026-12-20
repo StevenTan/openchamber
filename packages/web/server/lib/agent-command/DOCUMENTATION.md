@@ -53,10 +53,11 @@ External OpenCode and VS Code lifecycles receive no plugin injection.
 - Code Mode's in-memory command server shares handles and permissions with
   direct calls. JavaScript receives the selected text in `output` without a
   default token limit or model cap. Supplying `max_output_tokens` limits that inner call
-  and marks the gap inline. The host records a bounded preview separately.
+  and marks the gap inline. The tool result retains its model preview.
 - The host streams stdout and stderr into one private `output_file` before
   line splitting, eviction or token limits. Every continuation references
-  that command log. Reading another page does not append to it.
+  that command log and records its byte count at the time of the call.
+  Reading another page does not append to it.
 - Default reads advance the line cursor. An unfinished line is returned again
   when it changes. `offset` and `length` inspect retained lines; negative offsets
   count from the end. `read_from` and `total_lines` describe the retained buffer.

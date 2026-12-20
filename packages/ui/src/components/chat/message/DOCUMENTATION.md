@@ -30,6 +30,11 @@ The assistant footer shows elapsed duration and the recorded completion time,
 using the reader's time-format preference and local historical date format.
 Completion time is present only when the message has a completion timestamp.
 
+Completed compaction notices expand the stored summary. Their headers show
+the recorded model and compact token total when available. Hovering the total
+shows the exact input, output, reasoning, cache reads and cache writes for
+that compaction. These counts are separate from context occupancy.
+
 User messages place image thumbnails, file attachments and attached-context
 summaries above the authored text bubble, aligned to the same trailing edge.
 `UserMessageContextAttachments` opens annotation and context previews on demand;

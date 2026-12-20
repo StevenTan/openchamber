@@ -86,6 +86,13 @@ describe('running compaction', () => {
     expect(areRenderRelevantMessagesEqual({ info: running, parts: [] }, { info: grown, parts: [] })).toBe(false);
   });
 
+  test('updates the usage breakdown even when its total stays the same', () => {
+    const tokens = { input: 5, output: 2, reasoning: 2, cache: { read: 23, write: 2 } };
+    const info = { ...running, status: 'completed' as const, tokens };
+    const changed = { ...info, tokens: { ...tokens, cache: { read: 24, write: 1 } } };
+    expect(areRenderRelevantMessagesEqual({ info, parts: [] }, { info: changed, parts: [] })).toBe(false);
+  });
+
   test('preserves an equivalent rebuilt record', () => {
     expect(areRenderRelevantMessagesEqual({ info: running, parts: [] }, { info: { ...running }, parts: [] })).toBe(true);
   });

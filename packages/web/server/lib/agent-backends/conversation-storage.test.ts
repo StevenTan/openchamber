@@ -91,10 +91,11 @@ test('forks keep only inherited tool files across rename, reopen and deletion', 
   const history = createConversationRuntime(storage);
   const activity = createToolActivity({ allocateOutput: storage.outputs.allocate, changed: async (id, call) => history.tool(id, call, directory) });
   const reply = (sessionID: string, id: string): MessageRecord => ({ info: { id, sessionID, role: 'assistant', agent: 'test', providerID: 'test', modelID: 'test', time: { created: 1 } }, parts: [] });
+  storage.index.run('UPDATE archive_sequence SET value = 998');
   const first = reply('source', 'first');
   storage.saveMessages([first, reply('source', 'later')]);
   const invoke = (messageID: string) => activity.record('source', 'call', { messageID });
-  await invoke('first')('file', 'write', {}, async () => ({ content: [{ type: 'text', text: '' }] }));
+  await invoke('first')('file', 'write', { content: 'first input' }, async () => ({ content: [{ type: 'text', text: '' }] }));
   await assert.rejects(invoke('later')('file', 'write', {}, async () => { throw new Error('failed'); }), /failed/);
   const fileFor = (id: string, messageID: string) => {
     const part = storage.message(id, messageID)?.parts[0];
@@ -103,6 +104,10 @@ test('forks keep only inherited tool files across rename, reopen and deletion', 
   };
   const shared = fileFor('source', 'first');
   const later = fileFor('source', 'later');
+  assert.equal(path.relative(storage.outputs.root, shared), path.join('0', '999.output.txt'));
+  assert.equal(path.relative(storage.outputs.root, later), path.join('1', '0.output.txt'));
+  const args = shared.replace('.output.txt', '.input.json');
+  assert.deepEqual(JSON.parse(await fs.readFile(args, 'utf8')), { content: 'first input' });
   assert.equal(await fs.readFile(later, 'utf8'), 'failed');
   await history.fork('source', 'copy', async () => ({ items: [reply('copy', 'copied')], cursor: {} }), async () => ({ items: [first], cursor: {} }));
   assert.equal(fileFor('copy', 'copied'), shared);
@@ -114,7 +119,10 @@ test('forks keep only inherited tool files across rename, reopen and deletion', 
   await assert.rejects(fs.stat(later), { code: 'ENOENT' });
   storage.remove('copy');
   assert.equal(await fs.readFile(shared, 'utf8'), '');
+  assert.deepEqual(JSON.parse(await fs.readFile(args, 'utf8')), { content: 'first input' });
   storage.remove('renamed');
+  await assert.rejects(fs.stat(args), { code: 'ENOENT' });
+  assert.equal(path.relative(storage.outputs.root, storage.outputs.allocate('next', 'msg', 'call')), path.join('1', '1.output.txt'));
   await assert.rejects(fs.stat(shared), { code: 'ENOENT' });
 });
 
@@ -137,7 +145,7 @@ test('conversation databases isolate history and diffs while only five remain op
   storage.saveDiff(diff);
   const session: StoredConversation = { id: 'session-0', nativeID: 'native', directory, title: 'Saved', created: 1, updated: 2, draft: false, config: [], forms: [], turns: [] };
   createAntigravityStorage(storage).save(session);
-  assert.deepEqual(storage.index.all("SELECT name FROM sqlite_master WHERE type = 'table'").map(row => row.name), ['sessions', 'conversations', 'tool_outputs']);
+  assert.deepEqual(storage.index.all("SELECT name FROM sqlite_master WHERE type = 'table'").map(row => row.name), ['sessions', 'conversations', 'tool_outputs', 'archive_sequence']);
   storage.close();
   storage = createConversationStorage(directory);
   assert.deepEqual(storage.message('session-0', 'message'), records[0]);

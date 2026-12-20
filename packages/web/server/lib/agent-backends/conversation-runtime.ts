@@ -72,7 +72,8 @@ export function createConversationRuntime(store: ConversationStorage, notify: (e
         : { ...message.info, ...tokens && { tokens }, time: { ...message.info.time, completed }, finish: result.outcome === 'succeeded' ? 'stop' : 'error', ...error && { error } };
       publish([
         ...completedParts(message, completed),
-        { type: 'message.updated', properties: { info } },
+        ...message.info.role === 'compaction' && message.info.status === 'completed' ? []
+          : [{ type: 'message.updated' as const, properties: { info } }],
         { type: 'session.status', properties: { sessionID, status: { type: 'idle' } } },
         { type: 'session.idle', properties: { sessionID, outcome: result.outcome } },
         ...result.outcome === 'failed' && result.error ? [{ type: 'session.error' as const, properties: { sessionID, error: result.error } }] : [],
@@ -178,7 +179,7 @@ export function createConversationRuntime(store: ConversationStorage, notify: (e
         cursor = page.cursor.next;
       } while (cursor);
       store.session(to, db => {
-        store.outputs.fork(from, to, db);
+        store.outputs.fork(from, to, identities);
         for (const [oldID, newID] of identities) db.run("UPDATE message_parts SET data = json_set(data, '$.state.metadata.openchamberTurnDiff.turnID', ?) WHERE json_extract(data, '$.state.metadata.openchamberTurnDiff.turnID') = ?", [newID, oldID]);
       });
       store.copyDiffs(from, to, identities);

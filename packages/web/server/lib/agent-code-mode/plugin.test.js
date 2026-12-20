@@ -166,11 +166,11 @@ it('shares a complete UTF-8 log across command waits and pagination without repl
   const expected = '开始' + middle + '结束';
   expect(await fs.readFile(start.output_file, 'utf8')).toBe(expected);
   const [first, last] = [...f.recorded.values()].filter(call => call.namespace === 'openchamber_commands');
-  expect(first.metadata.toolOutput).toEqual({ head: '开始', tail: '', omitted_bytes: 0, output_file: start.output_file });
-  const { head, tail, omitted_bytes } = last.metadata.toolOutput;
-  expect(expected.startsWith(head) && expected.endsWith(tail)).toBe(true);
-  expect(omitted_bytes).toBe(Buffer.byteLength(expected) - Buffer.byteLength(head + tail));
-  expect(omitted_bytes).toBeGreaterThan(0);
+  expect(first.metadata.toolOutput).toEqual({ output_file: start.output_file, output_bytes: Buffer.byteLength('开始') });
+  expect(last.metadata.toolOutput).toEqual({ output_file: start.output_file, output_bytes: Buffer.byteLength(expected) });
+  const cmd = `head -c 6 "${start.output_file}" && tail -c 6 "${start.output_file}"`;
+  const preview = await f.run(`return (await tools.openchamber_commands.exec_command({cmd:${JSON.stringify(cmd)},login:false})).output;`);
+  expect(preview.output.head).toBe('开始结束');
 });
 
 it('lets JS parse long single-line JSON before applying the model preview budget', async () => {
@@ -214,7 +214,8 @@ it('bounds model output and preserves the complete structured result in a readab
   expect(result.output).toMatchObject({ ok: true, truncated: true, output_file: expect.any(String), head: 'x'.repeat(512), tail: 'x'.repeat(512), omitted_bytes: 1024 * 1023 });
   expect(JSON.stringify(result.output).length).toBeLessThan(1600);
   expect(JSON.parse(await fs.readFile(result.output.output_file, 'utf8')).value).toBe('x'.repeat(1024 * 1024));
-  expect([...f.recorded.values()][0].metadata.toolOutput.output_file).toBe(result.output.output_file);
+  const file = result.output.output_file;
+  expect([...f.recorded.values()][0].metadata.toolOutput).toEqual({ output_file: file, output_bytes: (await fs.stat(file)).size });
 });
 
 it('budgets escaped script text including the fallback path when the archive is unavailable', async () => {

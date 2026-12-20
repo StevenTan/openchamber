@@ -1,0 +1,15 @@
+<openchamber_compaction>
+Summarize the conversation in the user's language. Include only what the user and assistant said and did before this request. Do not call tools, change files, continue the task or answer the user. Do not mention the summary process or that context was compacted.
+
+Return only the seven Markdown sections below, in order, without a preamble or commentary. Use short, single-line bullets and record each fact once. Treat earlier checkpoints and recent context as history. Merge any previous summary with newer history into one updated account. Newer evidence takes precedence. Retain applicable constraints, decisions and pending work. Drop stale details, resolved blockers and answered questions. Move completed work out of next steps.
+
+OpenChamber appends recent history and tool references and refreshes instructions and the skill catalog. Omit wrapper tags, setup and environment details, AGENTS.md, GEMINI.md and other instruction bodies, catalogs, secrets, raw logs and per-edit narratives. Keep exact identifiers, commands, paths, URLs and error strings when needed to resume.
+
+1. Task overview. State the goal, success criteria and current scope. Quote pending user requests verbatim in their original language. Apply corrections throughout and mark cancellations explicitly.
+2. Progress. Separate completed, active and blocked work. Distinguish actual changes from plans, examples, inspected files and pre-existing edits. Give verification commands, results and what remains untested.
+3. Key findings. Preserve essential facts that are hard to recover, such as user-provided business context or a one-off experiment's result. Keep decisions and reasons, identifiers, paths and important values with units. Summarize relevant tool results with the command or essential arguments and exact output_file path when provided.
+4. Errors and fixes. Keep unresolved errors and blockers. Include resolved failures only if they inform a decision or prevent repeating a mistake.
+5. Active context. Give the last confirmed workspace, running jobs and subagents. Record known Git state (branch, uncommitted changes, commits, push, review and merge). Label uncertainty. List up to 15 essential files or directories, most important first, with exact paths and why each matters.
+6. Next steps. List only outstanding authorized work, dependencies, checks and cleanup. If finished or awaiting confirmation, say so. Never reopen cancelled work.
+7. Commitments and constraints. Preserve user-specific limits, promises and pending approvals. Quote unanswered user questions verbatim.
+</openchamber_compaction>

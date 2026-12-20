@@ -22,7 +22,8 @@ progress, structured results and images. File MCP calls capture their changes
 through the host's shared turn-diffs runtime.
 The adapter applies this identity contract to direct calls across all shared MCP
 services. Script child calls retain the message identity and receive independent
-part IDs. Fetch requests and service calls have their own recorded activities.
+part IDs. Fetch requests and service calls have their own recorded activities. The fetch
+activity ID pairs its input and output in the shared conversation archive.
 
 The fetch extension adapts the upstream OpenCode implementation under this
 module's MIT license. The script's Effect scope aborts the HTTP request when the

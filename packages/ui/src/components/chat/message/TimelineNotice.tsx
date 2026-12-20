@@ -21,7 +21,9 @@ import { useChatSurfaceMode } from '@/components/chat/useChatSurfaceMode';
 import { useSessionUIStore } from '@/sync/session-ui-store';
 import { useSession } from '@/sync/sync-context';
 import { HoverTooltip } from '@/components/ui/row-tooltip';
-import { useI18n } from '@/lib/i18n';
+import { getCurrentIntlLocale, useI18n } from '@/lib/i18n';
+import { formatCompactNumber } from '@/lib/numberFormat';
+import { sumTokenBreakdown } from '@/stores/utils/tokenUtils';
 import type { Message, ToolPart as ToolPartType } from '@/lib/opencode/model';
 import { cn } from '@/lib/utils';
 import { readAsyncQuestionAnswer } from '@/lib/opencode/async-question';
@@ -40,13 +42,32 @@ const CompactionNotice: React.FC<{ message: Extract<Message, { role: 'compaction
     const running = message.status === 'running';
     const failed = message.status === 'failed';
     const summary = message.summary.trim();
-    const model = message.status === 'completed' && message.model
-        ? `${message.model.providerID}/${message.model.id}`
-        : undefined;
+    const model = message.status === 'completed' ? message.model : undefined;
+    const tokens = message.status === 'completed' ? message.tokens : undefined;
+    const total = sumTokenBreakdown(tokens);
+    const count = (value: number) => value.toLocaleString(getCurrentIntlLocale());
     const title = (
         <>
             {running ? t('chat.compaction.running') : failed ? t('chat.compaction.failed') : t('chat.compaction.completed')}
-            {model ? <bdi className="font-normal break-all" style={{ color: 'var(--tools-description)' }} title={model}> · {model}</bdi> : null}
+            {model ? (
+                <bdi className="font-normal [overflow-wrap:anywhere]" style={{ color: 'var(--tools-description)' }} title={`${model.providerID}/${model.id}`}>
+                    {' · '}{model.providerID}/<span className="inline-block max-w-full align-bottom">{model.id}</span>
+                </bdi>
+            ) : null}
+            {tokens && total > 0 ? (
+                <HoverTooltip label={
+                    <div className="grid grid-cols-[auto_auto] gap-x-3 tabular-nums">
+                        <span>{t('chat.workStatus.telemetry.tokens')}</span><span className="text-end">{count(total)}</span>
+                        <span>{t('contextSidebar.tokens.input')}</span><span className="text-end">{count(tokens.input)}</span>
+                        <span>{t('contextSidebar.tokens.output')}</span><span className="text-end">{count(tokens.output)}</span>
+                        <span>{t('contextSidebar.tokens.reasoning')}</span><span className="text-end">{count(tokens.reasoning)}</span>
+                        <span>{t('contextSidebar.tokens.cacheRead')}</span><span className="text-end">{count(tokens.cache.read)}</span>
+                        <span>{t('contextSidebar.tokens.cacheWrite')}</span><span className="text-end">{count(tokens.cache.write)}</span>
+                    </div>
+                }>
+                    <span className="whitespace-nowrap tabular-nums"> · {t('contextUsage.tooltip.usedTokens', { tokens: formatCompactNumber(total) })}</span>
+                </HoverTooltip>
+            ) : null}
         </>
     );
 

@@ -2,11 +2,16 @@
 
 ## Ownership
 
-The conversation index tracks managed tool output files by session and
-assistant message. Forks share files for copied messages, keeping paths
-stable through session ID changes. Deleting a session or permanently removing
-messages releases their references and deletes files with no remaining owner.
-Each call's inputs and preview live in its tool part.
+The conversation index owns the global archive counter and tracks files by
+session and message. Tool arguments, text results and inline attachments share
+`conversations/tool-archives/`. For ID n, the directory is floor(n / 1000)
+and the filename stem is n modulo 1000. For example, ID 1234 gives
+`1/234.input.json` and `1/234.output.txt`. Inline attachments have independent
+IDs. Images use their image extension. Other files use the filename extension
+or `.bin`. The counter survives restarts and deletions.
+Forks share the files of inherited messages, even through session ID changes.
+Reverting or deleting messages releases their references. Only the last
+reference removes a file. Older logs retain their original paths.
 
 For `exec_command`, `write_stdin` and Code Mode `execute`, Antigravity receives
 up to 10,000 bytes of serialized text over MCP. Larger previews carry a
@@ -25,24 +30,66 @@ the platform release from Google's manifest, checks its SHA-512 digest and place
 it under this backend's `bin` directory. Explicit executable overrides are used as configured. Web, Electron and
 mobile clients use the host routes; the VS Code extension uses OpenCode.
 
-The managed agent enables native `search_web` and `generate_image` tools alongside
-host MCP tools. Generated images remain in the native conversation's artifact
-directory and assistant Markdown uses the shared image authorization routes.
+The host records AGY's native `search_web`, `generate_image` and `manage_task`
+events on the assistant message that started the call. ACP can signal completion
+without sending the result. When a prompt settles, before automatic compaction
+or a live fork, the host reads the conversation's native database in read-only
+mode. It matches step type 132 by call ID and tool name (fields 5.4.1 and 5.4.2).
+Result text comes from 140.2.1, errors from 31.2 and generated image MIME type
+and URI from 140.2.4.1 and 140.2.4.5. Startup checks previously indexed native
+calls for missing results. The host fills existing empty logs in place.
+
+Generated images stay in the native conversation's artifact directory.
+Only files inside that directory can become image attachments from a native
+result. The archive shares identical images on the same message. Assistant
+Markdown continues to use the shared image authorization routes.
 Each ACP MCP server entry requests `forceAllToolsEager` so the model receives all
 connected MCP tool definitions directly, including on resumed conversations.
 
-Manual compaction dispatches through the conversation owner. OpenCode uses its
-native compaction API. Antigravity closes the idle ACP worker and runs
-`agy --conversation <nativeID> --print /compact` against the same managed profile
-and native data directory. Its custom-agent ACP command catalog does not expose
-the built-in compaction command. The host records the operation and its outcome,
-owns cancellation of the command process, and reloads the same native session
-on the next operation. Compaction sends no additional instruction context.
-The shared runtime records and publishes one running compaction message before
-the native command starts. Completion, failure and cancellation settle that same
-message, so live events and history reads expose the same lifecycle.
-The native input count determines whether the operation advances the host's
-native index, including when the CLI exits with an error.
+OpenCode uses its native compaction API. For Antigravity, manual and automatic
+compaction send `antigravity-compaction-prompt.txt` to the original ACP session.
+The host collects summary text privately and the PreToolUse hook denies tools
+during this request. The shared runtime exposes one compaction message from
+start through completion, failure or cancellation. Once the checkpoint commits,
+the completed message carries the model's summary alone, the recorded model and
+the token usage of the summary input. Session totals still come from turn usage.
+
+After the worker closes, the host verifies the native input boundary and writes
+a type 23 checkpoint in the same transaction as the instruction reset.
+The checkpoint replaces history through its own index. Protobuf field 30.5
+holds the text. Field 30.30 is omitted because it would replay old inputs.
+It separates the model's `<summary>` from the host's chronological `<recent-context>`
+inside `<conversation-checkpoint>`. Both hold historical text in CDATA.
+The seven-section summary merges prior decisions with newer evidence. It
+retains outstanding requests verbatim, hard-to-recover facts, Git state
+and up to 15 relevant paths. The checkpoint describes earlier conversation
+as history. The internal continuation resumes the unfinished request without
+announcing the summary process or suggesting a change of agent.
+The history budget uses four UTF-8 bytes per token. Unused space carries
+over to the next older layer.
+
+- Recent 30K tokens keep user and assistant text, supplemental context and
+  completed or failed calls with arguments, status, errors, output paths and
+  image references. A returned command can still be running. It keeps its
+  session ID while running and reports the exit code or signal when known.
+  Failed commands include a short diagnostic from their recorded response.
+  Long text arguments over 1,024 bytes retain up to 256 bytes at each end
+  and an `input_file` for the complete arguments. Paths stay intact.
+- The preceding 8K keep user messages and the ends of assistant replies
+  (up to 256 bytes each), omitting tools.
+- The oldest 2K keep only user messages. Each user message travels with
+  its images and other attachments, including messages with no text.
+  Other attachments retain their filename, MIME type and archive path,
+  local path or original remote URL.
+
+The 160,000-byte history budget excludes the summary. The archive
+root appears once. Successful tool output, reasoning and attachment bytes
+stay out of the history block. Compaction archives missing inputs and inline attachments from
+older records on demand. For managed calls without an original log, a
+`recorded_text` reference may contain only the saved preview.
+Earlier messages and output files remain available in history. On failure or
+cancellation the host removes the private input after worker shutdown and
+counts any input that remains on disk for subsequent forks and rewinds.
 
 Antigravity keeps its native compaction threshold. At 80% of the ceiling recorded
 in the latest generation, the managed PreInvocation hook ends the ACP prompt
@@ -216,8 +263,11 @@ worker; removing a released session uses the stored record directly.
   default prompt components remain excluded. The server build copies the prompt
   as a runtime text asset. Project rules, the skill catalog and host instructions
   are named context entries before the first user input and after compaction.
-  Initial and updated values share the
-  same message role. Instruction fingerprints follow native input positions so
+  A separate prompt used only for compaction asks the model to omit those
+  entries and retain current decisions, outstanding constraints, relevant
+  failures and tool findings.
+  Initial and updated values share the same message role.
+  Instruction fingerprints follow native input positions so
   forks and rewinds compare against the retained history.
 - Each native session receives an opaque MCP credential. HTTP headers identify
   direct calls, and Code Mode forwards that credential in nested request metadata.
@@ -232,7 +282,7 @@ worker; removing a released session uses the stored record directly.
   thought tokens in output. Runtime totals count output and thoughts separately.
 - A steered turn has one ACP total across several replies. Native input-step
   boundaries assign generations to those replies while preserving their ACP
-  context measurements. CLI compaction, fork and rewind also read native history
+  context measurements. Compaction, fork and rewind also read native history
   using the MIT-licensed Protobuf decoder from `nkjDSLcvanv/antigravity-codex-theme`.
 - Account quota reads run `agy usage --json` with the configured executable and
   the managed profile. Each group supplies its named windows and reset times.

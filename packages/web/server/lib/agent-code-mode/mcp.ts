@@ -100,7 +100,7 @@ export function createCodeModeMcpRuntime(
         );
         const progress = (update: { completedTools: number; fetchCall?: ScriptCall }, text?: string) => Effect.tryPromise({
           try: async () => {
-            const toolOutput = text !== undefined && await archive?.child().save(text);
+            const toolOutput = text !== undefined && update.fetchCall && await archive?.child(`host_fetch_${context.callID}_${update.fetchCall.id}`).save(text);
             await reportProgress(object(toolOutput ? { ...update, fetchCall: { ...update.fetchCall, toolOutput } } : update));
             if (extra._meta?.progressToken !== undefined) await extra.sendNotification({ method: 'notifications/progress', params: {
               progressToken: extra._meta.progressToken, progress: update.completedTools,

@@ -6,6 +6,17 @@ import type { AcpTurn } from '@openchamber/sdk/agent-backends';
 import type { ConversationStorage } from './conversation-storage.js';
 import { setTimeout as wait } from 'node:timers/promises';
 
+export function truncateNativeHistory(db: SqliteConnection, inputIndex: number) {
+  const step = db.get('SELECT idx, metadata FROM native_history.steps WHERE step_type = 14 ORDER BY idx LIMIT 1 OFFSET ?', [inputIndex]);
+  if (!step) throw new OpenChamberControlError('Native history boundary not found', 409);
+  const metadata = parseProto(z.instanceof(Uint8Array).parse(step.metadata));
+  const position = parseProto(z.instanceof(Uint8Array).parse(metadata.get(20)));
+  const generation = z.number().parse(position.get(3) ?? 0);
+  db.run('DELETE FROM native_history.steps WHERE idx >= ?', [z.number().parse(step.idx)]);
+  db.run('DELETE FROM native_history.gen_metadata WHERE idx >= ?', [generation]);
+  db.run('DELETE FROM native_history.executor_metadata WHERE idx >= ?', [generation]);
+}
+
 export function rewindAntigravityHistory(db: SqliteConnection, nativePath: string, messageID: string, forkNoticeID?: string) {
   const row = z.object({ sequence: z.number(), data: z.string() }).parse(db.get(`SELECT sequence, data FROM turns WHERE EXISTS
     (SELECT 1 FROM json_each(turns.data, '$.inputs') AS input WHERE json_extract(input.value, '$.id') = ?
@@ -21,16 +32,8 @@ export function rewindAntigravityHistory(db: SqliteConnection, nativePath: strin
   db.run('ATTACH DATABASE ? AS native_history', [nativePath]);
   try {
     const removed = db.transaction(() => {
-      const step = db.get('SELECT idx, metadata FROM native_history.steps WHERE step_type = 14 ORDER BY idx LIMIT 1 OFFSET ?', [inputIndex]);
-      if (!step) throw new OpenChamberControlError('Native history boundary not found', 409);
-      const index = z.number().parse(step.idx);
-      const metadata = parseProto(z.instanceof(Uint8Array).parse(step.metadata));
-      const position = parseProto(z.instanceof(Uint8Array).parse(metadata.get(20)));
-      const generation = z.number().parse(position.get(3) ?? 0);
+      truncateNativeHistory(db, inputIndex);
       db.run('DELETE FROM agy_instruction_state WHERE input_index >= ?', [inputIndex]);
-      db.run('DELETE FROM native_history.steps WHERE idx >= ?', [index]);
-      db.run('DELETE FROM native_history.gen_metadata WHERE idx >= ?', [generation]);
-      db.run('DELETE FROM native_history.executor_metadata WHERE idx >= ?', [generation]);
       const deleted = db.all('DELETE FROM messages WHERE (turn_sequence, ordinal) >= (?, ?) RETURNING id', [boundary.turn_sequence, boundary.ordinal]);
       if (inputPosition === 0) db.run('DELETE FROM turns WHERE sequence >= ?', [row.sequence]);
       else {
@@ -51,18 +54,20 @@ export function rewindAntigravityHistory(db: SqliteConnection, nativePath: strin
   }
 }
 
-export async function commitAntigravityHistory(storage: ConversationStorage, sessionID: string, nativePath: string, messageID: string, forkNoticeID: string) {
+export async function withNativeHistoryLock<T>(work: () => T): Promise<T> {
   const deadline = performance.now() + 2000;
-  let result: ReturnType<typeof rewindAntigravityHistory>;
   for (;;) {
     try {
-      result = storage.session(sessionID, db => rewindAntigravityHistory(db, nativePath, messageID, forkNoticeID));
-      break;
+      return work();
     } catch (error) {
       if (!z.object({ errcode: z.literal(5) }).safeParse(error).success || performance.now() >= deadline) throw error;
       await wait(25);
     }
   }
+}
+
+export async function commitAntigravityHistory(storage: ConversationStorage, sessionID: string, nativePath: string, messageID: string, forkNoticeID: string) {
+  const result = await withNativeHistoryLock(() => storage.session(sessionID, db => rewindAntigravityHistory(db, nativePath, messageID, forkNoticeID)));
   const { removed, ...reverted } = result;
   storage.outputs.remove(sessionID, removed);
   return reverted;

@@ -35,7 +35,7 @@ test('conversation HTTP normalizes both backends and adopts the prepared native 
   const compactionEvents = [];
   const storage = createConversationStorage(directory);
   let queue;
-  let compactionFails = false;
+  const failCompaction = path.join(directory, 'agent-backends/antigravity/profile/fail-compaction');
   let compactionStops = false;
   const native = createAntigravityBackend({
     runtime: createConversationRuntime(storage, events => {
@@ -47,7 +47,7 @@ test('conversation HTTP normalizes both backends and adopts the prepared native 
       }
     }), storage,
     dataDir: directory, initializeSession: async () => {}, readInstructions: async () => [],
-    environment: () => ({ ...process.env, AGY_FIXTURE_COMPACT_FAIL: compactionFails ? '1' : '0' }), mcpServers: () => [], reassignSession: () => {},
+    environment: () => process.env, mcpServers: () => [], reassignSession: () => {},
     publish: event => {
       if (event.type === 'session') nativeEvents.push(...antigravityEvents(event));
       if (event.type === 'turn') queue?.sessionStatus(event.sessionID, event.turn.completed ? 'idle' : 'busy');
@@ -474,14 +474,19 @@ test('conversation HTTP normalizes both backends and adopts the prepared native 
   assert.equal(calls.length, upstreamCalls);
   assert.deepEqual(compactionEvents.map(info => info.status), ['running', 'completed']);
   assert.equal(compactionEvents[0].id, compactionEvents[1].id);
-  const compactRecord = JSON.parse((await fs.readFile(path.join(directory, 'agent-backends/antigravity/profile/compactions.jsonl'), 'utf8')).trim());
-  assert.deepEqual(compactRecord, { sessionId: nativeID, text: '/compact', directory: await fs.realpath(directory) });
-  assert.ok(storage.messages(created.id, { limit: 2 }).items.some(item => item.info.role === 'compaction' && item.info.status === 'completed'));
+  const compacted = await request(`${root}/${created.id}/message`);
+  const checkpoint = compacted.items.find(item => item.info.id === compactionEvents[1].id);
+  assert.equal(checkpoint.info.role, 'compaction');
+  assert.equal(checkpoint.info.status, 'completed');
+  assert.equal(checkpoint.info.summary, 'Private handoff');
+  assert.deepEqual(checkpoint.info.tokens, compactionEvents[1].tokens);
+  assert.doesNotMatch(JSON.stringify(compacted), /openchamber_compaction/);
+  assert.doesNotMatch(JSON.stringify(compacted.items.filter(item => item !== checkpoint)), /Private handoff/);
   await request(`${root}/${created.id}/prompt${folder}`, 'POST', { id: 'msg_after_compact', text: 'Continue after compact', files: [], context: [], agents: [], skills: [] });
   await native.wait(created.id, new AbortController().signal);
   assert.equal((await native.get(created.id)).nativeID, nativeID);
   assert.ok(storage.message(created.id, 'msg_after_compact'));
-  compactionFails = true;
+  await fs.writeFile(failCompaction, '');
   assert.equal((await fetch(`${base}${root}/${created.id}/compact${folder}`, { method: 'POST' })).status, 500);
   assert.deepEqual(compactionEvents.slice(2).map(info => info.status), ['running', 'failed']);
   assert.equal(compactionEvents[2].id, compactionEvents[3].id);
@@ -491,7 +496,7 @@ test('conversation HTTP normalizes both backends and adopts the prepared native 
   await native.wait(created.id, new AbortController().signal);
   const continuedTurn = storage.session(created.id, db => JSON.parse(db.get('SELECT data FROM turns ORDER BY sequence DESC LIMIT 1').data));
   assert.equal(continuedTurn.inputs[0].nativeIndex, failedTurn.inputs[0].nativeIndex);
-  compactionFails = false;
+  await fs.unlink(failCompaction);
   compactionStops = true;
   await request(`${root}/${created.id}/compact${folder}`, 'POST');
   assert.deepEqual(compactionEvents.slice(4).map(info => info.status), ['running', 'failed']);

@@ -24,9 +24,10 @@ Keeping rem stable preserves spacing and icon geometry; Chromium page zoom
 provides the separate whole-window scale, including canvas-based terminals.
 Compact labels, captions and badges derive their sizes from the interface
 label token, so their hierarchy follows that preference independently of rem.
-Desktop scroll containers contain scroll chaining while allowing Chromium's
-native boundary effect. The root remains clipped and permits that effect;
-`overscroll-behavior: none` on the root suppresses it in descendant viewports.
+Desktop scroll areas pass scrolling to their parent at either edge by default.
+The chat viewport, menus and other components that need a boundary set their
+own overscroll behavior. The clipped desktop root uses `contain` to preserve
+Chromium's native boundary effect in descendant viewports.
 
 OPPO Sans and Courier Prime Nerd Variable are bundled in `assets/fonts` and declared in
 `styles/bundled-fonts.css`. The font effect imports that sheet so production

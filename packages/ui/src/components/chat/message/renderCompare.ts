@@ -122,7 +122,11 @@ const areRenderRelevantMessageInfoEqual = (left: Message, right: Message): boole
     && (left.role !== 'assistant' || right.role !== 'assistant' || left.error === right.error)
     && (left as { finish?: unknown }).finish === (right as { finish?: unknown }).finish
     && (left as { status?: unknown }).status === (right as { status?: unknown }).status
-    && (left.role !== 'compaction' || right.role !== 'compaction' || left.summary === right.summary)
+    && (left.role !== 'compaction' || right.role !== 'compaction' || (
+      left.summary === right.summary && left.tokens?.input === right.tokens?.input
+      && left.tokens?.output === right.tokens?.output && left.tokens?.reasoning === right.tokens?.reasoning
+      && left.tokens?.cache.read === right.tokens?.cache.read && left.tokens?.cache.write === right.tokens?.cache.write
+    ))
     && (left.role !== 'compaction' || right.role !== 'compaction'
       || (left.model?.providerID === right.model?.providerID && left.model?.id === right.model?.id))
     && (left as { mode?: unknown }).mode === (right as { mode?: unknown }).mode

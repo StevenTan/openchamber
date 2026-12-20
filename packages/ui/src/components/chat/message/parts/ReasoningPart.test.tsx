@@ -84,12 +84,14 @@ describe('compaction model attribution', () => {
   };
 
   test('shows the recorded model on summary and empty-summary headers', () => {
+    const tokens = { input: 5, output: 2, reasoning: 2, cache: { read: 23, write: 2 } };
     for (const summary of ['Summary', '']) {
-      const html = renderToStaticMarkup(<TestProviders><TimelineNotice message={{ ...message, summary }} /></TestProviders>);
+      const html = renderToStaticMarkup(<TestProviders><TimelineNotice message={{ ...message, summary, tokens }} /></TestProviders>);
       const window = new Window();
       window.document.body.innerHTML = html;
       expect(window.document.body.textContent).toContain('Conversation compacted');
       expect(window.document.body.textContent).toContain(' · summary-provider/summary-model');
+      expect(window.document.body.textContent).toContain('Used tokens: 34');
     }
   });
 

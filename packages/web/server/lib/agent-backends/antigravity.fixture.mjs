@@ -5,6 +5,7 @@ import { createInterface } from 'node:readline';
 import fs from 'node:fs/promises';
 import { appendFileSync, mkdirSync, existsSync } from 'node:fs';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
@@ -12,27 +13,20 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 const profile = process.argv[process.argv.indexOf(process.argv.includes('--gemini-dir') ? '--gemini-dir' : '--gemini_dir') + 1];
 const token = path.join(profile, 'antigravity-acp', 'antigravity-oauth-token');
 
+function proto(fields) {
+  const bytes = value => value < 128 ? [value] : [value % 128 + 128, ...bytes(Math.floor(value / 128))];
+  return Buffer.concat(Object.entries(fields).flatMap(([key, value]) => {
+    const data = Buffer.from(value);
+    return [Buffer.from([...bytes(Number(key) * 8 + 2), ...bytes(data.length)]), data];
+  }));
+}
+
 if (process.argv.includes('usage')) {
   const groups = [{ name: 'Gemini Models', buckets: [
     { id: 'weekly', window: 'weekly', remaining_fraction: 0.7, reset_time: '2026-12-14T00:00:00Z' },
     { id: '5h', window: '5h', remaining_fraction: 0.4 },
   ] }];
   process.stdout.write(JSON.stringify({ status: 'SUCCESS', command: { name: 'usage', data: { groups } } }));
-  process.exit(0);
-}
-
-if (process.argv.includes('--print')) {
-  const sessionId = process.argv[process.argv.indexOf('--conversation') + 1];
-  const text = process.argv[process.argv.indexOf('--print') + 1];
-  appendFileSync(path.join(profile, 'compactions.jsonl'), JSON.stringify({ sessionId, text, directory: process.cwd() }) + '\n');
-  if (process.env.AGY_FIXTURE_COMPACT_FAIL === '1') { process.stderr.write('Compaction request failed\n'); process.exit(1); }
-  const nativeDirectory = path.join(profile, 'antigravity-acp', 'conversations');
-  mkdirSync(nativeDirectory, { recursive: true });
-  const db = new DatabaseSync(path.join(nativeDirectory, `${sessionId}.db`));
-  db.exec('CREATE TABLE IF NOT EXISTS steps (idx INTEGER PRIMARY KEY, step_type INTEGER, metadata BLOB); CREATE TABLE IF NOT EXISTS gen_metadata (idx INTEGER PRIMARY KEY, data BLOB)');
-  db.prepare('INSERT INTO steps (step_type, metadata) VALUES (14, ?)').run(Uint8Array.from([162, 1, 2, 24, 0]));
-  db.close();
-  process.stdout.write(JSON.stringify({ conversation_id: sessionId, status: 'SUCCESS', response: '' }) + '\n');
   process.exit(0);
 }
 
@@ -69,7 +63,12 @@ const connection = new AgentSideConnection(client => ({
   loadSession: async input => { sessions.set(input.sessionId, input); await record('load', input.sessionId); return { configOptions: model('fixture') }; },
   resumeSession: async input => { sessions.set(input.sessionId, input); await record('resume', input.sessionId); return { configOptions: model('fixture') }; },
   setSessionConfigOption: async input => { selectedModels.set(input.sessionId, input.value); return { configOptions: model(input.value) }; },
-  closeSession: async input => { await record('close', input.sessionId); sessions.delete(input.sessionId); return {}; },
+  closeSession: async input => {
+    if (existsSync(path.join(profile, 'fail-close'))) throw new RequestError(-32000, 'Worker close failed');
+    await record('close', input.sessionId);
+    sessions.delete(input.sessionId);
+    return {};
+  },
   cancel: async input => { pending.get(input.sessionId)?.({ stopReason: 'cancelled' }); pending.delete(input.sessionId); },
   prompt: async input => {
     appendFileSync(path.join(profile, 'prompts.jsonl'), JSON.stringify({ prompt: input.prompt, system: sessions.get(input.sessionId)?._meta?.antigravity?.systemPrompt?.append }) + '\n');
@@ -81,6 +80,21 @@ const connection = new AgentSideConnection(client => ({
     const boundaries = inputGenerations.get(input.sessionId) ?? [];
     boundaries.push(generation);
     inputGenerations.set(input.sessionId, boundaries);
+    if (command === 'native tools') {
+      for (const name of ['search_web', 'generate_image']) {
+        await client.sessionUpdate({ sessionId: input.sessionId, update: {
+          sessionUpdate: 'tool_call', toolCallId: name, name, title: name, status: 'in_progress', rawInput: { prompt: name },
+        } });
+        await client.sessionUpdate({ sessionId: input.sessionId, update: {
+          sessionUpdate: 'tool_call_update', toolCallId: name, status: 'in_progress', rawOutput: name + ' result',
+          content: name === 'generate_image' ? [{ type: 'content', content: { type: 'image', mimeType: 'image/png', data: 'YWJj' } }] : [],
+        } });
+        await client.sessionUpdate({ sessionId: input.sessionId, update: {
+          sessionUpdate: 'tool_call_update', toolCallId: name, status: 'completed',
+        } });
+      }
+      return { stopReason: 'end_turn' };
+    }
     if (command === 'fail') throw new RequestError(-32000, 'Request failed');
     if (command === 'refuse') return { stopReason: 'refusal' };
     if (command === 'file-tools' || command === 'page-tool') {
@@ -116,17 +130,75 @@ const connection = new AgentSideConnection(client => ({
       await client.sessionUpdate({ sessionId: input.sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } } });
       return { stopReason: 'end_turn', usage };
     }
-    const threshold = command === 'compact between calls' || command === 'compact after answer';
+    const nativeArchive = command === 'native archive' || command === 'native active';
+    const threshold = command === 'compact between calls' || command === 'compact after answer' || nativeArchive;
     const continuation = command?.startsWith('Continue the unfinished user request');
-    if (command === 'usage' || threshold || continuation) {
+    const compact = command?.startsWith('<openchamber_compaction>');
+    if (command === 'usage' || threshold || continuation || compact) {
       await client.sessionUpdate({ sessionId: input.sessionId, update: { sessionUpdate: 'usage_update', used: 32, size: 128 } });
       mkdirSync(path.dirname(usagePath), { recursive: true });
       const db = new DatabaseSync(usagePath);
-      db.exec('CREATE TABLE IF NOT EXISTS gen_metadata (idx INTEGER PRIMARY KEY, data BLOB); CREATE TABLE IF NOT EXISTS steps (idx INTEGER PRIMARY KEY, step_type INTEGER, metadata BLOB)');
-      for (const [index, start] of boundaries.entries()) db.prepare('INSERT OR IGNORE INTO steps VALUES (?, 14, ?)').run(index, Uint8Array.from([162, 1, 2, 24, start]));
+      db.exec(`CREATE TABLE IF NOT EXISTS gen_metadata (idx INTEGER PRIMARY KEY, data BLOB);
+        CREATE TABLE IF NOT EXISTS executor_metadata (idx INTEGER PRIMARY KEY, data BLOB);
+        CREATE TABLE IF NOT EXISTS trajectory_meta (trajectory_id TEXT, cascade_id TEXT PRIMARY KEY);
+        CREATE TABLE IF NOT EXISTS steps (idx INTEGER PRIMARY KEY, step_type INTEGER, metadata BLOB, step_payload BLOB, status INTEGER)`);
+      db.prepare('INSERT OR IGNORE INTO trajectory_meta VALUES (?, ?)').run('test-trajectory', input.sessionId);
+      const count = db.prepare('SELECT COUNT(*) AS count FROM steps WHERE step_type = 14').get().count;
+      for (const start of boundaries.slice(count)) {
+        db.prepare('INSERT INTO steps(step_type, metadata, step_payload, status) VALUES (14, ?, ?, 3)').run(
+          Uint8Array.from([162, 1, 2, 24, start]), Buffer.from(command));
+      }
       const name = Buffer.from(selectedModels.get(input.sessionId) ?? 'fixture');
       const chat = [34, 10, 16, threshold ? 51 : 5, 24, 4, 32, 2, 40, 23, 72, 2, 74, 4, 82, 2, 32, threshold ? 100 : 64, 154, 1, name.length, ...name];
       db.prepare('INSERT INTO gen_metadata VALUES (?, ?)').run(generation, Uint8Array.from([10, chat.length, ...chat]));
+      if (nativeArchive) {
+        const folder = path.join(profile, 'antigravity-acp', 'brain', input.sessionId);
+        mkdirSync(folder, { recursive: true });
+        const file = path.join(folder, 'generated image.jpg');
+        await fs.writeFile(file, 'generated');
+        for (const name of ['search_web', 'generate_image', 'manage_task']) {
+          const toolCallId = 'call_' + name;
+          await client.sessionUpdate({ sessionId: input.sessionId, update: {
+            sessionUpdate: 'tool_call', toolCallId, name, title: name, status: 'in_progress', rawInput: { prompt: name },
+          } });
+          await client.sessionUpdate({ sessionId: input.sessionId, update: {
+            sessionUpdate: 'tool_call_update', toolCallId, status: 'completed',
+          } });
+          const metadata = proto({ 4: proto({ 1: toolCallId, 2: name }) });
+          const result = proto({ 1: name + ' native output', ...name === 'generate_image' && {
+            4: proto({ 1: 'image/jpeg', 5: pathToFileURL(file).href }),
+          } });
+          db.prepare('INSERT INTO steps(step_type, metadata, step_payload, status) VALUES (132, ?, ?, 3)')
+            .run(metadata, proto({ 5: metadata, 140: proto({ 2: result }) }));
+        }
+        if (command === 'native active') {
+          db.exec(`CREATE TABLE parent_references (data BLOB);
+            CREATE TABLE trajectory_metadata_blob (data BLOB);
+            CREATE TABLE battle_mode_infos (data BLOB)`);
+          db.close();
+          const waiting = new Promise(resolve => pending.set(input.sessionId, resolve));
+          await client.sessionUpdate({ sessionId: input.sessionId, update: {
+            sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Images ready' },
+          } });
+          return waiting;
+        }
+        db.close();
+        return { stopReason: 'end_turn' };
+      }
+      if (compact) {
+        db.prepare('INSERT INTO steps(step_type, metadata, status) VALUES (15, ?, 3)').run(Uint8Array.from([98, 1, 97]));
+        db.close();
+        if (existsSync(path.join(profile, 'fail-compaction'))) {
+          boundaries.pop();
+          throw new RequestError(-32000, 'Compaction request failed');
+        }
+        if (existsSync(path.join(profile, 'refuse-compaction'))) {
+          boundaries.pop();
+          return { stopReason: 'refusal' };
+        }
+        await client.sessionUpdate({ sessionId: input.sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Private handoff' } } });
+        return { stopReason: 'end_turn' };
+      }
       db.close();
       if (command === 'compact between calls') {
         await fs.writeFile(`${usagePath}.compact`, '');

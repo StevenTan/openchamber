@@ -1,33 +1,22 @@
 import { createWriteStream } from 'node:fs';
-import { randomUUID } from 'node:crypto';
 import { writeFile } from 'node:fs/promises';
 import { finished } from 'node:stream/promises';
-import { outputPreview } from '../agent-command/src/output.js';
 
-const PREVIEW_BYTES = 2048;
-type Preview = ReturnType<typeof outputPreview> & { output_file: string };
-
-function ends(bytes: Buffer) {
-  if (bytes.length <= PREVIEW_BYTES + 1) return bytes;
-  return Buffer.concat([bytes.subarray(0, PREVIEW_BYTES / 2 + 1), bytes.subarray(-PREVIEW_BYTES / 2)]);
-}
+type OutputReference = { output_file: string; output_bytes: number };
 
 function commandLog(file: string) {
   const stream = createWriteStream(file, { flags: 'wx', mode: 0o600 });
   const closed = finished(stream).catch(() => undefined);
-  let preview: Buffer = Buffer.alloc(0);
   let size = 0;
   return {
     write(text: string) {
       if (stream.destroyed) return;
-      const bytes = Buffer.from(text);
-      size += bytes.length;
-      preview = ends(Buffer.concat([preview, ends(bytes)]));
-      stream.write(bytes);
+      size += Buffer.byteLength(text);
+      stream.write(text);
     },
     end() { stream.end(); },
     async snapshot() {
-      const result = { ...outputPreview(preview, PREVIEW_BYTES, size), output_file: file };
+      const result = { output_file: file, output_bytes: size };
       if (stream.writableEnded || stream.destroyed) await closed;
       else await new Promise<void>(resolve => stream.write('', () => resolve()));
       if (stream.errored) throw stream.errored;
@@ -39,14 +28,14 @@ function commandLog(file: string) {
 export type CommandLog = ReturnType<typeof commandLog>;
 
 export class ToolOutput {
-  private preview?: Preview;
+  private reference?: OutputReference;
   private command?: CommandLog;
   private failed = false;
   private readonly allocate: (id?: string) => string;
 
   constructor(allocate: (id?: string) => string) { this.allocate = allocate; }
 
-  child() { return new ToolOutput(() => this.allocate(randomUUID())); }
+  child(id: string) { return new ToolOutput(() => this.allocate(id)); }
 
   private unavailable() {
     this.failed = true;
@@ -62,21 +51,20 @@ export class ToolOutput {
 
   async snapshot(log: CommandLog) {
     try {
-      this.preview = await log.snapshot();
-      return this.preview.output_file;
+      this.reference = await log.snapshot();
+      return this.reference.output_file;
     } catch { this.unavailable(); }
   }
 
   async save(text: string) {
     if (this.failed) return;
-    if (this.preview) return this.preview;
+    if (this.reference) return this.reference;
     try {
       if (this.command) return await this.command.snapshot();
       const file = this.allocate();
-      const bytes = Buffer.from(text);
-      await writeFile(file, bytes, { mode: 0o600, flag: 'wx' });
-      this.preview = { ...outputPreview(ends(bytes), PREVIEW_BYTES, bytes.length), output_file: file };
-      return this.preview;
+      await writeFile(file, text, { mode: 0o600, flag: 'wx' });
+      this.reference = { output_file: file, output_bytes: Buffer.byteLength(text) };
+      return this.reference;
     } catch { this.unavailable(); }
   }
 }

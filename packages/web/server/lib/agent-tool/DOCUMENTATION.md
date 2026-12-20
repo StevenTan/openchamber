@@ -9,14 +9,14 @@ MCP activity records belong to the host conversation runtime for both backends.
 Tool start fixes the owning assistant message; completion updates that same part
 with its result, metadata and image attachments. Native history imports preserve
 these host-owned parts.
-The host saves every managed call's text under
-`conversations/tool-outputs/session-<sessionID>/<activityID>.txt` in its
-data directory. `state.metadata.toolOutput` holds `head`, `tail`,
-`omitted_bytes` and the absolute `output_file`. Up to 2048 UTF-8 bytes fit in
-`head` with an empty tail and zero omitted bytes. Longer previews keep both
-ends at character boundaries. Files contain command streams, structured Code
+The host archives complete call arguments in `.input.json` and text in
+`.output.txt` under the shared [conversation archive](../agent-backends/DOCUMENTATION.md).
+Each wait has its own input and refers to the original command's growing log. `state.metadata.toolOutput` holds the absolute `output_file`
+and `output_bytes`, its UTF-8 byte count at the time of that call. Read the file with `head` and `tail` on
+demand. An earlier snapshot ends at its recorded byte count. Older metadata
+with a path and inline preview remains readable. Files contain command streams, structured Code
 Mode results as JSON, or the other tools' text blocks joined by newlines.
-Images stay in attachments. An archive write failure leaves the tool result
+Inline images remain in attachments and receive their own archive files. An archive write failure leaves the tool result
 intact without a file reference.
 
 The OpenCode adapter in `../opencode/managed-agent-tools.ts` supplies those host

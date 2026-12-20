@@ -58,7 +58,7 @@ export function shouldCompactAntigravity(dbPath: string): boolean {
   } finally { db.close(); }
 }
 
-export function readAntigravityUsage(dbPath: string, previous?: { inputIndex: number; tokens: AcpTokenUsage }) {
+export function readAntigravityUsage(dbPath: string, previous?: { inputIndex: number; tokens?: AcpTokenUsage }) {
   if (!existsSync(dbPath)) return undefined;
   const db = new DatabaseSync(dbPath, { readOnly: true });
   try {

@@ -84,8 +84,8 @@ export function createConversationStorage(dataDir: string) {
       const row = readSession(id, db => db.get("SELECT data FROM message_parts WHERE message_id = ? AND json_extract(data, '$.callID') = ? AND json_extract(data, '$.tool') = ? ORDER BY ordinal LIMIT 1", [messageID, callID, tool]));
       return row ? JSON.parse(z.string().parse(row.data)) : undefined;
     },
-    savePart(part: Part) { session(part.sessionID, db => savePart(db, part)); },
-    replaceParts(info: MessageRecord['info'], parts: Part[]) { session(info.sessionID, db => replaceMessageParts(db, info, parts)); },
+    savePart(part: Part) { session(part.sessionID, db => savePart(db, part)); outputs.archive(part); },
+    replaceParts(info: MessageRecord['info'], parts: Part[]) { session(info.sessionID, db => replaceMessageParts(db, info, parts)); parts.forEach(outputs.archive); },
     appendDelta(id: string, messageID: string, partID: string, delta: string) {
       session(id, db => db.run('INSERT INTO message_deltas(message_id, part_id, delta) VALUES (?, ?, ?)', [messageID, partID, delta]));
     },

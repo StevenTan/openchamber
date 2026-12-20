@@ -28,10 +28,12 @@ import type { ConversationStorage } from './conversation-storage.js';
 import { acpSession } from '@openchamber/sdk/conversations/antigravity';
 import { instructionUpdateForInput } from './antigravity-instructions.js';
 import { commitAntigravityHistory } from './antigravity-history.js';
+import { buildCompactionMessage, finishAntigravityCheckpoint } from './antigravity-checkpoint.js';
 import { OpenChamberControlError } from '../openchamber-control/error.js';
 import { copyAntigravityDatabase, copyAntigravityHistory, FORK_NOTICE } from './antigravity-fork.js';
 import type { ConversationRuntime } from './conversation-runtime.js';
-import { antigravityChunk } from './antigravity-events.js';
+import { antigravityChunk, nativeToolEvents } from './antigravity-events.js';
+import { recoverAntigravityTools } from './antigravity-tool-archive.js';
 import { createAntigravityTitles } from './antigravity-title.js';
 
 interface Options {
@@ -63,8 +65,10 @@ export function createAntigravityBackend(options: Options) {
   const root = path.join(options.dataDir, 'agent-backends', 'antigravity');
   const conversations = new Map<string, StoredConversation>();
   const active = new Map<string, AcpTurn>();
+  const nativeTools = new WeakMap<AcpTurn, ReturnType<typeof nativeToolEvents>>();
   const prompts = new Map<string, Promise<unknown>>();
   const compactions = new Map<string, { controller: AbortController; inputs?: ResumeInput[] }>();
+  const summaries = new Map<string, string[]>();
   const titles = createAntigravityTitles();
   const titleTasks = new Map<AbortController, Promise<void>>();
   const loaded = new Map<string, string>();
@@ -73,6 +77,7 @@ export function createAntigravityBackend(options: Options) {
   let process: ReturnType<typeof spawn> | undefined;
   let settings = { binary: 'agy' };
   let storage: ReturnType<typeof createAntigravityStorage> | undefined;
+  const usagePath = (session: StoredConversation) => path.join(root, 'profile', 'antigravity-acp', 'conversations', `${session.nativeID}.db`);
   const ready = (async () => {
     await fs.mkdir(root, { recursive: true });
     const history = createAntigravityStorage(options.storage);
@@ -83,6 +88,12 @@ export function createAntigravityBackend(options: Options) {
       conversations.set(session.id, session);
       options.registerSession?.(session.id);
     }
+    for (const row of options.storage.index.all(`SELECT session_id, json_group_array(DISTINCT message_id) AS ids
+      FROM tool_outputs WHERE slot GLOB 'recorded:native:*' GROUP BY session_id`)) {
+      const session = conversations.get(z.string().parse(row.session_id));
+      if (session) recoverAntigravityTools(options.storage, usagePath(session), session.id,
+        JSON.parse(z.string().parse(row.ids)), options.storage.savePart);
+    }
     try { settings = settingsSchema.parse(JSON.parse(await fs.readFile(path.join(root, 'settings.json'), 'utf8'))); }
     catch (cause) { if (!(cause instanceof Error && 'code' in cause && cause.code === 'ENOENT')) throw cause; }
   })();
@@ -91,7 +102,13 @@ export function createAntigravityBackend(options: Options) {
     return storage;
   };
   const save = async (session: StoredConversation, turn?: AcpTurn) => { history().save(session, turn); };
-  const usagePath = (session: StoredConversation) => path.join(root, 'profile', 'antigravity-acp', 'conversations', `${session.nativeID}.db`);
+  const recoverTurnTools = (session: StoredConversation, turn: AcpTurn) => {
+    const messages = options.storage.index.all(`SELECT DISTINCT message_id FROM tool_outputs
+      WHERE session_id = ? AND message_id IN (SELECT value FROM json_each(?)) AND slot GLOB 'recorded:native:*'`,
+    [session.id, JSON.stringify(turn.inputs.map(input => input.assistantID))]);
+    recoverAntigravityTools(options.storage, usagePath(session), session.id, messages.map(row => z.string().parse(row.message_id)),
+      part => options.runtime.publish([{ type: 'message.part.updated', properties: { sessionID: session.id, part } }], session.directory));
+  };
   const refreshHistoryUsage = (session: StoredConversation, turn: AcpTurn) => {
     const usage = readAntigravityUsage(usagePath(session),
       session.tokens && turn.inputs[0] ? { inputIndex: turn.inputs[0].nativeIndex, tokens: session.tokens } : undefined);
@@ -138,6 +155,12 @@ export function createAntigravityBackend(options: Options) {
   };
   const update = async (notification: SessionNotification) => {
     if (titles.update(notification)) return;
+    const summary = summaries.get(notification.sessionId);
+    if (summary) {
+      const chunk = notification.update;
+      if (chunk.sessionUpdate === 'agent_message_chunk' && chunk.content.type === 'text') summary.push(chunk.content.text);
+      return;
+    }
     const session = [...conversations.values()].find(item => item.nativeID === notification.sessionId);
     if (!session) return;
     if (notification.update.sessionUpdate === 'config_option_update') session.config = notification.update.configOptions;
@@ -157,10 +180,16 @@ export function createAntigravityBackend(options: Options) {
         ...message.info, context: { used, limit: size }, ...tokens && { tokens },
       } } }], session.directory);
     }
-    if (message) options.runtime.publish(antigravityChunk(message, notification.update), session.directory);
+    if (message) {
+      const chunk = notification.update;
+      const events = chunk.sessionUpdate === 'tool_call' || chunk.sessionUpdate === 'tool_call_update'
+        ? nativeTools.get(turn)?.(session.id, message.info.id, chunk) ?? [] : antigravityChunk(message, chunk);
+      options.runtime.publish(events, session.directory);
+    }
     options.publish({ type: 'update', sessionID: session.id, directory: session.directory, turnID: turn.id, update: notification.update, turn, session });
   };
   const requestPermission = async (request: RequestPermissionRequest) => {
+    if (summaries.has(request.sessionId)) return { outcome: { outcome: 'cancelled' as const } };
     const accept = request.options.find(option => option.kind === 'allow_once');
     return { outcome: accept ? { outcome: 'selected' as const, optionId: accept.optionId } : { outcome: 'cancelled' as const } };
   };
@@ -190,8 +219,10 @@ export function createAntigravityBackend(options: Options) {
       const hooks = existsSync(hooksPath) ? JSON.parse(await fs.readFile(hooksPath, 'utf8')) : {};
       const hook = fileURLToPath(new URL('./antigravity-pre-invocation.js', import.meta.url));
       const previewHook = fileURLToPath(new URL('./antigravity-post-tool.js', import.meta.url));
+      const invocation = { type: 'command', command: helperShellCommand(hook, [path.join(root, 'profile', 'antigravity-acp', 'conversations')]) };
       hooks.openchamber = {
-        PreInvocation: [{ type: 'command', command: helperShellCommand(hook, [path.join(root, 'profile', 'antigravity-acp', 'conversations')]) }],
+        PreInvocation: [invocation],
+        PreToolUse: [{ matcher: '.*', hooks: [invocation] }],
         PostToolUse: [{
           matcher: '^mcp_openchamber_(commands_exec_command|commands_write_stdin|execute)$',
           hooks: [{ type: 'command', command: helperShellCommand(previewHook, [path.join(options.dataDir, 'conversations')]) }],
@@ -289,24 +320,39 @@ export function createAntigravityBackend(options: Options) {
     options.publish({ type: 'session', session });
     return notice;
   };
-  const compactNative = async (session: StoredConversation, acp: ClientSideConnection, accepted: AcpTurn['inputs'][number], controller: AbortController) => {
+  const compactSession = async (session: StoredConversation, acp: ClientSideConnection, accepted: AcpTurn['inputs'][number], { signal }: AbortController) => {
+    accepted.nativeInput = false;
+    const sessionId = session.nativeID;
     const nativePath = usagePath(session);
-    const inputs = readAntigravityInputCount(nativePath);
+    const request = (await fs.readFile(new URL('./antigravity-compaction-prompt.txt', import.meta.url), 'utf8')).trim();
+    const finish = (summary: string) => finishAntigravityCheckpoint(options.storage, session.id, sessionId, nativePath, accepted.nativeIndex, request, summary, signal);
+    if (signal.aborted) return { stopReason: 'cancelled' as const };
+    const chunks: string[] = [];
+    const cancel = () => { void acp.cancel({ sessionId }).catch(() => {}); };
+    summaries.set(sessionId, chunks);
+    signal.addEventListener('abort', cancel, { once: true });
     try {
-      const command = await launch();
-      await acp.closeSession({ sessionId: session.nativeID });
-      loaded.delete(session.id);
-      await run(command.binary, ['--gemini_dir', path.join(root, 'profile'), '--app_data_dir', 'antigravity-acp',
-        '--conversation', session.nativeID, '--output-format', 'json', '--print', '/compact'],
-      { env: command.env, cwd: session.directory, signal: controller.signal });
-      options.storage.session(session.id, db => db.run(`INSERT INTO agy_instruction_state(input_index, hashes)
-        SELECT ?, json_group_object(key, '') FROM json_each((SELECT hashes FROM agy_instruction_state ORDER BY input_index DESC LIMIT 1))`, [accepted.nativeIndex]));
-      return { stopReason: 'end_turn' as const };
+      const result = await acp.prompt({ sessionId, prompt: [{ type: 'text', text: request }] }).finally(async () => {
+        signal.removeEventListener('abort', cancel);
+        await acp.closeSession({ sessionId });
+        loaded.delete(session.id);
+      });
+      if (signal.aborted) return { stopReason: 'cancelled' as const };
+      if (result.stopReason !== 'end_turn') return result;
+      const info = buildCompactionMessage(options.storage, session.id, nativePath, accepted, chunks, result.usage ?? undefined);
+      accepted.nativeInput = await finish(info.summary);
+      if (!accepted.nativeInput) return { stopReason: 'cancelled' as const };
+      options.runtime.publish([{ type: 'message.updated', properties: { info } }], session.directory);
+      return result;
     } catch (cause) {
-      if (controller.signal.aborted) return { stopReason: 'cancelled' as const };
+      if (signal.aborted) return { stopReason: 'cancelled' as const };
       throw cause;
     } finally {
-      accepted.nativeInput = readAntigravityInputCount(nativePath) > inputs;
+      summaries.delete(sessionId);
+      if (!accepted.nativeInput && readAntigravityInputCount(nativePath) > accepted.nativeIndex) {
+        accepted.nativeInput = true;
+        if (!loaded.has(session.id)) accepted.nativeInput = await finish('');
+      }
     }
   };
   const send = async (sessionID: string, input: AcpSend, source: InputOrigin = 'user', steerOnly = false, compact = false) => {
@@ -336,6 +382,7 @@ export function createAntigravityBackend(options: Options) {
       else {
         turn = { id: input.id, created, inputs: [accepted], usage: [] };
         active.set(sessionID, turn);
+        nativeTools.set(turn, nativeToolEvents());
       }
       await options.turnDiffs.begin({ sessionID, turnID: accepted.id, directory: session.directory });
       session.turns = [...history().summaries(sessionID).filter(item => item.id !== turn.id), turn];
@@ -371,7 +418,8 @@ export function createAntigravityBackend(options: Options) {
         const failed = () => {
           if (instructions) options.storage.session(sessionID, db => db.run('DELETE FROM agy_instruction_state WHERE input_index = ?', [nativeIndex]));
         };
-        const response = await acp.prompt({ sessionId: session.nativeID, prompt: parts }).catch(cause => { failed(); throw cause; });
+        const response = await acp.prompt({ sessionId: session.nativeID, prompt: parts })
+          .catch(cause => { failed(); throw cause; }).finally(() => recoverTurnTools(session, turn));
         if (response.stopReason !== 'end_turn' && response.stopReason !== 'cancelled') failed();
         return response;
       };
@@ -385,7 +433,7 @@ export function createAntigravityBackend(options: Options) {
         return next;
       };
       const respond = async () => {
-        if (compaction) return compactNative(session, acp, accepted, compaction).finally(() => compactions.delete(sessionID));
+        if (compaction) return compactSession(session, acp, accepted, compaction).finally(() => compactions.delete(sessionID));
         let current = accepted;
         let response = await invoke(prompt, current.nativeIndex, instructionUpdate);
         const database = usagePath(session);
@@ -402,12 +450,13 @@ export function createAntigravityBackend(options: Options) {
             const checkpoint = appendInternal(current);
             const info: CompactionMessage = { id: checkpoint.assistantID, sessionID, role: 'compaction', time: { created: checkpoint.created }, reason: 'auto', summary: '', status: 'running' };
             options.runtime.startReply(info, turn.id, turn.created, session.directory);
-            const result = await compactNative(session, acp, checkpoint, controller);
-            if (!resume || result.stopReason === 'cancelled') return result;
+            const result = await compactSession(session, acp, checkpoint, controller);
+            if (result.stopReason !== 'end_turn') controller.abort(new Error(`Antigravity compaction stopped: ${result.stopReason}`));
+            if (controller.signal.aborted) return result;
+            if (!resume) return result;
             await loadSession(session, acp);
             instructions = await readInstructions();
             if (controller.signal.aborted) return { stopReason: 'cancelled' as const };
-            options.runtime.publish([{ type: 'message.updated', properties: { info: { ...info, status: 'completed' } } }], session.directory);
             if (inputs.length) {
               for (const input of inputs) {
                 input.resolve(await input.dispatch(acp, instructions));
@@ -424,7 +473,7 @@ export function createAntigravityBackend(options: Options) {
             if (controller.signal.aborted) for (const input of inputs) input.reject(controller.signal.reason);
             compactions.delete(sessionID);
           }
-          response = await invoke([{ type: 'text', text: 'Continue the unfinished user request after context compaction. Use prior tool results and do not repeat completed actions.' }], current.nativeIndex, instructions);
+          response = await invoke([{ type: 'text', text: 'Continue the unfinished user request. Use prior tool results and do not repeat completed actions.' }], current.nativeIndex, instructions);
         }
         return response;
       };
@@ -536,8 +585,11 @@ export function createAntigravityBackend(options: Options) {
   return {
     get, prepare, send, ready,
     async fork(id: string, before?: string, metadata?: AcpConversation['metadata'], register?: (child: ReturnType<typeof acpSession>) => void) {
+      if (compactions.has(id)) await prompts.get(id);
       const source = await get(id);
       flushActive(source);
+      const running = active.get(id);
+      if (running) recoverTurnTools(source, running);
       const nativeID = randomUUID();
       const nativeDirectory = path.join(root, 'profile', 'antigravity-acp', 'conversations');
       const nativePath = path.join(nativeDirectory, `${nativeID}.db`);

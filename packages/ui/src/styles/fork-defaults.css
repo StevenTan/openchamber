@@ -9,10 +9,6 @@
   overscroll-behavior: contain;
 }
 
-:root.desktop-runtime :is(.overlay-scrollbar-container.flex-1, .overflow-y-auto, .cm-scroller, textarea):not(.tool-output-surface) {
-  overscroll-behavior-y: contain;
-}
-
 [data-chat-column="main"] .oc-composer-surface {
   border-radius: 24px !important;
 }
