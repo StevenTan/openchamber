@@ -7,6 +7,7 @@ import type { FormField } from '../openchamber-control/form-answer.js';
 import type { BackendRegistry } from './registry.js';
 import { isAgentPrompt } from '../openchamber-control/render-page.js';
 import type { ConversationApi } from './conversation-contract.js';
+import { openCodeUserMessageID } from './opencode-conversations.js';
 import { z } from 'zod';
 
 type SessionClientFactory = (directory?: string | null) => Promise<ControlClient>;
@@ -14,11 +15,9 @@ export interface SessionMessage {
   id: string;
   type: string;
   text?: unknown;
-  content?: {
-      type: string;
-      text?: unknown;
-  }[];
-  tools?: ToolPart[];
+  content?: (ToolPart | { type: 'text'; text: string })[];
+  finish?: string | undefined;
+  error?: unknown;
   model?: {
       providerID?: unknown;
       id?: unknown;
@@ -29,17 +28,20 @@ export interface SessionMessage {
   };
 }
 export interface SessionReader {
+  finalReplyIDs?: ConversationApi['finalReplyIDs'];
+  toolFiles?: ConversationApi['toolFiles'];
   get(sessionID: string): Promise<SessionInfo>;
   list(input: SessionListInput): ReturnType<ControlClient['session']['list']>;
   active(): Promise<Record<string, {
       type: 'running' | 'busy';
   }>>;
-  message(sessionID: string, messageID: string, includeOutputs: boolean): Promise<SessionMessage>;
+  userMessageID(sessionID: string, number: number): Promise<string | undefined>;
+  message(sessionID: string, messageID: string, detailed: boolean): Promise<SessionMessage>;
   messages(sessionID: string, input: {
       limit?: number;
       order?: 'asc' | 'desc';
       cursor?: string;
-      includeOutputs?: boolean;
+      detailed?: boolean;
   }): Promise<{
       data: SessionMessage[];
       cursor?: {
@@ -76,21 +78,28 @@ export const sessionInfo = ({ directory, backendID: _backendID, fork, ...info }:
   ...fork?.boundary && { fork: { sessionID: fork.sessionID, boundary: fork.boundary } },
 });
 
-function nativeMessage(info: SessionMessageInfo, sessionID: string, includeOutputs: boolean): SessionMessage {
-  if (!includeOutputs || info.type !== 'assistant') return info;
+function nativeMessage(info: SessionMessageInfo, sessionID: string, detailed: boolean): SessionMessage {
+  if (info.type !== 'assistant') return { id: info.id, type: info.type, time: info.time, ...info.type === 'user' && { text: info.text } };
   const owner = { sessionID, messageID: info.id };
-  return { ...info, tools: info.content.flatMap(item => item.type === 'tool' ? [projectToolPart(item, owner)] : []) };
+  const content: NonNullable<SessionMessage['content']> = [];
+  for (const item of info.content) {
+    if (item.type === 'text') content.push({ type: 'text', text: item.text });
+    else if (detailed && item.type === 'tool') content.push(projectToolPart(item, owner));
+    else if (!detailed) content.length = 0;
+  }
+  return { ...info, content };
 }
 
 const openCodeReader = (client: SessionClientFactory): SessionReader => ({
   get: async sessionID => (await client()).session.get({ sessionID }),
   list: async input => (await client(input.directory)).session.list(input),
   active: async () => (await client()).session.active(),
-  message: async (sessionID, messageID, includeOutputs) =>
-    nativeMessage(await (await client()).session.message.get({ sessionID, messageID }), sessionID, includeOutputs),
-  async messages(sessionID, { includeOutputs, ...input }) {
+  userMessageID: async (sessionID, number) => openCodeUserMessageID(await client(), sessionID, number),
+  message: async (sessionID, messageID, detailed) =>
+    nativeMessage(await (await client()).session.message.get({ sessionID, messageID }), sessionID, detailed),
+  async messages(sessionID, { detailed, ...input }) {
     const page = await (await client()).message.list({ sessionID, ...input });
-    return includeOutputs ? { ...page, data: page.data.map(info => nativeMessage(info, sessionID, true)) } : page;
+    return { ...page, data: page.data.map(info => nativeMessage(info, sessionID, detailed === true)) };
   },
   rename: async (sessionID, title) => { await (await client()).session.update({ sessionID, title }); },
   interrupt: async sessionID => (await client()).session.interrupt({ sessionID }),
@@ -98,26 +107,30 @@ const openCodeReader = (client: SessionClientFactory): SessionReader => ({
   forms: async () => (await client()).session.form,
 });
 
-function conversationMessage({ info, parts }: MessageRecord, includeOutputs = false): SessionMessage {
+function conversationMessage({ info, parts }: MessageRecord, detailed = false): SessionMessage {
   return {
     id: info.id, type: info.role, time: info.time,
     text: parts.flatMap(part => part.type === 'text' ? [part.text] : []).join(''),
     ...info.role === 'assistant' && {
       model: { providerID: info.providerID, id: info.modelID },
-      content: parts.filter(part => part.type === 'text'),
-      ...includeOutputs && { tools: parts.filter(part => part.type === 'tool') },
+      finish: info.finish, error: info.error,
+      content: detailed ? parts.filter(part => part.type === 'text' || part.type === 'tool')
+        : parts.slice(parts.findLastIndex(part => part.type !== 'text') + 1).filter(part => part.type === 'text'),
     },
   };
 }
 
 const conversationReader = (api: ConversationApi): SessionReader => ({
+  finalReplyIDs: api.finalReplyIDs,
+  toolFiles: api.toolFiles,
   get: async id => sessionInfo(await api.get(id)),
   list: async input => { const page = await api.list(input); return { data: page.sessions.map(sessionInfo), cursor: { next: page.cursor.next ?? null } }; },
   active: async () => Object.fromEntries(Object.entries(await api.statuses()).filter(([, status]) => status.type !== 'idle').map(([id]) => [id, { type: 'busy' as const }])),
-  message: async (id, messageID, includeOutputs) => conversationMessage(await api.message(id, messageID), includeOutputs),
-  async messages(id, { includeOutputs, ...input }) {
+  userMessageID: (id, number) => api.userMessageID(id, number),
+  message: async (id, messageID, detailed) => conversationMessage(await api.message(id, messageID), detailed),
+  async messages(id, { detailed, ...input }) {
     const page = await api.messages(id, { ...input, order: input.order ?? 'asc' });
-    return { data: page.items.map(item => conversationMessage(item, includeOutputs)), cursor: { next: page.cursor.next ?? null } };
+    return { data: page.items.map(item => conversationMessage(item, detailed)), cursor: { next: page.cursor.next ?? null } };
   },
   rename: (id, title) => api.rename(id, title),
   interrupt: id => api.interrupt(id),
@@ -152,7 +165,7 @@ export function createApplicationSessions(options: { openCode: SessionClientFact
       const adapters = [options.registry.forSession(), ...options.registry.additional];
       return Object.assign({}, ...await Promise.all(adapters.map(adapter => conversationReader(adapter.conversations({})).active())));
     },
-    message: async (id: string, messageID: string, includeOutputs: boolean) => (await forSession(id)).message(id, messageID, includeOutputs),
+    forSession,
     messages: async (id: string, input: Parameters<SessionReader['messages']>[1]) => (await forSession(id)).messages(id, input),
     rename: async (id: string, title: string) => (await forSession(id)).rename(id, title),
     interrupt: async (id: string) => (await forSession(id)).interrupt(id),

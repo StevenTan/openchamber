@@ -70,7 +70,7 @@ test('conversation HTTP normalizes both backends and adopts the prepared native 
   const nativeID = draft.nativeID;
   const wire = { id: 'ses_standard', projectID: 'project', title: 'Standard', location: { directory }, agent: 'build', model: { providerID: 'codex', id: 'gpt' }, cost: 0, tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } }, time: { created: 1, updated: 1 } };
   const user = { id: 'msg_standard', type: 'user', text: 'Hello', files: [], time: { created: 2 } };
-  const assistant = { id: 'msg_standard_reply', type: 'assistant', agent: 'build', model: wire.model, content: [{ type: 'text', text: 'Standard reply' }], time: { created: 3, completed: 4 } };
+  const assistant = { id: 'msg_standard_reply', type: 'assistant', agent: 'build', model: wire.model, finish: 'stop', content: [{ type: 'text', text: 'Standard reply' }], time: { created: 3, completed: 4 } };
   const calls = [];
   const upstreamForm = { id: 'frm_native', sessionID: wire.id, title: 'Choose', fields: [{ key: 'color', type: 'string' }], state: { status: 'pending' } };
   const upstreamPermission = { id: 'per_native', sessionID: wire.id, action: 'shell', resources: ['pwd'] };

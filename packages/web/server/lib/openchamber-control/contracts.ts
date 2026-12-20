@@ -78,9 +78,10 @@ export interface ControlInput {
   children?: unknown;
   query?: unknown;
   cursor?: unknown;
+  messageNumber?: unknown;
   turnLimit?: unknown;
   maxOutputCharsPerItem?: unknown;
-  includeOutputs?: unknown;
+  finalOnly?: unknown;
   provider?: unknown;
   providerId?: unknown;
   offset?: unknown;

@@ -185,6 +185,7 @@ export function createConversationRuntime(store: ConversationStorage, notify: (e
       store.copyDiffs(from, to, identities);
     },
     messages: store.messages,
+    toolFiles: store.outputs.references,
     message: store.message,
     messageTail: store.messageTail,
     remove(id: string) {

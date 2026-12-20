@@ -91,6 +91,11 @@ export function createAntigravityStorage(messages: ConversationStorage) {
       const row = messages.readSession(id, db => db.get('SELECT data FROM turns WHERE session_id = ? AND id = ?', [id, turnID]));
       return row ? JSON.parse(z.string().parse(row.data)) : undefined;
     },
+    userMessageID(id: string, number: number) {
+      return messages.readSession(id, db => z.string().optional().parse(db.get(`SELECT id FROM messages
+        WHERE session_id = ? AND json_extract(data, '$.info.role') = 'user'
+        ORDER BY turn_sequence, ordinal LIMIT 1 OFFSET ?`, [id, number - 1])?.id));
+    },
     message: messages.message,
     messages: messages.messages,
     rename: messages.rename,

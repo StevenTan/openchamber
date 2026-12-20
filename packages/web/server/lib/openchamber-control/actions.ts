@@ -10,7 +10,7 @@ export const OPENCHAMBER_CONTROL_ACTION_DEFINITIONS = Object.freeze([
   { action: 'session.send', title: 'Send a prompt', description: 'New prompt to sessionId' },
   { action: 'session.fork', title: 'Fork a session', description: 'Fork sessionId at messageId; prompt optional' },
   { action: 'session.status', title: 'Check session status', description: 'Status of sessionId: busy, idle, or waiting when it cannot go on until the user answers it. An unknown id is an error' },
-  { action: 'session.messages', title: 'Read session messages', description: 'Read sessionId and sessionStatus, oldest first. Latest 10 messages by default. Pass a session.search messageId for its turn and one on either side, turnLimit: 1 for just its turn' },
+  { action: 'session.messages', title: 'Read session messages', description: 'Read the latest turn and sessionStatus. Defaults to the current session. Start at a messageNumber or a session.search messageId to read that turn and optionally older turns' },
   { action: 'session.search', title: 'Search chat history', description: 'Search user and assistant messages here by query (2 Han characters or 3+ characters per term). Use projectId "openchamber:chats" for all standalone Chats. Newest snippets first. Optional sessionId, role, limit, all to include archived sessions' },
   { action: 'session.moveToWorktree', title: 'Move a session into a new worktree', description: 'Move sessionId (default: this session) and its carry files into a new worktree, made the way the New worktree dialog makes one; requires worktree. Nothing moves when carry cannot be applied; directory is ignored' },
   { action: 'session.link', title: 'Link a change or issue to a session', description: 'Add link to sessionId (default: this session); the same link again updates its title' },
@@ -171,10 +171,11 @@ export const CONTROL_ONLY_PARAMETER_PROPERTIES = Object.freeze({
   news: { type: 'array', items: { type: 'string' }, description: 'lead.digest: at most 5 lines, only what changed the picture since the user last wrote' },
   suggestions: { type: 'array', items: { type: 'string' }, description: 'lead.digest: at most 3 lines, work worth doing outside what the user gave you, with why' },
   mine: { type: 'boolean', description: 'session.list: only the sessions you created with ownWork, each with its status' },
-  cursor: { type: 'string', description: 'session.search or session.messages: pass next for older results with the same filters, omit messageId' },
-  turnLimit: { type: 'integer', minimum: 1, maximum: 10, description: 'session.messages: read whole turns instead of counting messages with limit' },
-  includeOutputs: { type: 'boolean', description: 'session.messages: include tool results and errors with exec_command input.cmd and optional input.workdir (default off, 2000 characters per field)' },
-  maxOutputCharsPerItem: { type: 'integer', minimum: 0, maximum: 20000, description: 'session.messages: cap each message text, tool result, command and working directory. 0 for metadata only' },
+  cursor: { type: 'string', description: 'session.search or session.messages: pass next for older results with the same filters, omit messageId and messageNumber' },
+  messageNumber: { type: 'integer', minimum: 1, description: 'session.messages: user message number, starting at 1 for the first prompt, including follow-ups during a reply' },
+  turnLimit: { type: 'integer', minimum: 1, maximum: 10, description: 'session.messages: newest turn first (default 1), chronological within each turn. messageNumber 125 with turnLimit 3 reads 125, 124, 123' },
+  finalOnly: { type: 'boolean', description: 'session.messages: user messages and successful final answers by default. Set false for progress and ordered tool records with arguments, status, archive paths or a short preview if unarchived' },
+  maxOutputCharsPerItem: { type: 'integer', minimum: 0, maximum: 20000, description: 'session.messages: cap each text, tool argument and preview. 0 for metadata only' },
 });
 
 const ACTIONS_BY_TOOL: Readonly<Record<string, readonly string[]>> = Object.freeze({

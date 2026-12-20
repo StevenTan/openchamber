@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 
 import type { JsonValue } from '@/lib/opencode/model';
-import { hasOpenChamberView, parseOpenChamberEnvelope, secretRowView, sessionsListedSchema, tightestWindow } from './openChamberToolEnvelope';
+import { hasOpenChamberView, parseOpenChamberEnvelope, secretRowView, sessionMessagesSchema, sessionsListedSchema, tightestWindow } from './openChamberToolEnvelope';
 
 const envelope = (body: { [key: string]: JsonValue }) => JSON.stringify({ schemaVersion: 1, ...body });
 
@@ -55,6 +55,10 @@ describe('hasOpenChamberView', () => {
     expect(view('memory.delete', { deleted: true, memoryId: 'm1' })).toBe(true);
     expect(view('session.status', { sessionId: 'ses_1', directory: '/repo', sessionStatus: { type: 'waiting' } })).toBe(true);
     expect(view('session.messages', { sessionId: 'ses_1', directory: '/repo', role: 'all', messages: [{ id: 'm', role: 'assistant', createdAt: 1, completedAt: 2, model: 'a/b', text: 'Done.' }] })).toBe(true);
+    const detail = sessionMessagesSchema.parse({ sessionId: 'ses_1', directory: '/repo', messages: [
+      { id: 'm', role: 'assistant', text: '', parts: ['Checking', { tool: 'read', status: 'success', output_file: '/archive/1.output.txt' }, 'Done'] },
+    ] });
+    expect(detail.messages[0]?.text).toBe('Checking\nread · success · /archive/1.output.txt\nDone');
     expect(view('pr.watch', { watching: { url: 'https://github.com/a/b/pull/1', number: 1, title: 'Fix', status: 'pending' }, next: 'x' })).toBe(true);
     expect(view('wait.start', { watching: { url: 'https://github.com/a/b/pull/1', number: 1, title: 'Fix', status: 'pending' }, next: 'x' })).toBe(true);
     expect(view('wait.start', { waiting: { waitId: 'wait_1', source: 'timer', extension: 'OpenChamber', title: 'Timer', label: '10 min', args: { minutes: 10 }, status: 'waiting' }, next: 'x' })).toBe(true);

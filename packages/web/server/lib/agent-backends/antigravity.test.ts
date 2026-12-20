@@ -12,6 +12,7 @@ import type { AcpConversationEvent } from '@openchamber/sdk/agent-backends';
 import { acpSession } from '@openchamber/sdk/conversations/antigravity';
 import { createAntigravityBackend } from './antigravity.js';
 import { recentAntigravityContext } from './antigravity-checkpoint.js';
+import { rewindAntigravityHistory } from './antigravity-history.js';
 import { parseProto } from './vendor/protobuf.js';
 import { copyAntigravityHistory } from './antigravity-fork.js';
 import { createBackendMcpIdentity } from './mcp-identity.js';
@@ -27,6 +28,9 @@ import { createToolActivity } from '../agent-tool/activity.js';
 import { createToolPermissions } from '../agent-tool/permissions.js';
 import { createSessionInstructions } from '../session-knowledge/instructions.js';
 import { createApplicationSessions } from './sessions.js';
+import { createSessionMessages, messageOptions } from '../openchamber-control/session-messages.js';
+import { isString } from '../shared/object-guards.js';
+import { toolHistory } from './tool-history.js';
 import { createScheduledTasksRuntime } from '../scheduled-tasks/runtime.js';
 import { createProjectConfigRuntime } from '../projects/project-config.js';
 import { createReadSessionDefaults } from '../scheduled-tasks/session-defaults.js';
@@ -288,9 +292,22 @@ test('ACP sessions retain streamed history and admit an async answer during a ru
   await registry.forSession(session.id).conversations({}).get(session.id);
   assert.equal((await sessions.get(session.id)).id, session.id);
   assert.deepEqual(await sessions.active(session.id), {});
+  const read = createSessionMessages(sessions);
+  const first = await read(session.id, messageOptions({ messageNumber: 1 }));
+  assert.equal(first.messages[0]?.id, 'msg_first');
+  assert.equal(first.messages[0]?.text, 'working');
+  assert.equal(first.messages.at(-1)?.role, 'assistant');
+  assert.deepEqual(first.messages.map(message => message.id), ['msg_first', 'msg_answer_assistant']);
+  const detailed = await read(session.id, messageOptions({ messageNumber: 1, finalOnly: false }));
+  assert.equal(detailed.messages[1]?.id, firstReply?.info.id);
+  const memoryRecord = detailed.messages[1]?.parts?.find(part => !isString(part) && part.tool === 'openchamber_memory');
+  assert.ok(memoryRecord && !isString(memoryRecord));
+  assert.equal(memoryRecord.output_file, output_file);
+  assert.equal(memoryRecord.preview, undefined);
+  assert.equal(first.next, null);
   const history = await sessions.messages(session.id, { order: 'desc', limit: 1 });
   assert.equal(history.data[0]?.type, 'assistant');
-  assert.equal(history.data[0]?.content?.[0]?.text, history.data[0]?.text);
+  assert.equal(history.data[0]?.content?.find(part => part.type === 'text')?.text, history.data[0]?.text);
   assert.ok(history.cursor?.next);
   assert.equal((await sessions.messages(session.id, { order: 'desc', limit: 1, cursor: history.cursor.next })).data[0]?.id, session.turns.at(-1)?.id);
   const projectConfigRuntime = createProjectConfigRuntime({ fsPromises: fs, path, projectsDirPath: path.join(directory, 'projects') });
@@ -494,6 +511,17 @@ test('AGY checkpoints keep recent streamed text and archived tool references wit
   assert.equal(written.input.path, 'document');
   assert.equal(written.input_file, written.output_file.replace('.output.txt', '.input.json'));
   assert.deepEqual(JSON.parse(await fs.readFile(path.join(storage.outputs.root, written.input_file), 'utf8')), { path: 'document', content });
+  const write = storage.part(sessionID, 'answer', 'write');
+  assert.ok(write?.type === 'tool');
+  const detail = toolHistory(write, storage.outputs.references(write));
+  assert.equal(detail.input_file, path.join(storage.outputs.root, written.input_file));
+  assert.equal(detail.output_file, path.join(storage.outputs.root, written.output_file));
+  assert.doesNotMatch(JSON.stringify(detail), /hidden middle|saved/);
+  storage.outputs.allocate(sessionID, 'answer', 'unwritten');
+  const unwritten = { ...write, state: { status: 'completed' as const, input: {}, output: 'partial', metadata: { openchamberActivityID: 'unwritten' }, time: { start: 1, end: 2 } } };
+  const unarchived = toolHistory(unwritten, storage.outputs.references(unwritten));
+  assert.equal(unarchived.output_file, undefined);
+  assert.equal(unarchived.preview, 'partial');
   for (const [index, result] of [
     { status: 'running', session_id: '42' },
     { status: 'completed', exit_code: 0, head: 'success log' },
@@ -536,32 +564,59 @@ test('AGY checkpoints keep recent streamed text and archived tool references wit
   assert.equal(await fs.readFile(path.join(storage.outputs.root, reference), 'utf8'), 'abc');
   assert.doesNotMatch(recent(), /base64/);
   const before = storage.index.get('SELECT value FROM archive_sequence')?.value;
-  assert.match(recent(), /\[user\]\n\[image: /);
+  assert.match(recent(), /\[user 2\]\n\[image: /);
   assert.equal(storage.index.get('SELECT value FROM archive_sequence')?.value, before);
 
-  // Cross both boundaries. The middle layer retains only the ends of assistant
-  // text, and the oldest layer still includes an image-only user message.
+  // Cross both boundaries with a steered turn and an older image-only request.
   const textMessage = (id: string, role: 'user' | 'assistant', text: string) => ({
     info: { ...base, id, role, agent: 'antigravity', providerID: 'antigravity', modelID: 'test' },
     parts: [{ sessionID, messageID: id, type: 'text' as const, id: 'text', text }],
   });
+  const latest = [
+    textMessage('newRequest', 'user', 'latest request' + 'N'.repeat(1_200)),
+    textMessage('newAnswer', 'assistant', 'R'.repeat(119_000)),
+  ];
   storage.saveMessages([
     textMessage('oldAnswer', 'assistant', 'skip this reply'),
     textMessage('middleRequest', 'user', 'M'.repeat(32_500)),
-    textMessage('middleAnswer', 'assistant', '前'.repeat(200) + 'missing middle' + '后'.repeat(200)),
-    textMessage('newRequest', 'user', 'latest request'),
-    textMessage('newAnswer', 'assistant', 'R'.repeat(119_000)),
+    textMessage('progress', 'assistant', 'progress before steering'),
+    textMessage('steer', 'user', 'follow-up'),
+    textMessage('middleAnswer', 'assistant', 'progress after steering'),
+    ...latest,
   ]);
+  const middle = { sessionID, messageID: 'middleAnswer' };
+  storage.savePart({ ...middle, type: 'tool', id: 'run', tool: 'exec_command', callID: 'run',
+    state: { status: 'completed', input, output: 'log', time: { start: 1, end: 2 } } });
+  storage.savePart({ ...middle, type: 'text', id: 'final', text: '前'.repeat(200) + 'missing middle' });
+  storage.appendDelta(sessionID, 'middleAnswer', 'final', '后'.repeat(200));
+  const turn = JSON.stringify({ id: 'middleRequest', created: 1, completed: 3, usage: [], inputs: [
+    { id: 'middleRequest', assistantID: 'progress', created: 1, modelID: 'test', nativeIndex: 0, contextIDs: [] },
+    { id: 'steer', assistantID: 'middleAnswer', created: 2, modelID: 'test', nativeIndex: 1, contextIDs: [] },
+  ] });
+  storage.session(sessionID, db => db.run('INSERT INTO turns(session_id, id, model_id, summary, data) VALUES (?, ?, ?, ?, ?)',
+    [sessionID, 'middleRequest', 'test', turn, turn]));
   const layered = recent();
   assert.ok(Buffer.byteLength(layered) <= 160_000);
   assert.ok(layered.includes(document.path));
   assert.ok(layered.includes(reference));
-  assert.match(layered, /M{32500}\n\[assistant\]\n前+…\[\d+ bytes omitted\]…后+\n\[user\]\nlatest request\n\[assistant\]\nR{119000}$/);
-  assert.doesNotMatch(layered, /skip this reply|missing middle|file_write|�/);
+  assert.doesNotMatch(layered, /progress|skip this reply|missing middle|file_write|�/);
+  assert.match(layered, /\[user 3\]\nM{32500}\n\[user 4\]\nfollow-up\n\[assistant\]\n前+…\[\d+ bytes omitted\]…后+\n\[user 5\]\nlatest requestN{1200}\n\[assistant\]\nR{119000}$/);
   const fork = 'ses_ag_photo_fork';
   copyAntigravityHistory(storage, sessionID, fork, path.join(directory, 'native.db'));
+  const nativePath = path.join(directory, 'rewind.db');
+  const native = new DatabaseSync(nativePath);
+  native.exec(`CREATE TABLE steps(idx INTEGER PRIMARY KEY, step_type INTEGER, metadata BLOB);
+    CREATE TABLE gen_metadata(idx INTEGER PRIMARY KEY);
+    CREATE TABLE executor_metadata(idx INTEGER PRIMARY KEY);
+    INSERT INTO steps VALUES (0, 14, X'A201021800'), (1, 14, X'A201021801')`);
+  native.close();
+  storage.session(sessionID, db => rewindAntigravityHistory(db, nativePath, 'steer'));
+  storage.saveMessages(latest);
+  assert.doesNotMatch(recent(), /progress before steering/);
+  assert.match(recent(), /\[user 4\]\nlatest request/);
   storage.remove(sessionID);
   const inherited = storage.session(fork, db => recentAntigravityContext(db, fork, storage.outputs));
+  assert.equal(inherited, layered);
   assert.ok(inherited.includes(reference));
   assert.ok(inherited.includes(document.path));
   assert.equal(await fs.readFile(path.join(storage.outputs.root, document.path), 'utf8'), 'abc');
@@ -683,18 +738,26 @@ test('automatic compaction continues only unfinished work and refreshes instruct
   assert.equal(events.slice(start).filter(event => event.type === 'session.idle').length, 1);
   assert.deepEqual((await backend.turn(auto.id, 'msg_mid'))?.inputs.map(input => input.nativeIndex), [0, 1, 2]);
 
-  await backend.send(auto.id, { id: 'msg_end', text: 'compact after answer', files: [], context: [] });
+  const padding = 'x'.repeat(121_000);
+  await backend.send(auto.id, { id: 'msg_end', text: 'compact after answer', files: [], context: [{ text: padding }] });
   await backend.wait(auto.id, t.signal);
   const final = (await backend.messages(auto.id, { order: 'asc' })).items.slice(messages.length);
-  assert.deepEqual(final.map(item => item.info.role), ['user', 'assistant', 'compaction']);
-  const afterAnswer = final[2]?.info;
+  assert.deepEqual(final.map(item => item.info.role), ['synthetic', 'user', 'assistant', 'compaction']);
+  const afterAnswer = final[3]?.info;
   assert.ok(afterAnswer?.role === 'compaction' && afterAnswer.summary === checkpoint.summary);
   assert.deepEqual(afterAnswer.tokens, checkpoint.tokens);
   assert.equal(events.filter(event => event.type === 'message.updated' && event.properties.info.id === afterAnswer.id
     && event.properties.info.role === 'compaction' && event.properties.info.status === 'completed').length, 1);
-  const answer = final[1]?.parts.find(part => part.type === 'text');
-  assert.equal(answer?.text, 'compact after answer');
+  const answer = final[2]?.parts.find(part => part.type === 'text');
+  assert.equal(answer?.text, padding + 'compact after answer');
   assert.ok(answer?.time?.end);
+  const nativeID = (await backend.get(auto.id)).nativeID;
+  const native = new DatabaseSync(path.join(directory, 'agent-backends', 'antigravity', 'profile', 'antigravity-acp', 'conversations', nativeID + '.db'), { readOnly: true });
+  try {
+    const row = native.prepare('SELECT step_payload FROM steps WHERE step_type = 23 ORDER BY idx DESC LIMIT 1').get();
+    const payload = Buffer.from(z.instanceof(Uint8Array).parse(row?.step_payload)).toString('utf8');
+    assert.match(payload, /\[assistant\]\nx{256}…\[\d+ bytes omitted\]…x+compact after answer/);
+  } finally { native.close(); }
   await backend.send(auto.id, { id: 'msg_next', text: 'usage', files: [], context: [] });
   await backend.wait(auto.id, t.signal);
   const next = (await backend.messages(auto.id, { order: 'asc' })).items.at(-1);

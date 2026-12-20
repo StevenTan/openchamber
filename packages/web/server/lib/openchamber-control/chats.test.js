@@ -46,14 +46,16 @@ const setup = async ({ withProject = true, chatsInProject = false, chatsAvailabl
         return session;
       },
       prompt: vi.fn(async (input) => { prompts.push(input); return { id: 'msg_1' }; }),
+      update: vi.fn(async () => {}),
       switchModel: async () => {},
       switchAgent: async () => {},
       list: async ({ directory } = {}) => ({ data: sessions.filter((session) => !directory || session.location.directory === directory) }),
       active: async () => ({}),
     },
-    message: { list: async ({ sessionID }) => ({ data: prompts
+    message: { list: async ({ sessionID, order }) => ({ data: prompts
       .filter((prompt) => prompt.sessionID === sessionID)
-      .map((prompt, index) => ({ id: `msg_${index}`, type: 'user', text: prompt.text, time: { created: index + 1 } })) }) },
+      .map((prompt, index) => ({ id: `msg_${index}`, type: 'user', text: prompt.text, time: { created: index + 1 } }))
+      .sort((a, b) => order === 'desc' ? b.time.created - a.time.created : a.time.created - b.time.created) }) },
     command: { list: async () => ({ data: [] }) },
     config: { get: async () => [] },
     model: { list: async () => ({ data: [{ providerID: 'test', id: 'model', variants: [] }] }) },
@@ -78,6 +80,7 @@ const setup = async ({ withProject = true, chatsInProject = false, chatsAvailabl
     ...dependencies,
     dataDir: path.join(root, 'data'),
     createOpenCodeClient: () => client,
+    deliver: async (sessionID, _directory, { prompt }) => (await client.session.prompt({ sessionID, text: prompt.text })).id,
     emitSessionCreatedEvent: (event) => events.push(event),
   });
   const service = createOpenChamberControlService({ ...dependencies, sessionService, createClient: () => client });
@@ -157,7 +160,9 @@ describe('agent session destinations', () => {
     const sent = await service.execute('session.send', { ...target, prompt: 'Continue', model: 'test/model', agent: 'build' }, projectPath);
     expect(sent).toMatchObject({ sessionId: first.sessionId, directory: first.directory, promptDispatched: true });
     const read = await service.execute('session.messages', target, projectPath);
-    expect(read.messages.map((message) => message.text)).toEqual(['Plan the week', 'Continue']);
+    expect(read.messages.map((message) => message.text)).toEqual(['Continue']);
+    const prior = await service.execute('session.messages', { ...target, turnLimit: 2 }, projectPath);
+    expect(prior.messages.map(message => message.text)).toEqual(['Continue', 'Plan the week']);
   });
 
   it.each([

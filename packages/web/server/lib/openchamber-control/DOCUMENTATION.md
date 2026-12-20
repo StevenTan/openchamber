@@ -381,20 +381,25 @@ constructor retains its existing `Object.assign` behavior.
   in `../scheduled-tasks/chats-scope.js`, including the configured Chats root.
   Failed creation removes only an empty directory. Once OpenCode creates the
   session, a failed prompt keeps its directory. Chats cannot request a worktree.
-- `session.messages` reads the session's backend. By default it returns the
-  latest 10 text messages. `turnLimit` (1–10) counts user messages with their
-  subsequent responses before filtering by role. A `messageId` from
-  `session.search` centers the read on its turn, with one turn on either side
-  by default. Even sizes favor the older side. `turnLimit: 1` reads just the hit's turn.
-  `includeOutputs` adds completed tool results and errors, including messages
-  containing only tool results. For `exec_command`, each result includes
-  the recorded `input.cmd` and any explicit `input.workdir`. Other tool
-  inputs and reasoning stay private.
-  Managed calls with an archived result include its host path in `output_file`.
-  `maxOutputCharsPerItem` (0–20000) caps message text, output, command and
-  working directory separately. Output and command fields default to 2000
-  characters each. A zero limit omits the input. Clipped text and output
-  set `truncated`. Clipped command fields set `inputTruncated`.
+- `session.messages` defaults to the current session and its latest turn.
+  Each user message starts a turn, including follow-ups during a reply.
+  `messageNumber` counts user messages from 1 in chronological order.
+  A `messageId` from `session.search` selects the turn containing the hit.
+  `turnLimit` (1–10, default 1) reads from that turn toward older ones before
+  filtering by role. With `messageNumber: 125` and `turnLimit: 3` the result
+  contains turns 125, 124 and 123, in chronological order within each turn.
+  Pass `next` as `cursor` without either anchor to continue from 122.
+  Explicit `limit`, `last` and `all` read matching messages in chronological order.
+  By default `finalOnly` returns user messages and successful final answers.
+  In-progress, failed and interrupted turns have no final answer. Set
+  `finalOnly: false` to read progress and tool activity. Text-only messages
+  use `text`. Messages with tools use `parts`, an ordered array of text strings
+  and compact tool records. Neither mode includes reasoning.
+  Tool records include arguments, status and available exit codes. Read
+  `output_file` for archived output and `input_file` for shortened archived
+  arguments. Unarchived results have a head and tail preview of up to 512
+  UTF-8 bytes. `maxOutputCharsPerItem` (0–20000) caps each text segment, string
+  argument and preview. Zero requests metadata only.
 - `session.status` and `session.messages` ask the session's backend for the session first,
   because the active-session map names only running sessions: a session it
   does not name is idle or does not exist. An unknown id is a 404. A lookup

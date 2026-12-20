@@ -46,13 +46,14 @@ export function createToolOutputFiles(directory: string, index: SqliteConnection
     }
   }
 
-  function image(session: string, message: string, url: string) {
+  function image(session: string, message: string, url: string, readOnly = false) {
     const match = /^data:image\/([a-z0-9.+-]+);base64,(.+)$/is.exec(url);
     if (!match?.[1] || !match[2]) return undefined;
     const data = match[2];
     const mime = match[1].toLowerCase();
     const extension = mime === 'jpeg' ? 'jpg' : mime === 'svg+xml' ? 'svg' : mime;
     const key = 'image:' + createHash('sha256').update(url).digest('hex');
+    if (readOnly) return lookup(session, message, key);
     return save(session, message, key, '.' + extension, () => Buffer.from(data, 'base64'));
   }
 
@@ -100,6 +101,17 @@ export function createToolOutputFiles(directory: string, index: SqliteConnection
 
   return {
     root, attachment, archive,
+    references(part: ToolPart) {
+      const { sessionID, messageID, state } = part;
+      if (state.status !== 'completed' && state.status !== 'error') return;
+      const activity = state.metadata?.openchamberActivityID;
+      const key = isString(activity) ? activity : 'native:' + part.callID;
+      const file = (slot: string) => lookup(sessionID, messageID, slot + ':' + key);
+      const outputFile = file('recorded');
+      const images = state.status === 'completed' ? (state.attachments ?? []).flatMap(item =>
+        image(sessionID, messageID, item.url, true) ?? []) : [];
+      return { inputFile: file('in'), outputFile, images, recordedOnly: Boolean(activity && outputFile) };
+    },
     fillNativeOutput(part: ToolPart, text: string) {
       const file = lookup(part.sessionID, part.messageID, 'recorded:native:' + part.callID);
       if (!file || !text) return;

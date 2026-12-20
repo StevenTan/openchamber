@@ -11,6 +11,20 @@ import type { OpenCodeClient } from '@opencode/client';
 const cursor = (value: { previous?: string | null | undefined; next?: string | null | undefined }) => ({ ...value.previous != null && { previous: value.previous }, ...value.next != null && { next: value.next } });
 const spacesSchema = z.object({ spaces: z.array(z.object({ id: z.string(), name: z.string(), taskTitle: z.object({ title: z.string(), by: z.enum(['user', 'agent']) }).nullish(), state: z.enum(['complete', 'partial', 'stale', 'unknown']), projectDirectory: z.string().nullable(), directory: z.string().nullable() })).optional() });
 
+export async function openCodeUserMessageID(client: Pick<OpenCodeClient, 'message'>, sessionID: string, number: number) {
+  let next: string | undefined;
+  do {
+    const page = await client.message.list({
+      sessionID, type: 'user', limit: Math.min(number, 200), ...next ? { cursor: next } : { order: 'asc' },
+    });
+    const target = page.data[number - 1];
+    if (target) return target.id;
+    number -= page.data.length;
+    next = page.cursor?.next ?? undefined;
+    if (!page.data.length) break;
+  } while (next);
+}
+
 export function createOpenCodeConversations({ client, directory }: ConversationContextOptions & { client: OpenCodeClient }, history: ConversationRuntime): ConversationApi {
   return {
     create: async input => projectSession(await client.session.create({ permissions: input.permissions, id: input.id, title: input.title, agent: input.agent, model: input.model ? { id: input.model.id, providerID: input.model.providerID, ...input.model.variant != null && { variant: input.model.variant } } : undefined, metadata: input.metadata, location: directory ? { directory } : undefined })),
@@ -22,6 +36,8 @@ export function createOpenCodeConversations({ client, directory }: ConversationC
     remove: async id => { await client.session.remove({ sessionID: id }); history.remove(id); },
     rename: async (id, title) => { await client.session.update({ sessionID: id, title }); },
     view: async (id, idle) => { await client.session.view({ sessionID: id, idle }); },
+    userMessageID: (id, number) => openCodeUserMessageID(client, id, number),
+    toolFiles: history.toolFiles,
     async messages(id, options) {
       const native = await client.message.list({ sessionID: id, limit: options.limit ?? 100, cursor: options.cursor, order: options.cursor ? undefined : options.order });
       const page = { items: history.mergeMessages(projectMessages(native.data, id).map(item => ({ info: item.message, parts: item.parts })), false), cursor: cursor(native.cursor) };

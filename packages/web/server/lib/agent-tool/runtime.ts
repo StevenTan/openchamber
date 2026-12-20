@@ -223,7 +223,7 @@ const ALL_PARAMETER_PROPERTIES = {
   goalTokenBudget: { type: 'integer', minimum: 1000, maximum: 100_000_000, description: 'Requires goal' },
   returnResult: { type: 'boolean', description: 'create, send or fork with a prompt: the final answer arrives here as a message when the session finishes. Only when the user wants the outcome or your next step needs it' },
   lastAssistant: { type: 'boolean', description: 'Only the last assistant message' },
-  limit: { type: 'integer', minimum: 1, description: 'Default 10' },
+  limit: { type: 'integer', minimum: 1, description: 'For session.messages, count text messages instead of turns. Otherwise defaults to 10' },
   all: { type: 'boolean', description: 'Include archived sessions, all messages, or older model versions' },
   query: { type: 'string', description: 'Match message text for session.search, titles for session.list, model names and ids for models.search' },
   inWork: { type: 'boolean', description: 'session.list: only sessions in In work' },

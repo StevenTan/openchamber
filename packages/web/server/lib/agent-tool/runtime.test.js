@@ -196,7 +196,8 @@ it('uses the backend context for direct MCP calls and retains permissions and ac
     ['notify', 'notify.send', { title: 'Done', message: 'Finished' }],
     ['control', 'session.list', { withStatus: 'true' }],
     ['control', 'session.search', { query: '模型' }],
-    ['control', 'session.messages', { sessionId: 'ses_ag_1', messageId: 'msg_1', turnLimit: 1, includeOutputs: true, maxOutputCharsPerItem: 80 }],
+    ['control', 'session.messages', { sessionId: 'ses_ag_1', messageId: 'msg_1', turnLimit: 1, finalOnly: false, maxOutputCharsPerItem: 80 }],
+    ['control', 'session.messages', { messageNumber: 125, turnLimit: 3 }],
     ['schedule', 'list', {}],
     ['terminal', 'list', {}],
   ]) {
@@ -212,6 +213,9 @@ it('uses the backend context for direct MCP calls and retains permissions and ac
   expect(executeAction.mock.calls.find(([action]) => action === 'session.list')).toEqual([
     'session.list', { action: 'session.list', withStatus: true }, '/project', { contextSessionId: 'app-session', contextCallId: expect.any(String), signal: expect.any(AbortSignal) },
   ]);
+  expect(executeAction).toHaveBeenCalledWith('session.messages',
+    { action: 'session.messages', messageNumber: 125, turnLimit: 3 }, '/project', expect.objectContaining({ contextSessionId: 'app-session' }));
+  expect(executeAction).toHaveBeenCalledWith('session.messages', expect.objectContaining({ finalOnly: false }), '/project', expect.anything());
   const count = executeAction.mock.calls.length;
   permission.assert.mockRejectedValueOnce(new Error('Denied'));
   await expect(tools.openchamber_memory.execute({ action: 'memory.list' }, context)).rejects.toThrow('Denied');
@@ -537,6 +541,8 @@ describe('managed agent tool runtime', () => {
     expect(tool.openchamber_control.input.properties.action.enum).toContain('session.search');
     // An agent never blocks on a session: no wait or timeout in its schema.
     const controlParameters = tool.openchamber_control.input.properties.parameters.properties;
+    expect(controlParameters.finalOnly.type).toBe('boolean');
+    expect(controlParameters).not.toHaveProperty('includeOutputs');
     expect(controlParameters).not.toHaveProperty('wait');
     expect(controlParameters).not.toHaveProperty('timeout');
     expect(controlParameters.returnResult.type).toBe('boolean');

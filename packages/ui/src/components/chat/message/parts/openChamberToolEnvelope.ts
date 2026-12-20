@@ -235,15 +235,22 @@ export const sessionMessagesSchema = z.object({
     model: z.string().nullable().catch(null),
     text: z.string(),
     truncated: z.boolean().optional(),
+    parts: z.array(z.union([z.string(), z.object({
+      tool: z.string(),
+      status: z.string(),
+      error: z.string().optional(),
+      preview: z.string().optional(),
+      output_file: z.string().optional(),
+    }).transform(part => [part.tool, part.status, part.error, part.preview ?? part.output_file].filter(Boolean).join(' · '))])).optional(),
     outputs: z.array(z.object({
       tool: z.string(),
       output: z.string(),
       truncated: z.boolean().optional(),
     })).optional(),
-  }).transform(({ text, truncated, outputs, ...message }) => ({
+  }).transform(({ text, truncated, parts, outputs, ...message }) => ({
     ...message,
     text: [
-      text + (truncated ? '…' : ''),
+      (parts?.join('\n') ?? text) + (truncated ? '…' : ''),
       ...outputs?.map(item => `${item.tool} · ${item.output}${item.truncated ? '…' : ''}`) ?? [],
     ].filter(Boolean).join('\n'),
   }))),

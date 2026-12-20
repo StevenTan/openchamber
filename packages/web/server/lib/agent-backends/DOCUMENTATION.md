@@ -66,7 +66,10 @@ and up to 15 relevant paths. The checkpoint describes earlier conversation
 as history. The internal continuation resumes the unfinished request without
 announcing the summary process or suggesting a change of agent.
 The history budget uses four UTF-8 bytes per token. Unused space carries
-over to the next older layer.
+over to the next older layer. In all three layers, `[user N]` matches
+`session.messages` with `messageNumber: N`. Numbers count user messages from
+the start of the retained session, including attachment-only messages and
+follow-ups. A fork retains its prefix numbers and a rewind frees the removed numbers.
 
 - Recent 30K tokens keep user and assistant text, supplemental context and
   completed or failed calls with arguments, status, errors, output paths and
@@ -75,8 +78,14 @@ over to the next older layer.
   Failed commands include a short diagnostic from their recorded response.
   Long text arguments over 1,024 bytes retain up to 256 bytes at each end
   and an `input_file` for the complete arguments. Paths stay intact.
-- The preceding 8K keep user messages and the ends of assistant replies
-  (up to 256 bytes each), omitting tools.
+- The preceding 8K keep user messages in order, including steering inputs.
+  Each successful turn contributes only the final answer, up to 256 UTF-8
+  bytes at each end. The last assistant message in the turn must end in
+  text. Earlier progress, reasoning and tool calls stay out of this layer.
+  A checkpoint triggered by a finished answer receives its reply ID directly
+  because the turn settles after compaction. A partial rewind clears the turn
+  outcome and sets the stop reason to `rewound` so earlier progress stays
+  out of the answer. Imported turns can lack both an outcome and input origins.
 - The oldest 2K keep only user messages. Each user message travels with
   its images and other attachments, including messages with no text.
   Other attachments retain their filename, MIME type and archive path,

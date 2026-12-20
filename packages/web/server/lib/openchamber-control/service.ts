@@ -1242,7 +1242,7 @@ export const createOpenChamberControlService = (dependencies: ControlDependencie
         return leadActions.execute(action, input, asNonEmptyString(options.contextSessionId));
       }
       if (action.startsWith('session.')) {
-        const sessionID = asNonEmptyString(input.sessionId);
+        const sessionID = asNonEmptyString(input.sessionId) || (action === 'session.messages' && asNonEmptyString(options.contextSessionId));
         if (!sessionID) throw new OpenChamberControlError('sessionId is required', 400);
         const scoped = asNonEmptyString(input.projectId) || asNonEmptyString(input.directory);
         const directory = (!scoped && await resolveSessionDirectory(sessionID))

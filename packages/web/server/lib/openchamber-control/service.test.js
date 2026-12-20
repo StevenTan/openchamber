@@ -843,9 +843,9 @@ describe('OpenChamber control service', () => {
     });
     client.session.active.mockResolvedValue({});
     client.message.list
-      .mockResolvedValueOnce({ data: [{ id: 'msg_old', type: 'assistant', time: { completed: 900 }, content: [{ type: 'text', text: 'old' }] }] })
-      .mockResolvedValueOnce({ data: [{ id: 'msg_new', type: 'assistant', time: { completed: 1500 }, content: [{ type: 'text', text: 'done' }] }] })
-      .mockResolvedValueOnce({ data: [{ id: 'msg_new', type: 'assistant', time: { completed: 1500 }, content: [{ type: 'text', text: 'done' }] }] });
+      .mockResolvedValueOnce({ data: [{ id: 'msg_old', type: 'assistant', finish: 'stop', time: { completed: 900 }, content: [{ type: 'text', text: 'old' }] }] })
+      .mockResolvedValueOnce({ data: [{ id: 'msg_new', type: 'assistant', finish: 'stop', time: { completed: 1500 }, content: [{ type: 'text', text: 'done' }] }] })
+      .mockResolvedValueOnce({ data: [{ id: 'msg_new', type: 'assistant', finish: 'stop', time: { completed: 1500 }, content: [{ type: 'text', text: 'done' }] }] });
 
     await expect(service.execute('session.create', {
       directory: '/repo',
@@ -1247,8 +1247,8 @@ describe('OpenChamber control service', () => {
     const { service, client } = createService();
     client.message.list.mockResolvedValue({ data: [
       {
-        id: 'msg_assistant', type: 'assistant', model: { providerID: 'openai', id: 'gpt-5.4-mini' }, time: { created: 20, completed: 30 },
-        content: [{ type: 'reasoning', text: 'hidden' }, { type: 'text', text: 'First ' }, { type: 'tool' }, { type: 'text', text: 'answer' }],
+        id: 'msg_assistant', type: 'assistant', finish: 'stop', model: { providerID: 'openai', id: 'gpt-5.4-mini' }, time: { created: 20, completed: 30 },
+        content: [{ type: 'reasoning', text: 'hidden' }, { type: 'text', text: 'First ' }, { type: 'text', text: 'answer' }],
       },
       { id: 'msg_user', type: 'user', time: { created: 10 }, text: 'Question' },
       { id: 'msg_tool', type: 'assistant', time: { created: 15 }, content: [{ type: 'tool' }] },
@@ -1274,7 +1274,7 @@ describe('OpenChamber control service', () => {
   it('reads complete turns across backend pages before filtering by role and continues before the oldest prompt', async () => {
     const { service, client } = createService();
     const user = n => ({ id: 'u' + n, type: 'user', time: { created: n }, text: 'Prompt ' + n });
-    const answer = n => ({ id: 'a' + n, type: 'assistant', time: { created: n }, content: [{ type: 'text', text: 'Answer ' + n }] });
+    const answer = n => ({ id: 'a' + n, type: 'assistant', finish: 'stop', time: { created: n, completed: n + 1 }, content: [{ type: 'text', text: 'Answer ' + n }] });
     client.message.list.mockResolvedValueOnce({ data: [answer(4)], cursor: { next: 'part' } })
       .mockResolvedValueOnce({ data: [answer(3), user(2), answer(1), user(0)] })
       .mockResolvedValueOnce({ data: [answer(1), user(0)] });
@@ -1287,22 +1287,52 @@ describe('OpenChamber control service', () => {
     expect(second.next).toBeNull();
   });
 
-  it('reads both sides of a search hit with optional tool-only messages and per-item character limits', async () => {
+  it('reads numbered turns from the anchor back, keeping each prompt before its replies', async () => {
+    const { service, client } = createService();
+    const prompts = Array.from({ length: 126 }, (_, i) => ({ id: 'u' + (i + 1), type: 'user', time: { created: i }, text: 'Q' + (i + 1) }));
+    const history = prompts.flatMap((user, i) => [user, { id: 'a' + (i + 1), type: 'assistant', finish: 'stop', time: { ...user.time, completed: i + 1 }, content: [{ type: 'text', text: 'Answer' }] }]);
+    client.session.message = { get: vi.fn(async ({ messageID }) => history.find(m => m.id === messageID)) };
+    client.message.list.mockImplementation(async ({ cursor, order, type, limit }) => {
+      if (type === 'user') {
+        expect(cursor || order).toBe(cursor ? 'more-users' : 'asc');
+        return cursor ? { data: prompts.slice(100) } : { data: prompts.slice(0, 100), cursor: { next: 'more-users' } };
+      }
+      const anchor = cursor && JSON.parse(Buffer.from(cursor, 'base64url'));
+      const items = (anchor?.order ?? order) === 'desc' ? [...history].reverse() : history;
+      const start = anchor ? items.findIndex(m => m.id === anchor.id) + 1 : 0;
+      return { data: items.slice(start, start + limit) };
+    });
+    const read = input => service.execute('session.messages', input, '/repo', { contextSessionId: 'ses_1' });
+    expect((await read({})).messages.map(m => m.id)).toEqual(['u126', 'a126']);
+    expect((await read({ messageNumber: 125 })).messages.map(m => m.id)).toEqual(['u125', 'a125']);
+    const page = await read({ messageNumber: 125, turnLimit: 3 });
+    expect(page.messages.map(m => m.id)).toEqual(['u125', 'a125', 'u124', 'a124', 'u123', 'a123']);
+    expect((await read({ cursor: page.next, role: 'assistant' })).messages.map(m => m.id)).toEqual(['a122', 'a121', 'a120']);
+    expect((await read({ messageNumber: 1, turnLimit: 3 })).next).toBeNull();
+    await expect(read({ messageNumber: 127 })).rejects.toMatchObject({ statusCode: 404 });
+    for (const invalid of [{ messageNumber: 0 }, { messageNumber: 1.5 }, { messageNumber: 1, cursor: page.next }, { messageNumber: 1, messageId: 'u1' }]) {
+      await expect(read(invalid)).rejects.toMatchObject({ statusCode: 400 });
+    }
+  });
+
+  it('reads the search hit turn and then older turns with optional tools and per-item character limits', async () => {
     const { service, client } = createService();
     const user = n => ({ id: 'u' + n, type: 'user', time: { created: n }, text: '问题' + n });
-    const hit = { id: 'hit', type: 'assistant', time: { created: 3 }, content: [{ type: 'text', text: '🍏模型' }] };
-    const tool = { id: 'result', type: 'assistant', time: { created: 4 }, content: [
+    const hit = { id: 'hit', type: 'assistant', finish: 'tool-calls', time: { created: 3, completed: 4 }, content: [{ type: 'text', text: '🍏模型' }] };
+    const tool = { id: 'result', type: 'assistant', finish: 'stop', time: { created: 4, completed: 5 }, content: [
+      { type: 'text', text: 'progress' },
       { type: 'reasoning', text: 'hidden' },
       { type: 'tool', id: 'call', name: 'exec_command', time: { created: 4 }, state: {
         status: 'completed', input: { cmd: 'ls -l', workdir: '/repo', toolSummary: 'hidden' }, content: [{ type: 'text', text: '成功了' }],
         metadata: { toolOutput: { output_file: '/logs/result' } },
       } },
       { type: 'tool', id: 'failed', name: 'openchamber_commands_exec_command', time: { created: 4 }, state: {
-        status: 'error', input: { cmd: 'false' }, error: { type: 'error', message: 'failed' }, content: [],
+        status: 'error', input: { cmd: 'false' }, error: { type: 'error', message: 'failed' }, content: [{ type: 'text', text: 'partial log' }],
       } },
       { type: 'tool', id: 'stdin', name: 'openchamber_commands_write_stdin', time: { created: 4 }, state: {
-        status: 'completed', input: { chars: 'hidden' }, content: [],
+        status: 'completed', input: { chars: '' }, content: [{ type: 'text', text: 'start' + 'a'.repeat(1000) + 'end' }],
       } },
+      { type: 'text', text: 'Done' },
     ] };
     client.session.message = { get: vi.fn(async () => hit) };
     client.message.list.mockImplementation(async ({ cursor }) => {
@@ -1311,30 +1341,51 @@ describe('OpenChamber control service', () => {
       return { data: order === 'asc' ? [tool, user(5), user(6)] : [user(2), user(1), user(0)] };
     });
     const input = { sessionId: 'ses_1', directory: '/repo', messageId: 'hit' };
-    const around = await service.execute('session.messages', input);
-    expect(around.messages.map(m => m.id)).toEqual(['u1', 'u2', 'hit', 'u5']);
-    const withTools = { ...input, turnLimit: 1, includeOutputs: true };
+    const anchored = await service.execute('session.messages', input);
+    expect(anchored.messages.map(m => m.text)).toEqual(['问题2', 'Done']);
+    const older = await service.execute('session.messages', { ...input, turnLimit: 2 });
+    expect(older.messages.map(m => m.id)).toEqual(['u2', 'result', 'u1']);
+    const withTools = { ...input, turnLimit: 1, finalOnly: false };
     const full = await service.execute('session.messages', withTools);
-    expect(full.messages[2].outputs).toEqual([
-      { tool: 'exec_command', callId: 'call', status: 'completed', input: { cmd: 'ls -l', workdir: '/repo' }, output: '成功了', output_file: '/logs/result' },
-      { tool: 'openchamber_commands_exec_command', callId: 'failed', status: 'error', input: { cmd: 'false' }, output: 'failed' },
-      { tool: 'openchamber_commands_write_stdin', callId: 'stdin', status: 'completed', output: '' },
+    expect(full.messages.map(m => m.id)).toEqual(['u2', 'hit', 'result']);
+    const parts = full.messages[2].parts;
+    expect(parts).toMatchObject([
+      'progress',
+      { tool: 'exec_command', status: 'completed', input: { cmd: 'ls -l', workdir: '/repo' }, output_file: '/logs/result' },
+      { tool: 'exec_command', status: 'failed', input: { cmd: 'false' }, error: 'failed', preview: 'partial log' },
+      { tool: 'write_stdin', status: 'completed', preview: expect.stringMatching(/^start.*omitted.*end$/) },
+      'Done',
     ]);
+    expect(Buffer.byteLength(parts[3].preview)).toBeLessThanOrEqual(512);
+    expect(JSON.stringify(full)).not.toMatch(/成功了|hidden/);
     const metadata = await service.execute('session.messages', { ...withTools, maxOutputCharsPerItem: 0 });
-    expect(metadata.messages[2].outputs[0]).not.toHaveProperty('input');
+    expect(JSON.stringify(metadata)).not.toMatch(/ls -l|progress|Done|start/);
     const turn = await service.execute('session.messages', { ...withTools, maxOutputCharsPerItem: 2 });
-    expect(turn.messages.map(m => m.id)).toEqual(['u2', 'hit', 'result']);
     expect(turn.messages[1]).toMatchObject({ text: '🍏模', truncated: true });
-    expect(turn.messages[2].outputs[0]).toMatchObject({ input: { cmd: 'ls', workdir: '/r' }, inputTruncated: true, output: '成功', truncated: true });
-    expect(JSON.stringify(turn)).not.toContain('hidden');
+    expect(turn.messages[2].parts[1]).toMatchObject({ input: { cmd: 'ls', workdir: '/r' }, inputTruncated: true });
+    const onlyUser = await service.execute('session.messages', { ...withTools, role: 'user' });
+    expect(onlyUser.messages.map(m => m.id)).toEqual(['u2']);
+    for (const finish of [undefined, 'error', 'length', 'tool-calls']) {
+      tool.finish = finish;
+      expect((await service.execute('session.messages', input)).messages.map(m => m.id)).toEqual(['u2']);
+    }
   });
 
-  it('ends pagination at the first prompt when reading its turn by message ID', async () => {
+  it('ends pagination at the first prompt even with synthetic context before it', async () => {
     const { service, client } = createService();
-    client.session.message = { get: vi.fn(async () => ({ id: 'first', type: 'user', time: { created: 1 }, text: 'Hello' })) };
-    const result = await service.execute('session.messages', { sessionId: 'ses_1', directory: '/repo', messageId: 'first', turnLimit: 1 });
-    expect(result.next).toBeNull();
-    expect(result.messages.map(m => m.id)).toEqual(['first']);
+    const user = { id: 'first', type: 'user', time: { created: 1 }, text: 'Hello' };
+    const context = { id: 'context', type: 'synthetic', time: { created: 0 } };
+    client.session.message = { get: vi.fn(async () => user) };
+    client.message.list.mockImplementation(async ({ cursor, type }) => {
+      if (type === 'user') return { data: [user] };
+      if (!cursor) return { data: [user, context] };
+      return { data: JSON.parse(Buffer.from(cursor, 'base64url')).order === 'desc' ? [context] : [] };
+    });
+    for (const anchor of [{}, { messageId: 'first' }, { messageNumber: 1 }]) {
+      const result = await service.execute('session.messages', { sessionId: 'ses_1', directory: '/repo', ...anchor });
+      expect(result.next).toBeNull();
+      expect(result.messages.map(m => m.id)).toEqual(['first']);
+    }
   });
 
   it('follows the message cursor so all: true returns the whole history', async () => {
@@ -1346,7 +1397,7 @@ describe('OpenChamber control service', () => {
       if (!input.cursor) {
         return page([
           { id: 'msg_new_user', type: 'user', time: { created: 40 }, text: 'Recent question' },
-          { id: 'msg_new_assistant', type: 'assistant', time: { created: 50, completed: 55 }, content: [{ type: 'text', text: 'Recent answer' }] },
+          { id: 'msg_new_assistant', type: 'assistant', finish: 'stop', time: { created: 50, completed: 55 }, content: [{ type: 'text', text: 'Recent answer' }] },
         ], 'cursor-page-2');
       }
       if (input.cursor === 'cursor-page-2') {
@@ -1377,7 +1428,7 @@ describe('OpenChamber control service', () => {
     client.message.list.mockImplementation(async (input) => {
       if (!input.cursor) {
         return page([
-          { id: 'msg_new_assistant', type: 'assistant', time: { created: 50, completed: 55 }, content: [{ type: 'text', text: 'Recent answer' }] },
+          { id: 'msg_new_assistant', type: 'assistant', finish: 'stop', time: { created: 50, completed: 55 }, content: [{ type: 'text', text: 'Recent answer' }] },
           { id: 'msg_new_user', type: 'user', time: { created: 40 }, text: 'Recent question' },
         ], 'cursor-page-2');
       }

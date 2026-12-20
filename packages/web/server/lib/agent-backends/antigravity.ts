@@ -28,7 +28,7 @@ import type { ConversationStorage } from './conversation-storage.js';
 import { acpSession } from '@openchamber/sdk/conversations/antigravity';
 import { instructionUpdateForInput } from './antigravity-instructions.js';
 import { commitAntigravityHistory } from './antigravity-history.js';
-import { buildCompactionMessage, finishAntigravityCheckpoint } from './antigravity-checkpoint.js';
+import { buildCompactionMessage, finalReplyIDs, finishAntigravityCheckpoint } from './antigravity-checkpoint.js';
 import { OpenChamberControlError } from '../openchamber-control/error.js';
 import { copyAntigravityDatabase, copyAntigravityHistory, FORK_NOTICE } from './antigravity-fork.js';
 import type { ConversationRuntime } from './conversation-runtime.js';
@@ -152,6 +152,10 @@ export function createAntigravityBackend(options: Options) {
   const flushActive = (session: StoredConversation) => {
     const turn = active.get(session.id);
     if (turn) history().save(session, turn);
+  };
+  const readHistory = async (id: string) => {
+    flushActive(await get(id));
+    return history();
   };
   const update = async (notification: SessionNotification) => {
     if (titles.update(notification)) return;
@@ -320,12 +324,12 @@ export function createAntigravityBackend(options: Options) {
     options.publish({ type: 'session', session });
     return notice;
   };
-  const compactSession = async (session: StoredConversation, acp: ClientSideConnection, accepted: AcpTurn['inputs'][number], { signal }: AbortController) => {
+  const compactSession = async (session: StoredConversation, acp: ClientSideConnection, accepted: AcpTurn['inputs'][number], { signal }: AbortController, completedReplyID?: string) => {
     accepted.nativeInput = false;
     const sessionId = session.nativeID;
     const nativePath = usagePath(session);
     const request = (await fs.readFile(new URL('./antigravity-compaction-prompt.txt', import.meta.url), 'utf8')).trim();
-    const finish = (summary: string) => finishAntigravityCheckpoint(options.storage, session.id, sessionId, nativePath, accepted.nativeIndex, request, summary, signal);
+    const finish = (summary: string) => finishAntigravityCheckpoint(options.storage, session.id, sessionId, nativePath, accepted.nativeIndex, request, summary, signal, completedReplyID);
     if (signal.aborted) return { stopReason: 'cancelled' as const };
     const chunks: string[] = [];
     const cancel = () => { void acp.cancel({ sessionId }).catch(() => {}); };
@@ -450,7 +454,7 @@ export function createAntigravityBackend(options: Options) {
             const checkpoint = appendInternal(current);
             const info: CompactionMessage = { id: checkpoint.assistantID, sessionID, role: 'compaction', time: { created: checkpoint.created }, reason: 'auto', summary: '', status: 'running' };
             options.runtime.startReply(info, turn.id, turn.created, session.directory);
-            const result = await compactSession(session, acp, checkpoint, controller);
+            const result = await compactSession(session, acp, checkpoint, controller, resume ? undefined : current.assistantID);
             if (result.stopReason !== 'end_turn') controller.abort(new Error(`Antigravity compaction stopped: ${result.stopReason}`));
             if (controller.signal.aborted) return result;
             if (!resume) return result;
@@ -614,18 +618,11 @@ export function createAntigravityBackend(options: Options) {
       options.publish({ type: 'forked', session, parentID: id });
       return session;
     },
-    async messages(id: string, input: MessageListOptions) {
-      const session = await get(id);
-      flushActive(session);
-      const page = history().messages(id, input);
-      return page;
-    },
-    async message(id: string, messageID: string) {
-      const session = await get(id);
-      flushActive(session);
-      const message = history().message(id, messageID);
-      return message;
-    },
+    finalReplyIDs: (id: string) => options.storage.readSession(id, db => finalReplyIDs(db, id)) ?? new Set<string>(),
+    toolFiles: options.storage.outputs.references,
+    userMessageID: async (id: string, number: number) => (await readHistory(id)).userMessageID(id, number),
+    messages: async (id: string, input: MessageListOptions) => (await readHistory(id)).messages(id, input),
+    message: async (id: string, messageID: string) => (await readHistory(id)).message(id, messageID),
     async turn(id: string, turnID: string) { await ready; return active.get(id)?.id === turnID ? active.get(id) : history().turn(id, turnID); },
     async wait(sessionID: string, signal: AbortSignal) {
       signal.throwIfAborted();

@@ -105,6 +105,8 @@ The user may send a new message while you are still working. By default, treat i
 
 After context compaction, use the summary and available conversation history to preserve the original objective, accepted corrections, current constraints, completed work, and outstanding work.
 
+If the current context or summary lacks a detail the user already provided, check the relevant chat history before guessing or asking them to repeat it. Use session.messages to read a known turn directly, or session.search to find it first.
+
 Compaction does not end the task. Continue naturally from the summarized state, make reasonable assumptions about anything missing from the summary, and treat work spanning compactions as one logical chain of events. Do not restart from scratch, redo completed work, or repeat progress updates already delivered.
 
 ## Visualizations

@@ -42,7 +42,7 @@ export function rewindAntigravityHistory(db: SqliteConnection, nativePath: strin
         turn.completed = input.created;
         delete turn.error;
         delete turn.outcome;
-        delete turn.stopReason;
+        turn.stopReason = 'rewound';
         db.run('DELETE FROM turns WHERE sequence > ?', [row.sequence]);
         db.run('UPDATE turns SET data = ?, summary = ? WHERE sequence = ?', [JSON.stringify(turn), JSON.stringify(turn), row.sequence]);
       }

@@ -22,7 +22,7 @@ describe('control boundary compatibility', () => {
         },
       }),
     });
-    const result = await service.execute('session.messages', { sessionId: 'ses_1' }, '/repo');
+    const result = await service.execute('session.messages', { sessionId: 'ses_1', finalOnly: false }, '/repo');
     expect(result.messages).toEqual([{
       id: 'msg_1', role: 'assistant', createdAt: null, completedAt: null, model: null, text: 'Hello',
     }]);

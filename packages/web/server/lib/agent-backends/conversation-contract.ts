@@ -4,6 +4,7 @@ import type { CreateConversation, MessageListOptions, MessagePage, MessageRecord
 import type { FormField, FormRequest, FormValue, PermissionRequest } from '@openchamber/sdk/conversations/requests';
 import type { ConversationConfiguration } from '@openchamber/sdk/conversations/http';
 import type { ConversationDeliveryApi } from './conversation-delivery.js';
+import type { ConversationStorage } from './conversation-storage.js';
 
 export interface ConversationContextOptions {
   directory?: string | undefined;
@@ -25,6 +26,9 @@ export interface ConversationApi extends ConversationDeliveryApi {
   remove(id: string): Promise<void>;
   rename(id: string, title: string): Promise<void>;
   view(id: string, idle: number): Promise<void>;
+  userMessageID(id: string, number: number): Promise<string | undefined>;
+  finalReplyIDs?(id: string): Set<string>;
+  toolFiles: ConversationStorage['outputs']['references'];
   messages(id: string, options: MessageListOptions): Promise<MessagePage>;
   message(id: string, messageID: string): Promise<MessageRecord>;
   inbox(id: string): Promise<Array<{ delivery?: 'queue' | 'steer'; info: import('@openchamber/sdk/conversations/model').UserMessage | import('@openchamber/sdk/conversations/model').SyntheticMessage; parts: import('@openchamber/sdk/conversations/model').Part[] | null }>>;
