@@ -9,6 +9,7 @@ import { createConversationRuntime } from './conversation-runtime.js';
 import { shellMessageRecords } from '../opencode/message-shells.js';
 import { OpenCode } from '@opencode/client';
 import { createOpenCodeConversations } from './opencode-conversations.js';
+import { openCodeCheckpoint } from './opencode-checkpoint.js';
 import { createOpenCodeAdapter } from './opencode-adapter.js';
 import { createConversationCatalog } from './conversation-catalog.js';
 import { projectSession } from '@openchamber/sdk/conversations/opencode';
@@ -17,6 +18,45 @@ import { createApplicationSessions } from './sessions.js';
 import { createBackendRegistry } from './registry.js';
 import express from 'express';
 import { registerSessionFoldersRoutes } from '../session-folders/routes.js';
+
+test('OpenCode rebuilds numbered history through the compacted message and archives tool calls and images', async t => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'opencode-checkpoint-'));
+  const storage = createConversationStorage(directory);
+  t.after(async () => { storage.close(); await fs.rm(directory, { recursive: true }); });
+  const sessionID = 'ses_history';
+  const user = (id: string, text: string): MessageRecord => ({
+    info: { sessionID, id, role: 'user', time: { created: 1 } },
+    parts: [{ sessionID, messageID: id, id: 'text', type: 'text', text }],
+  });
+  const request = user('request', 'first ]]> request');
+  request.parts.push({ sessionID, messageID: 'request', id: 'image', type: 'file', mime: 'image/png', url: 'data:image/png;base64,YQ==' });
+  const owner = { sessionID, messageID: 'answer' };
+  const answer: MessageRecord = {
+    info: { sessionID, id: owner.messageID, role: 'assistant', time: { created: 2, completed: 3 }, agent: 'build', modelID: 'gpt', providerID: 'openai', finish: 'stop' },
+    parts: [
+      { ...owner, id: 'start', type: 'text', text: 'working' },
+      { ...owner, id: 'call', type: 'tool', callID: 'call', tool: 'exec_command', state: {
+        status: 'completed', input: { cmd: 'echo ' + 'x'.repeat(1800) }, output: 'private output', metadata: { exit_code: 0 }, time: { start: 2, end: 3 },
+      } },
+      { ...owner, id: 'end', type: 'text', text: 'finished' },
+    ],
+  };
+  const read = () => openCodeCheckpoint({
+    async messages(_, { cursor }) {
+      return cursor ? { items: [answer, request], cursor: {} }
+        : { items: [user('pending', 'queued'), user('latest', 'follow-up')], cursor: { next: 'older' } };
+    },
+  }, storage.outputs, sessionID, 'latest', 125);
+  const text = await read();
+  assert.match(text, /\[user 124\]\nfirst \]\]\]\]><!\[CDATA\[> request\n\[image: \d+\/\d+.png\]/);
+  assert.match(text, /working[\s\S]*exec_command[\s\S]*finished\n\[user 125\]\nfollow-up/);
+  assert.doesNotMatch(text, /queued|private output|base64|x{1024}/);
+  const call = JSON.parse(text.split('\n').find(line => line.startsWith('{"tool"')) ?? '');
+  assert.equal(call.exit_code, 0);
+  assert.equal(await fs.readFile(path.join(storage.outputs.root, call.output_file), 'utf8'), 'private output');
+  assert.equal(JSON.parse(await fs.readFile(path.join(storage.outputs.root, call.input_file), 'utf8')).cmd.length, 1805);
+  assert.equal(await read(), text);
+});
 
 for (const kind of ['ordinary', 'side chat', 'subagent'] as const) test(`${kind} forks publish their session relationship before becoming visible`, async t => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'opencode-side-chat-'));

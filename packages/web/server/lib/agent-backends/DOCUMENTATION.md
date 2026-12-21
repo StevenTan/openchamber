@@ -46,7 +46,21 @@ Markdown continues to use the shared image authorization routes.
 Each ACP MCP server entry requests `forceAllToolsEager` so the model receives all
 connected MCP tool definitions directly, including on resumed conversations.
 
-OpenCode uses its native compaction API. For Antigravity, manual and automatic
+Managed OpenCode keeps OpenAI native compaction. For manual and automatic
+compactions the bundled CLI requests the shared 30K/8K/2K history from the
+authenticated local `agent-tool/compaction-history` route. It sends the last
+covered message ID and the user count through that ID. The host pages backward
+through original messages, merges recorded tool activity and archives files.
+It skips older checkpoints, reasoning, system messages and skill bodies.
+One historical user block precedes the encrypted item in the saved replacement
+window. It replaces the trigger's retained users or the endpoint's user copies.
+When automatic compaction runs before a model call, input delivered after the
+last assistant step stays outside the remote request and the historical block.
+It follows the checkpoint with its original attachments.
+Standalone CLI sessions, other providers and plugin-supplied summaries keep
+their own retention policy.
+
+For Antigravity, manual and automatic
 compaction send `antigravity-compaction-prompt.txt` to the original ACP session.
 The host collects summary text privately and the PreToolUse hook denies tools
 during this request. The shared runtime exposes one compaction message from

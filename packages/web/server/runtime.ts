@@ -1709,7 +1709,7 @@ const bootstrapRuntime = createBootstrapRuntime({
   registerNotificationRoutes,
   registerOpenChamberRoutes,
   registerAgentToolRoutes: (app, options) => {
-    options.agentToolRuntime.registerRoutes(app, options.express);
+    agentBackendHost.registerToolRoutes(app);
     sessionLead.registerRoutes(app, options.express, options.agentToolRuntime.authorizeRequest);
   },
   express,

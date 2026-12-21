@@ -17,6 +17,7 @@ import { createToolActivity } from '../agent-tool/activity.js';
 import type { createManagedSessionKnowledgeRuntime } from '../session-knowledge/managed-runtime.js';
 import { createBackendRegistry } from './registry.js';
 import { createOpenCodeAdapter } from './opencode-adapter.js';
+import { openCodeCheckpoint } from './opencode-checkpoint.js';
 import { createAntigravityAdapter } from './antigravity-adapter.js';
 import type { BackendID } from './contracts.js';
 import { AGENT_MCP_SERVERS } from '../agent-tool/catalog.js';
@@ -147,8 +148,18 @@ export function createAgentBackendHost(options: Options) {
     backend, registry, stream, input,
     antigravitySearch: createAntigravitySearchSource(storage, backend),
     async directoryReferences(backendID?: BackendID) { await backend.ready; return storage.catalog.directoryReferences(backendID); },
-    registerRoutes(app: Application, imageGrants: Omit<Parameters<typeof registerMarkdownImageGrantRoutes>[1], 'backendRegistry'>) {
+    registerToolRoutes(app: Application) {
+      options.tools().registerRoutes(app, express);
       registerSkillCatalogRoute(app, express, { authorize: req => options.tools().authorizeRequest(req), directories: skillDirectories });
+      app.post('/api/openchamber/agent-tool/compaction-history', express.json({ limit: '16kb' }), async (req, res) => {
+        if (!options.tools().authorizeRequest(req)) return res.status(401).json({ error: 'Unauthorized' });
+        const input = z.object({ sessionID: z.string().min(1), through: z.string().min(1), userCount: z.number().int().nonnegative() }).parse(req.body);
+        const api = catalog.adapters.opencode.conversations({ fetch: conversationFetch });
+        const text = await openCodeCheckpoint(api, storage.outputs, input.sessionID, input.through, input.userCount);
+        return res.json({ text });
+      });
+    },
+    registerRoutes(app: Application, imageGrants: Omit<Parameters<typeof registerMarkdownImageGrantRoutes>[1], 'backendRegistry'>) {
       stream.registerRoutes(app);
       registerAgentBackendRoutes(app, express, backend);
       registerConversationRoutes(app, express, { ...conversations, phase: 'native' });
