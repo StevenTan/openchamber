@@ -37,8 +37,9 @@ function createCommandMcpServer(
         if (target === "script") {
           const clipped = limit === undefined ? undefined : truncateOutput(output, limit);
           scriptResult = clipped?.truncated ? { ...result, ...clipped } : result;
+          return { structuredContent: state, content: [{ type: "text" as const, text: output }] };
         }
-        const transportOnly = target === "model" && context.record && context.messageID;
+        const transportOnly = context.record && context.messageID;
         const visible = modelOutput({ ...state, output_file: output_file ?? null }, output, limit, transportOnly ? undefined : context.maxResultBytes);
         return { structuredContent: visible, content: [{ type: "text" as const, text: JSON.stringify(visible) }], _meta: { truncated: visible.truncated } };
       });

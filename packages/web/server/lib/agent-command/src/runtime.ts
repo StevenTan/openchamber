@@ -84,7 +84,7 @@ export function createCommandToolRuntime({
       input.length ?? Number.MAX_SAFE_INTEGER,
     );
     if (!result) throw new Error("Command session not found");
-    const file = result.log && await archive?.snapshot(result.log);
+    const file = result.log ? await archive?.snapshot(result.log) : (await archive?.save(result.text))?.output_file;
     const response: CommandResult = {
       status: result.isComplete ? "completed" : "running",
       session_id: String(pid),

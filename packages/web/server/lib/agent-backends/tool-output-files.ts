@@ -80,6 +80,7 @@ export function createToolOutputFiles(directory: string, index: SqliteConnection
     }
     if (part.type !== 'tool' || (part.state.status !== 'completed' && part.state.status !== 'error')) return;
     const state = part.state;
+    if (isString(state.metadata?.codeModeParent)) return;
     const activity = state.metadata?.openchamberActivityID;
     const key = isString(activity) ? activity : 'native:' + part.callID;
     const output = z.object({ output_file: z.string() }).safeParse(state.metadata?.toolOutput);
@@ -104,6 +105,7 @@ export function createToolOutputFiles(directory: string, index: SqliteConnection
     references(part: ToolPart) {
       const { sessionID, messageID, state } = part;
       if (state.status !== 'completed' && state.status !== 'error') return;
+      if (isString(state.metadata?.codeModeParent)) return;
       const activity = state.metadata?.openchamberActivityID;
       const key = isString(activity) ? activity : 'native:' + part.callID;
       const file = (slot: string) => lookup(sessionID, messageID, slot + ':' + key);

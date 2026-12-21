@@ -9,9 +9,12 @@ MCP activity records belong to the host conversation runtime for both backends.
 Tool start fixes the owning assistant message; completion updates that same part
 with its result, metadata and image attachments. Native history imports preserve
 these host-owned parts.
-The host archives complete call arguments in `.input.json` and text in
+For direct calls and the outer Code Mode script, the host archives complete
+arguments in `.input.json` and text in
 `.output.txt` under the shared [conversation archive](../agent-backends/DOCUMENTATION.md).
-Each wait has its own input and refers to the original command's growing log. `state.metadata.toolOutput` holds the absolute `output_file`
+Script children keep their input and up to 64 KiB of result text in the
+session database. A direct wait on a directly started command has its own
+input and refers to the original command's growing log. `state.metadata.toolOutput` holds the absolute `output_file`
 and `output_bytes`, its UTF-8 byte count at the time of that call. Read the file with `head` and `tail` on
 demand. An earlier snapshot ends at its recorded byte count. Older metadata
 with a path and inline preview remains readable. Files contain command streams, structured Code

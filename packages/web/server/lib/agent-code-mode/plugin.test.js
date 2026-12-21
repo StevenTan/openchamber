@@ -17,7 +17,12 @@ import { materializeCodeModePlugin } from './runtime.js';
 import { createAgentToolRuntime } from '../agent-tool/runtime.js';
 import { createTurnDiffRuntime } from '../turn-diffs/runtime.js';
 import { createConversationStorage } from '../agent-backends/conversation-storage.js';
+import { createConversationRuntime } from '../agent-backends/conversation-runtime.js';
+import { recentAntigravityContext } from '../agent-backends/antigravity-checkpoint.js';
+import { openCodeCheckpoint } from '../agent-backends/opencode-checkpoint.js';
 import { resolveOpenCodeMcpContext } from '../opencode/mcp-context.js';
+import { shellMessageRecords } from '../opencode/message-shells.js';
+import { toolHistory } from '../agent-backends/tool-history.js';
 import { createToolPermissions } from '../agent-tool/permissions.js';
 import { createOpenChamberControlService } from '../openchamber-control/service.js';
 import { createSecretFiles } from '../openchamber-control/secret-request.js';
@@ -42,14 +47,18 @@ async function fixture({ pluginOptions, events = Stream.never, maxResultBytes, .
   await turnDiffs.begin({ sessionID: 'session', turnID: 'message', directory });
   let listener;
   const recorded = new Map();
+  const live = [];
+  const conversation = createConversationRuntime(history, events => live.push(...events));
+  history.saveMessages([{ info: { id: 'message', sessionID: 'session', role: 'assistant', agent: 'build', providerID: 'test', modelID: 'test', time: { created: 1 } }, parts: [] }]);
   const activity = createToolActivity({ allocateOutput: history.outputs.allocate, changed: async (_sessionID, call) => {
+    conversation.tool(_sessionID, call, directory);
     const fetch = call.metadata?.fetchCall;
     if (fetch) recorded.set(call.id + ':' + fetch.id, structuredClone(fetch));
     recorded.set(call.id, structuredClone(call));
   } });
   const runtime = createAgentToolRuntime({ resolveMcpContext: extra => {
     const context = resolveOpenCodeMcpContext(extra);
-    return { ...context, maxResultBytes, messageID: 'message', record: activity.record(context.sessionID, context.callID, { messageID: 'message' }) };
+    return { ...context, maxResultBytes, messageID: 'message', record: activity.record(context.sessionID, context.callID, { messageID: 'message' }, extra) };
   }, crypto,
     resolveSessionDirectory: async () => directory, getActivePort: () => listener.address().port, permissions: policy,
     turnDiffs,
@@ -103,7 +112,7 @@ async function fixture({ pluginOptions, events = Stream.never, maxResultBytes, .
     await sessionHooks.get(hook)(event);
     return event;
   };
-  return { directory, client, tools, permissions, policy, skills, skillDirectories, request, toolHooks, run, invoke, sessionHooks, turnDiffs, progress, recorded, runtime, url: `http://127.0.0.1:${listener.address().port}/page` };
+  return { directory, client, tools, permissions, policy, skills, skillDirectories, request, toolHooks, run, invoke, sessionHooks, turnDiffs, progress, recorded, runtime, history, live, url: `http://127.0.0.1:${listener.address().port}/page` };
 }
 
 it('discovers execute with script paths and uses direct tools for parameter definitions', async () => {
@@ -151,26 +160,36 @@ it('runs shared MCP files and commands concurrently with structured output, prog
   expect(viewed.content).toContainEqual({ type: 'file', mime: 'image/png', uri: `data:image/png;base64,${image}` });
 });
 
-it('shares a complete UTF-8 log across command waits and pagination without replaying lines', async () => {
+it('keeps command waits and pagination in memory without archiving script children', async () => {
   const f = await fixture();
   const command = 'printf "开始"; read line; printf "%s" "$line"; printf "结束"';
   const start = JSON.parse((await f.run(`return await tools.openchamber_commands.exec_command({cmd:${JSON.stringify(command)},yield_time_ms:250,login:false});`)).output.head);
   expect(start.status).toBe('running');
-  expect(await fs.readFile(start.output_file, 'utf8')).toBe('开始');
+  expect(start.output).toBe('开始');
+  expect(start).not.toHaveProperty('output_file');
   const middle = '中😀'.repeat(1200);
   const read = async args => JSON.parse((await f.run(`return await tools.openchamber_commands.write_stdin(${JSON.stringify({ session_id: start.session_id, ...args })});`)).output.head);
   const end = await read({ chars: middle + '\n', max_output_tokens: 4, yield_time_ms: 5000 });
-  expect(end).toMatchObject({ status: 'completed', truncated: true, output_file: start.output_file });
-  const reread = await f.run(`const r = await tools.openchamber_commands.write_stdin({session_id:${JSON.stringify(start.session_id)},offset:-1}); return [r.truncated, r.output_file, r.output.length];`);
-  expect(JSON.parse(reread.output.head)).toEqual([false, start.output_file, middle.length + 4]);
-  const expected = '开始' + middle + '结束';
-  expect(await fs.readFile(start.output_file, 'utf8')).toBe(expected);
-  const [first, last] = [...f.recorded.values()].filter(call => call.namespace === 'openchamber_commands');
-  expect(first.metadata.toolOutput).toEqual({ output_file: start.output_file, output_bytes: Buffer.byteLength('开始') });
-  expect(last.metadata.toolOutput).toEqual({ output_file: start.output_file, output_bytes: Buffer.byteLength(expected) });
-  const cmd = `head -c 6 "${start.output_file}" && tail -c 6 "${start.output_file}"`;
-  const preview = await f.run(`return (await tools.openchamber_commands.exec_command({cmd:${JSON.stringify(cmd)},login:false})).output;`);
-  expect(preview.output.head).toBe('开始结束');
+  expect(end).toMatchObject({ status: 'completed', truncated: true });
+  expect(end).not.toHaveProperty('output_file');
+  const reread = await read({ offset: -1 });
+  expect(reread.output).toBe('开始' + middle + '结束');
+  expect(reread.truncated).toBe(false);
+  for (const call of f.recorded.values()) {
+    if (call.namespace === 'openchamber_commands') expect(call.metadata.toolOutput).toBeUndefined();
+  }
+  const direct = new Client({ name: 'direct-wait', version: '1' });
+  const transport = new StreamableHTTPClientTransport(new URL('/api/openchamber/command-tool/mcp', f.url), {
+    requestInit: { headers: { authorization: 'Bearer ' + process.env.OPENCHAMBER_AGENT_TOOL_TOKEN } },
+  });
+  await direct.connect(transport);
+  cleanup.push(async () => { await transport.terminateSession(); await direct.close(); });
+  const wait = await direct.callTool({
+    name: 'write_stdin', arguments: { session_id: start.session_id, offset: -1, max_output_tokens: 4 },
+    _meta: { 'ai.opencode/sessionID': 'session' },
+  });
+  expect(wait.structuredContent.truncated).toBe(true);
+  expect(await fs.readFile(wait.structuredContent.output_file, 'utf8')).toBe(reread.output);
 });
 
 it('lets JS parse long single-line JSON before applying the model preview budget', async () => {
@@ -178,9 +197,31 @@ it('lets JS parse long single-line JSON before applying the model preview budget
   await fs.writeFile(path.join(f.directory, 'large.json'), JSON.stringify({ value: '中'.repeat(1100000) }));
   const result = await f.run('const r = await tools.openchamber_commands.exec_command({cmd:"cat large.json"}); return [r.truncated, JSON.parse(r.output).value.length];');
   expect(result.output).toMatchObject({ ok: true, head: '[false,1100000]', tail: '', omitted_bytes: 0, truncated: false, output_file: expect.any(String) });
-  const command = [...f.recorded.values()].find(call => call.name === 'exec_command');
-  expect(command.result.structuredContent.omitted_bytes).toBeGreaterThan(3000000);
-  expect(Buffer.byteLength(command.result.structuredContent.head + command.result.structuredContent.tail)).toBeLessThanOrEqual(16384);
+  const child = parts => parts.find(part => part.tool === 'openchamber_commands_exec_command');
+  const full = child(f.history.message('session', 'message').parts);
+  expect(full.state.input.cmd).toBe('cat large.json');
+  expect(full.state.output).toMatch(/^\{"value":"中+\n\.\.\. output truncated for history \.\.\.\n中+"\}$/);
+  expect(Buffer.byteLength(full.state.output)).toBeLessThanOrEqual(65536);
+  expect(Buffer.byteLength(full.state.output)).toBeGreaterThan(65530);
+  expect(full.state.metadata.toolOutput).toBeUndefined();
+  expect(toolHistory(full)).toMatchObject({ status: 'success', exit_code: 0, preview: expect.any(String) });
+  const live = f.live.filter(event => event.properties.part?.id === full.id).at(-1).properties.part;
+  const page = f.history.messages('session', { partShells: true });
+  const detailed = f.history.messages('session', {});
+  expect(child(detailed.items[0].parts).state.output).toBe(full.state.output);
+  for (const part of [live, child(page.items[0].parts), child(shellMessageRecords(detailed.items)[0].parts)]) {
+    expect(part.state.output).toBe('');
+    expect(part.state.metadata.openchamberContentShell.chars).toBe(full.state.output.length);
+  }
+  const oc = await openCodeCheckpoint({ messages: async () => detailed }, f.history.outputs, 'session', 'message', 0);
+  const agy = f.history.session('session', db => recentAntigravityContext(db, 'session', f.history.outputs));
+  for (const text of [oc, agy]) {
+    const calls = Array.from(text.matchAll(/^\{"tool":"([^"]+)"/gm), match => match[1]);
+    expect(calls).toEqual(['openchamber_execute']);
+  }
+  const files = await fs.readdir(f.history.outputs.root, { recursive: true });
+  expect(files.filter(file => file.endsWith('.input.json'))).toHaveLength(1);
+  expect(files.filter(file => file.endsWith('.output.txt'))).toHaveLength(1);
 });
 
 it('caps the outer preview while allowing larger command budgets inside JS', async () => {
@@ -284,7 +325,17 @@ it('enforces shared permissions and schema constraints and preserves fetch', asy
   expect((await f.run(`return (await fetch(${JSON.stringify(f.url)})).status;`)).output.head).toBe('200');
   const requests = [...f.recorded.values()].filter(call => call.tool === 'fetch');
   expect(requests).toHaveLength(2);
-  for (const call of requests) expect(await fs.readFile(call.toolOutput.output_file, 'utf8')).toBe('FETCH_BODY');
+  const fetchParts = f.history.message('session', 'message').parts.filter(part => part.tool === 'webfetch');
+  expect(fetchParts).toHaveLength(2);
+  for (const part of fetchParts) {
+    expect(part.state.output).toBe('FETCH_BODY');
+    expect(part.state.metadata.codeModeParent).toBeTruthy();
+    expect(f.history.outputs.archive(part)).toBeUndefined();
+  }
+  for (const call of requests) {
+    expect(call.output).toBe('FETCH_BODY');
+    expect(call.toolOutput).toBeUndefined();
+  }
   expect((await f.run('return await tools.file.write({path:"missing-content"});')).output.ok).toBe(false);
   f.permissions.push({ action: 'edit', resource: '*', effect: 'deny' });
   expect((await f.run('return await tools.file.write({path:"denied",content:"x"});')).output.ok).toBe(false);

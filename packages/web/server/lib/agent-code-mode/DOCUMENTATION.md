@@ -22,8 +22,8 @@ progress, structured results and images. File MCP calls capture their changes
 through the host's shared turn-diffs runtime.
 The adapter applies this identity contract to direct calls across all shared MCP
 services. Script child calls retain the message identity and receive independent
-part IDs. Fetch requests and service calls have their own recorded activities. The fetch
-activity ID pairs its input and output in the shared conversation archive.
+part IDs. The host marks each child activity with `codeModeParent`, the
+outer call ID. This includes both service calls and fetch requests.
 
 The fetch extension adapts the upstream OpenCode implementation under this
 module's MIT license. The script's Effect scope aborts the HTTP request when the
@@ -61,10 +61,12 @@ script is cancelled, including while reading a response body. Skill filtering us
   `.openchamber/tool-output/`. Images are independent of the text budget.
 - MCP progress notifications and final metadata carry `completedTools`. Each
   service records its own activity, and fetch progress updates one fetch activity.
-  Text response bodies and fetch errors are archived separately from the
-  script result, without request or response headers.
-  Transcript parts show child activity separately; the outer part carries the
-  script and its returned output.
+  The session database keeps child inputs and at most 64 KiB of text per
+  result or error, including a gap marker between the UTF-8 head and tail.
+  Fetch records omit request and response headers. This budget applies only
+  to history. JavaScript receives the requested result before clipping.
+  Only the outer script and its result get input and output archive files.
+  Return any intermediate data that must remain available in full.
 - Scripted file changes use the original outer call identity and the same
   before/after snapshot capture as direct calls. The backend adapter supplies
   the turn's net change reference for transcript rendering.

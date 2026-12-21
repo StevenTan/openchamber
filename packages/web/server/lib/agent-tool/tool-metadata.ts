@@ -35,6 +35,7 @@ export function toolResultMetadata(namespace: string, name: string, value: Schem
     if (name === 'store' || name === 'load') return {};
     return object({ status: output.status, session_id: output.session_id, truncated: output.truncated,
       ...output.status === 'completed' && { exit_code: output.exit_code },
+      ...output.signal !== undefined && { signal: output.signal },
       ...name === 'exec_command' && { command: object(args).cmd } });
   }
   return {};

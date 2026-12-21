@@ -7,8 +7,9 @@ import type { SqliteConnection } from '../message-search/sqlite.js';
 import { migrateConversationStorage } from './conversation-storage-migration.js';
 import { createConversationIndex } from './conversation-index.js';
 import { createToolOutputFiles } from './tool-output-files.js';
-import { readPartPatches } from './conversation-patches.js';
 import { initializeMessages, messageTransaction, readMessage, readMessageInfo, readPart, replaceMessageParts, saveMessageInfo, savePart } from './conversation-messages.js';
+import { readPartPatches } from './conversation-patches.js';
+import { shellScriptPart } from '../opencode/message-shells.js';
 import type { Part } from '@openchamber/sdk/conversations/model';
 import { initializeDiffRetention, retainDiffBodies } from './diff-retention.js';
 import { initializeFileHistory, saveFileTurn, saveFileEntry, writeFileVersion, readFileTurn, readFileEntry, type FileHistoryRecord, type FileHistoryEntry } from './file-history.js';
@@ -77,7 +78,7 @@ export function createConversationStorage(dataDir: string) {
     displayPart(id: string, messageID: string, partID: string) {
       return readSession(id, db => {
         const part = readPart(db, messageID, partID);
-        return part && readPartPatches(db, part, false);
+        return part && shellScriptPart(readPartPatches(db, part, false));
       });
     },
     toolPart(id: string, messageID: string, callID: string, tool: string): Part | undefined {
@@ -113,7 +114,12 @@ export function createConversationStorage(dataDir: string) {
       const rows = readSession(id, db => db.all(`SELECT data FROM messages WHERE session_id = ? ${anchor}
         ORDER BY turn_sequence ${direction}, ordinal ${direction} LIMIT ?`,
       [id, ...position ? [id, position.id] : [], limit + 1])) ?? [];
-      const items: MessageRecord[] = rows.slice(0, limit).map(row => { const record: MessageRecord = JSON.parse(z.string().parse(row.data)); return storage.hydrate(id, record.info, false); });
+      const items: MessageRecord[] = rows.slice(0, limit).map(row => {
+        const record: MessageRecord = JSON.parse(z.string().parse(row.data));
+        const message = storage.hydrate(id, record.info, false);
+        if (input.partShells) message.parts = message.parts.map(shellScriptPart);
+        return message;
+      });
       const last = items.at(-1);
       return { items, cursor: last && rows.length > items.length ? { next: Buffer.from(JSON.stringify({ id: last.info.id, order, direction: 'next' })).toString('base64url') } : {} };
     },

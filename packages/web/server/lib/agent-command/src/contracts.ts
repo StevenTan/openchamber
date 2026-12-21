@@ -10,7 +10,7 @@ const waitTime = (value: number) =>
   z.number().int().min(0).default(value);
 const outputLimit = z.number().int().min(0).optional();
 const outputDescription =
-  `Direct calls default to ${MODEL_OUTPUT_TOKENS} tokens, capped at ${MAX_MODEL_OUTPUT_TOKENS} (4 UTF-8 bytes per token). Read head and tail, omitted_bytes counts the gap. Use output_file for the full log. Code Mode JS gets .output without this cap.`;
+  `Direct calls default to ${MODEL_OUTPUT_TOKENS} tokens, capped at ${MAX_MODEL_OUTPUT_TOKENS} (4 UTF-8 bytes per token). Read head and tail, omitted_bytes counts the gap. Use output_file for the full log of a direct command. Code Mode JS gets .output without this cap and no separate log file.`;
 export const commandInput = z
   .object({
     cmd: z.string().min(1).describe("Shell command to execute."),

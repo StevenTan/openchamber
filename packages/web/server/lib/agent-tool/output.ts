@@ -1,6 +1,16 @@
 import { createWriteStream } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
 import { finished } from 'node:stream/promises';
+import { outputPreview } from '../agent-command/src/output.js';
+
+const HISTORY_BYTES = 64 * 1024;
+const omission = '\n... output truncated for history ...\n';
+
+export function scriptHistoryOutput(text: string) {
+  if (Buffer.byteLength(text) <= HISTORY_BYTES) return text;
+  const { head, tail } = outputPreview(Buffer.from(text), HISTORY_BYTES - Buffer.byteLength(omission));
+  return head + omission + tail;
+}
 
 type OutputReference = { output_file: string; output_bytes: number };
 
@@ -31,11 +41,9 @@ export class ToolOutput {
   private reference?: OutputReference;
   private command?: CommandLog;
   private failed = false;
-  private readonly allocate: (id?: string) => string;
+  private readonly allocate: () => string;
 
-  constructor(allocate: (id?: string) => string) { this.allocate = allocate; }
-
-  child(id: string) { return new ToolOutput(() => this.allocate(id)); }
+  constructor(allocate: () => string) { this.allocate = allocate; }
 
   private unavailable() {
     this.failed = true;

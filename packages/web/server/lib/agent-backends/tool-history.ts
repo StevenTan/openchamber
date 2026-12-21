@@ -60,16 +60,17 @@ function outcome(tool: string, state: ToolPart['state']) {
     }
   }
   if (tool !== 'exec_command' && tool !== 'write_stdin') return { status: 'success' };
-  const result = structuredResult(state.output);
+  const script = isString(metadata?.codeModeParent);
+  const result = script ? undefined : structuredResult(state.output);
   if ((metadata?.status ?? result?.status) === 'running') {
     const sessionID = metadata?.session_id ?? result?.session_id;
     return { status: 'running', ...sessionID !== undefined && { session_id: sessionID } };
   }
   const code = metadata?.exit_code ?? result?.exit_code;
   const exit = code !== undefined ? { exit_code: code } : {};
-  const signal = result?.signal;
+  const signal = script ? metadata.signal : result?.signal;
   if (!signal && (code === 0 || code == null)) return { status: code === 0 ? 'success' : 'completed', ...exit };
-  const diagnostic = (isString(result?.output) ? result.output : [result?.head, result?.tail].filter(isString).join('\n')).trim();
+  const diagnostic = (script ? state.output : isString(result?.output) ? result.output : [result?.head, result?.tail].filter(isString).join('\n')).trim();
   return { status: 'failed', ...exit, ...signal !== undefined && { signal }, ...diagnostic && { diagnostic: excerpt(diagnostic) } };
 }
 

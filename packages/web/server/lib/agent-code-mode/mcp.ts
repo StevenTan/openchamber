@@ -1,4 +1,5 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { randomUUID } from 'node:crypto';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { CallToolRequestSchema, CallToolResultSchema, ListToolsRequestSchema, type Tool } from '@modelcontextprotocol/sdk/types.js';
@@ -8,6 +9,7 @@ import { createMcpRuntime } from '../agent-tool/mcp.js';
 import { modelMcpResponse, recordMcpCall, type ResolveMcpContext } from '../agent-tool/mcp-context.js';
 import type { ToolPermissions } from '../agent-tool/permissions.js';
 import { DIRECT_CONTROL_MCP_TOOLS } from '../agent-tool/control-mcp.js';
+import { scriptHistoryOutput } from '../agent-tool/output.js';
 import { scriptRuntime, scriptOutput, type ScriptTool, type ScriptCall } from './src/execution.js';
 import { fetchExtension } from './src/fetch.js';
 import fs from 'node:fs/promises';
@@ -80,13 +82,14 @@ export function createCodeModeMcpRuntime(
       const context = resolveContext(extra);
       const recorded = await recordMcpCall(context, 'openchamber', 'execute', request.params.arguments ?? {}, async (reportProgress, archive) => {
         const { 'openchamber/source': _source, 'openchamber/callID': _callID, ...inheritedMeta } = meta;
-        const nestedMeta = { ...inheritedMeta, ...context.messageID && { 'openchamber/source': { messageID: context.messageID, ...context.turnID && { turnID: context.turnID } } } };
+        const nestedMeta = { ...inheritedMeta, 'openchamber/codeModeParent': context.callID,
+          ...context.messageID && { 'openchamber/source': { messageID: context.messageID, ...context.turnID && { turnID: context.turnID } } } };
         const policy = await permissions.session(context.sessionID);
         await policy.assert({ action: 'execute', resources: ['*'], save: ['*'] }, context.signal);
         const entries = (await inventory()).filter(entry => (entry.namespace !== 'openchamber' || !DIRECT_CONTROL_MCP_TOOLS.includes(entry.tool.name)) && !policy.denied(entry.permission(entry.tool.name), '*'));
         const tools = entries.map(entry => descriptor(entry, args => Effect.tryPromise({ try: async signal => {
           const { toolSummary: _toolSummary, ...arguments_ } = object(args);
-          const result = CallToolResultSchema.parse(await entry.client.callTool({ name: entry.tool.name, arguments: arguments_, _meta: nestedMeta }, CallToolResultSchema, { signal, timeout: 43_200_000 }));
+          const result = CallToolResultSchema.parse(await entry.client.callTool({ name: entry.tool.name, arguments: arguments_, _meta: { ...nestedMeta, 'openchamber/callID': randomUUID() } }, CallToolResultSchema, { signal, timeout: 43_200_000 }));
           const text = result.content.filter(part => part.type === 'text').map(part => part.text).join('\n');
           if (result.isError) throw new Error(text);
           const value = json(result.structuredContent ?? (text || null));
@@ -100,8 +103,8 @@ export function createCodeModeMcpRuntime(
         );
         const progress = (update: { completedTools: number; fetchCall?: ScriptCall }, text?: string) => Effect.tryPromise({
           try: async () => {
-            const toolOutput = text !== undefined && update.fetchCall && await archive?.child(`host_fetch_${context.callID}_${update.fetchCall.id}`).save(text);
-            await reportProgress(object(toolOutput ? { ...update, fetchCall: { ...update.fetchCall, toolOutput } } : update));
+            await reportProgress(object(text !== undefined && update.fetchCall
+              ? { ...update, fetchCall: { ...update.fetchCall, output: scriptHistoryOutput(text) } } : update));
             if (extra._meta?.progressToken !== undefined) await extra.sendNotification({ method: 'notifications/progress', params: {
               progressToken: extra._meta.progressToken, progress: update.completedTools,
               message: JSON.stringify({ completedTools: update.completedTools }),

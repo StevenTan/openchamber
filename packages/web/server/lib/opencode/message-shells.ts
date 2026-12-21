@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { readToolEnvelope } from '../openchamber-control/tool-envelope.js';
 import { isRecord, isString } from '../shared/object-guards.js';
 import type { MessageRecord } from '@openchamber/sdk/conversations/http';
+import type { Part } from '@openchamber/sdk/conversations/model';
 
 interface ShellToolInput {
   native?: unknown;
@@ -111,11 +112,24 @@ export const shellMessagePage = <Payload>(payload: Payload, keepWhole: ReadonlyS
   return { ...payload, data: payload.data.map((message) => shellMessage(message, keepWhole)) };
 };
 
+export function shellScriptPart(part: Part): Part {
+  if (part.type !== 'tool') return part;
+  const state = part.state;
+  if ((state.status !== 'completed' && state.status !== 'error') || !isString(state.metadata?.codeModeParent)) return part;
+  const chars = (state.output?.length ?? 0) + (state.status === 'error' ? state.error.length : 0);
+  if (!chars && !(state.status === 'completed' && state.attachments?.length)) return part;
+  const metadata = { ...state.metadata, [CONTENT_SHELL_METADATA_KEY]: { chars } };
+  if (state.status === 'error') return { ...part, state: { ...state, error: '', output: '', metadata } };
+  const { attachments: _attachments, ...rest } = state;
+  return { ...part, state: { ...rest, output: '', metadata } };
+}
+
 export const shellMessageRecords = (records: MessageRecord[]): MessageRecord[] => records.map(record => ({
   ...record,
   parts: record.parts.map(part => {
     if (part.type !== 'tool' || (part.state.status !== 'completed' && part.state.status !== 'error')) return part;
     const state = part.state;
+    if (isString(state.metadata?.codeModeParent)) return shellScriptPart(part);
     const tool = shellTool({ name: part.tool, state: { ...state, content: [{ type: 'text', text: state.output ?? '' }] } }, new Set());
     const metadata = z.record(z.string(), z.json()).optional().parse(tool.state.metadata);
     const next = { ...state, output: tool.state.content[0].text, ...metadata !== undefined && { metadata } };

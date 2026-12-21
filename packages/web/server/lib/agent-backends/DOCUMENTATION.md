@@ -13,6 +13,14 @@ Forks share the files of inherited messages, even through session ID changes.
 Reverting or deleting messages releases their references. Only the last
 reference removes a file. Older logs retain their original paths.
 
+Code Mode child activities marked with `codeModeParent` stay in the session
+database with their arguments, status and up to 64 KiB of text each. Live
+events and pages requested with `partShells` defer child results to the
+single-message read on expansion. Detailed history reads and forks retain
+the stored text. Only the outer call contributes archive files and a tool
+record to the recent context. Older unmarked activities keep their existing
+archive and history behavior.
+
 For `exec_command`, `write_stdin` and Code Mode `execute`, Antigravity receives
 up to 10,000 bytes of serialized text over MCP. Larger previews carry a
 message and call reference. The PostToolUse hook reads the recorded preview

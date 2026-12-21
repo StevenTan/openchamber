@@ -117,7 +117,7 @@ export function createConversationRuntime(store: ConversationStorage, notify: (e
       const base = { sessionID, messageID: call.messageID };
       const output = call.result?.content.filter(item => item.type === 'text').map(item => item.text).join('\n') ?? '';
       const metadata = z.record(z.string(), z.json()).parse({ ...recorded?.type === 'tool' && recorded.state.status !== 'pending' && recorded.state.metadata, ...call.result?._meta, ...call.metadata, openchamberActivityID: call.id });
-      const fetchCall = z.object({ id: z.string(), input: z.record(z.string(), z.json()), toolOutput: z.record(z.string(), z.json()).optional(), status: z.enum(['running', 'completed', 'error']), time: z.object({ start: z.number(), end: z.number().optional() }) }).optional().parse(metadata.fetchCall);
+      const fetchCall = z.object({ id: z.string(), input: z.record(z.string(), z.json()), output: z.string().optional(), status: z.enum(['running', 'completed', 'error']), time: z.object({ start: z.number(), end: z.number().optional() }) }).optional().parse(metadata.fetchCall);
       delete metadata.fetchCall;
       if (call.namespace === 'openchamber' && call.name === 'execute') {
         for (const key of ['toolCalls', 'openchamberToolCalls']) {
@@ -137,10 +137,10 @@ export function createConversationRuntime(store: ConversationStorage, notify: (e
       const events: SyncEvent[] = [{ type: 'message.part.updated', properties: { sessionID, part } }];
       if (fetchCall) {
         const id = `host_fetch_${call.callID}_${fetchCall.id}`;
-        const fetchMetadata = { openchamberActivityID: id, ...fetchCall.toolOutput && { toolOutput: fetchCall.toolOutput } };
+        const fetchMetadata = { openchamberActivityID: id, codeModeParent: call.callID };
         const fetchPart: ToolPart = { ...base, id, callID: id, type: 'tool', tool: 'webfetch', state: fetchCall.status === 'error'
-          ? { status: 'error', input: fetchCall.input, error: 'Fetch failed', metadata: fetchMetadata, time: { start: fetchCall.time.start, end: z.number().parse(fetchCall.time.end) } }
-          : fetchCall.status === 'completed' ? { status: 'completed', input: fetchCall.input, output: '', metadata: fetchMetadata, time: { start: fetchCall.time.start, end: z.number().parse(fetchCall.time.end) } }
+          ? { status: 'error', input: fetchCall.input, error: fetchCall.output || 'Fetch failed', metadata: fetchMetadata, time: { start: fetchCall.time.start, end: z.number().parse(fetchCall.time.end) } }
+          : fetchCall.status === 'completed' ? { status: 'completed', input: fetchCall.input, output: fetchCall.output ?? '', metadata: fetchMetadata, time: { start: fetchCall.time.start, end: z.number().parse(fetchCall.time.end) } }
             : { status: 'running', input: fetchCall.input, metadata: fetchMetadata, time: { start: fetchCall.time.start } } };
         events.push({ type: 'message.part.updated', properties: { sessionID, part: fetchPart } });
       }

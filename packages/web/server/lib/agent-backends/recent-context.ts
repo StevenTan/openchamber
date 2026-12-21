@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url';
 import type { Part } from '@openchamber/sdk/conversations/model';
 import type { ConversationStorage } from './conversation-storage.js';
 import { archivePath, excerpt, toolHistory } from './tool-history.js';
+import { isString } from '../shared/object-guards.js';
 
 const RECENT_BYTES = 30_000 * 4;
 const DIALOGUE_BYTES = 8_000 * 4;
@@ -67,6 +68,7 @@ export function createRecentContext(sessionID: string, files: Archives, userCoun
       }
       if (part.type === 'tool') {
         if (layer !== 'recent' || (part.state.status !== 'completed' && part.state.status !== 'error')) continue;
+        if (isString(part.state.metadata?.codeModeParent)) continue;
         const call = { ...part, sessionID, messageID: id };
         if (keep(JSON.stringify(toolHistory(call, files.archive(call), files.root)))) continue;
       } else if (part.type === 'text') {

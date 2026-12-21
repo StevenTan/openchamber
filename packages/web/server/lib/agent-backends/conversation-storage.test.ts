@@ -96,6 +96,10 @@ test('forks keep only inherited tool files across rename, reopen and deletion', 
   storage.saveMessages([first, reply('source', 'later')]);
   const invoke = (messageID: string) => activity.record('source', 'call', { messageID });
   await invoke('first')('file', 'write', { content: 'first input' }, async () => ({ content: [{ type: 'text', text: '' }] }));
+  const inner = activity.record('source', 'inner', { messageID: 'first' }, {
+    _meta: { 'openchamber/codeModeParent': 'call' }, requestId: 1, signal: new AbortController().signal,
+  });
+  await inner('file', 'read', { path: 'nested' }, async () => ({ content: [{ type: 'text', text: 'inner output' }] }));
   await assert.rejects(invoke('later')('file', 'write', {}, async () => { throw new Error('failed'); }), /failed/);
   const fileFor = (id: string, messageID: string) => {
     const part = storage.message(id, messageID)?.parts[0];
@@ -118,6 +122,11 @@ test('forks keep only inherited tool files across rename, reopen and deletion', 
   storage.remove('source');
   await assert.rejects(fs.stat(later), { code: 'ENOENT' });
   storage.remove('copy');
+  const inherited = storage.messages('renamed', {}).items[0]?.parts.find(part => part.type === 'tool' && part.callID === 'inner');
+  assert.ok(inherited?.type === 'tool' && inherited.state.status === 'completed');
+  assert.deepEqual(inherited.state.input, { path: 'nested' });
+  assert.equal(inherited.state.output, 'inner output');
+  assert.equal(inherited.state.metadata?.toolOutput, undefined);
   assert.equal(await fs.readFile(shared, 'utf8'), '');
   assert.deepEqual(JSON.parse(await fs.readFile(args, 'utf8')), { content: 'first input' });
   storage.remove('renamed');
