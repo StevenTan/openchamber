@@ -119,6 +119,10 @@ A hook here owns the lifetime of what it subscribes to. Mechanics that another m
 
 ## Decisions
 
+### Why desktop Copy leaves the focused editor's clipboard intact
+
+Electron sends Copy to CodeMirror before the app menu event arrives. CodeMirror copies the full selection from its document. Reading the DOM selection again would overwrite it with only the lines rendered around the viewport.
+
 ### Why the chat timeline uses gesture generations and not timer windows
 
 Timer windows had to infer whether a scroll write came from the hook or the user. A generation counter records the user's gesture directly, so in-flight automatic movement can abort on its next frame. This removed the guard, settle and entry-stick timers.

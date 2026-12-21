@@ -198,6 +198,7 @@ export function useFileEditorExtensions({ editor, fileComments, fileLanguage, mo
     }
     const diffColors = currentTheme.colors.syntax.highlights;
     extensions.push(
+      EditorView.contentAttributes.of({ tabindex: '0' }),
       gitChangeGutter({
         added: diffColors?.diffAdded ?? currentTheme.colors.status.success,
         modified: diffColors?.diffModified ?? currentTheme.colors.status.info,

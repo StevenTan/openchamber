@@ -72,6 +72,12 @@ functions.
 
 ## Decisions
 
+### Why read-only source files take focus
+
+CodeMirror disables content editing in read-only files. An explicit tab index
+keeps the source focusable so Select All reaches the editor and selects the
+file without the surrounding page or line numbers.
+
 ### Why render functions preserve the element tree
 
 The viewer and the phone's tree panel are render functions.

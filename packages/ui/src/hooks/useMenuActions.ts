@@ -254,6 +254,7 @@ export const useMenuActions = (
           break;
 
         case 'copy': {
+          if (document.activeElement?.matches('.cm-content')) break;
           const copyEvent = new Event('openchamber:copy', { cancelable: true });
           const wasHandled = !window.dispatchEvent(copyEvent);
           if (!wasHandled) {
