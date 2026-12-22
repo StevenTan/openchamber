@@ -394,8 +394,9 @@ test('ACP sessions retain streamed history and admit an async answer during a ru
   const catalogRecords = (await fs.readFile(path.join(directory, 'agent-backends/antigravity/profile/prompts.jsonl'), 'utf8')).trim().split('\n').map(line => JSON.parse(line));
   assert.deepEqual(catalogRecords.at(-1)?.prompt, [{ type: 'text', text: 'skill catalog' }]);
   const skillText = catalogRecords.at(-2)?.prompt[0].text;
-  assert.ok(skillText?.includes(skillFile));
-  assert.ok(skillText?.includes('NATIVE_HOST_SKILL'));
+  assert.ok(skillText?.includes(JSON.stringify(path.dirname(path.dirname(skillFile)))));
+  assert.ok(skillText?.includes('["native-host-skill","NATIVE_HOST_SKILL"]'));
+  assert.ok(skillText?.includes(JSON.stringify(projectOpenCodeSkill)));
   assert.ok(!skillText?.includes('MANAGED_OPENCODE_SKILL'));
   assert.ok(skillText?.includes('PROJECT_OPENCODE_SKILL'));
   assert.ok(skillText?.includes('SHARED_BUNDLED_SKILL'));
@@ -408,7 +409,7 @@ test('ACP sessions retain streamed history and admit an async answer during a ru
   const ruleRequest = (await fs.readFile(path.join(directory, 'agent-backends/antigravity/profile/prompts.jsonl'), 'utf8')).trim().split('\n').map(line => JSON.parse(line)).at(-1);
   assert.equal(ruleRequest.system, undefined);
   const ruleText = ruleRequest.prompt[0].text;
-  assert.ok(!ruleText.includes(skillFile));
+  assert.ok(!ruleText.includes('NATIVE_HOST_SKILL'));
   assert.ok(ruleText.includes('GLOBAL_RULE_UPDATED'));
   assert.ok(!ruleText.includes('GLOBAL_RULE_FIRST'));
   assert.ok(ruleText?.includes('NATIVE_HOST_AGENT_RULE'));

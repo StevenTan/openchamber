@@ -76,7 +76,8 @@ script is cancelled, including while reading a response body. Skill filtering us
 ## Skill policy
 
 Managed agents use the shared host skill discovery. Context, compaction and
-transient generation list file-backed skills with absolute paths, preserving
+transient generation use the [shared catalog](../agent-backends/DOCUMENTATION.md)
+with absolute roots and explicit paths for exceptions, preserving
 permissions and automatic-invocation settings. Models read skills through shell
 commands. The native skill tool stays outside the model tool list. Explicit user
 skill attachments remain user-provided context.
@@ -89,7 +90,8 @@ The execution service builds its JavaScript catalog from the registered MCP
 services. The catalog lives on the `code` input because OpenCode's Claude
 Agent provider limits top-level tool descriptions to 2048 characters.
 Command and file signatures use TypeScript notation generated from the MCP
-schemas. Field comments carry descriptions, defaults and limits. Commands
+schemas. Field comments carry descriptions, defaults and limits, omitting
+JavaScript's implicit safe integer bounds. Commands
 share `CommandResult`, and session storage uses the recursive `Json` type.
 An undeclared result appears as `unknown`. Scripts still run as JavaScript.
 Browser tools and

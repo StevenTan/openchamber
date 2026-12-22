@@ -19,8 +19,8 @@ function objectType(schema: Tool['inputSchema']) {
     if (!hasProperties(field)) return `${key}: unknown`;
     const notes = [
       field.type === 'integer' && 'int',
-      field.minimum !== undefined && `min ${field.minimum}`,
-      field.maximum !== undefined && `max ${field.maximum}`,
+      field.minimum !== undefined && field.minimum !== Number.MIN_SAFE_INTEGER && `min ${field.minimum}`,
+      field.maximum !== undefined && field.maximum !== Number.MAX_SAFE_INTEGER && `max ${field.maximum}`,
       field.minLength !== undefined && `minLength ${field.minLength}`,
       field.default !== undefined && `default ${JSON.stringify(field.default)}`,
       field.description,

@@ -27,10 +27,28 @@ export async function listConversationSkills(directory: string, additionalDirect
 }
 
 export function conversationSkillGuidance(skills: Awaited<ReturnType<typeof listConversationSkills>>) {
+  const roots = new Map<string, typeof skills>();
+  for (const skill of skills) {
+    if (!skill.enabled || !skill.autoinvoke) continue;
+    const root = path.dirname(path.dirname(skill.path));
+    const group = roots.get(root);
+    if (group) group.push(skill);
+    else roots.set(root, [skill]);
+  }
+  const catalog: Record<string, string[][]> = {};
+  for (const [root, group] of roots) {
+    for (const { name, description, path: file } of group) {
+      if (group.length > 1 && file === path.join(root, name, 'SKILL.md')) {
+        (catalog[root] ??= []).push([name, description]);
+      } else {
+        (catalog.files ??= []).push([name, description, file]);
+      }
+    }
+  }
   return [
-    'Skills provide specialized instructions and workflows. When a task matches a skill description, read its SKILL.md with a shell command and follow its instructions. Resolve supporting files relative to that skill directory. When the user names a skill, use that skill.',
-    'Available skills (name, description, absolute SKILL.md path):',
-    JSON.stringify(skills.filter(skill => skill.enabled && skill.autoinvoke).map(({ name, description, path }) => ({ name, description, path }))),
+    'Use skills named by the user or matching the task. Read SKILL.md with a shell command unless already attached. Follow it and resolve references relative to its directory.',
+    'Available skills by absolute root. Each [name,description] means <root>/<name>/SKILL.md. Under "files" use [name,description,absolute path] directly.',
+    JSON.stringify(catalog),
   ].join('\n');
 }
 

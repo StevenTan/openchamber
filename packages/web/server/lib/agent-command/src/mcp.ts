@@ -22,10 +22,11 @@ function createCommandMcpServer(
   const server = new McpServer({ name: "openchamber-commands", version: "1.0.0" });
   for (const name of ["exec_command", "write_stdin", "clock_sleep", "store", "load"] as const) {
     const definition = commandTools[name];
+    const scriptCommand = target === "script" && "scriptInput" in definition;
     server.registerTool(name, {
       description: definition.description,
-      inputSchema: definition.input,
-      outputSchema: target === "script" && (name === "exec_command" || name === "write_stdin") ? scriptCommandOutput : definition.output,
+      inputSchema: scriptCommand ? definition.scriptInput : definition.input,
+      outputSchema: scriptCommand ? scriptCommandOutput : definition.output,
     }, async (input: CommandArguments, extra: RequestHandlerExtra<ServerRequest, ServerNotification>): Promise<CallToolResult> => {
       const context = resolveContext(extra);
       let scriptResult: CommandResult | undefined;

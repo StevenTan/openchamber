@@ -10,68 +10,53 @@ export const COMMAND_MCP_SERVER = AGENT_MCP_SERVERS.commands.name;
 const waitTime = (value: number) =>
   z.number().int().min(0).default(value);
 const outputLimit = z.number().int().min(0).optional();
-const outputDescription =
-  `Direct calls default to ${MODEL_OUTPUT_TOKENS} tokens, capped at ${MAX_MODEL_OUTPUT_TOKENS} (4 UTF-8 bytes per token). Read head and tail, omitted_bytes counts the gap. Use output_file for the full log of a direct command. Code Mode JS gets .output without this cap and no separate log file.`;
+const modelOutputLimit = outputLimit.describe(
+  `Default ${MODEL_OUTPUT_TOKENS}, maximum ${MAX_MODEL_OUTPUT_TOKENS} tokens (4 UTF-8 bytes each). Read head and tail, omitted_bytes counts the gap. See output_file for the full log.`,
+);
+const scriptOutputLimit = outputLimit.describe("Optional .output cap (4 UTF-8 bytes/token). Default unlimited, no separate log.");
 export const commandInput = z
   .object({
-    cmd: z.string().min(1).describe("Shell command to execute."),
-    workdir: z
-      .string()
-      .optional()
-      .describe(
-        "Working directory for the command. Defaults to the session's working directory.",
-      ),
+    cmd: z.string().min(1),
+    workdir: z.string().optional().describe("Defaults to the session directory."),
     yield_time_ms: waitTime(10000).describe(
-      "Collect output until completion or this wait ends. Defaults to 10000 ms; effective range is 250-30000 ms, or 10000-30000 ms on Windows. Running commands continue after this wait.",
+      "Wait for exit (250-30000 ms, Windows minimum 10000). A running process continues after the wait.",
     ),
-    max_output_tokens: outputLimit.describe(outputDescription),
-    login: z
-      .boolean()
-      .default(true)
-      .describe(
-        "True starts a login shell when supported; false disables login mode. Defaults to true.",
-      ),
+    max_output_tokens: modelOutputLimit,
+    login: z.boolean().default(true).describe("Use a login shell when supported."),
     tty: z
       .boolean()
       .default(false)
-      .describe("Set true at launch for programs that require a terminal. Defaults to false: stdin, stdout and stderr use pipes, and write_stdin can supply input. This mode is fixed for the session."),
-    shell: z.string().min(1).optional().describe("Shell binary to launch. Defaults to the user's default shell."),
+      .describe("With pipes, write_stdin can supply input and EOF."),
+    shell: z.string().min(1).optional().describe("Defaults to the user's shell."),
   })
   .strict();
 export const stdinInput = z
   .object({
-    session_id: z
-      .string()
-      .min(1)
-      .describe(
-        "Session identifier returned by exec_command. Running sessions accept input and waits; completed sessions remain available for retained-output reads.",
-      ),
+    session_id: z.string().min(1).describe("From exec_command."),
     chars: z
       .string()
       .default("")
       .describe(
-        "Characters to write to command stdin. Input is sent verbatim; include a newline to submit a line. Ctrl+C (U+0003) interrupts commands in either mode. Defaults to empty, which waits without writing unless close_stdin is true.",
+        "Verbatim input. Include newline to submit a line. Ctrl+C (U+0003) interrupts pipes or PTY.",
       ),
-    close_stdin: z.boolean().default(false).describe("Close a pipe session's stdin after sending chars, delivering EOF. Combine with the final input in one call, or use empty chars to send only EOF. Applies to tty: false sessions; PTY input uses terminal control characters."),
+    close_stdin: z.boolean().default(false).describe("Pipes only. Send EOF after chars or alone. Use terminal controls for PTY."),
     yield_time_ms: z.number().int().min(0).optional().describe(
-      `Collect output until completion or this wait ends. Writes and EOF default to 250 ms (250-30000 ms). Empty waits default to 5000 ms (5000-${MAX_EMPTY_WAIT_MS} ms). Output chunks do not end the wait. Absolute and tail reads return immediately.`,
+      `Wait for exit, ignoring output chunks. Writes/EOF 250-30000 ms, empty waits 5000-${MAX_EMPTY_WAIT_MS} ms. Defaults to each minimum. Nonzero offsets read immediately.`,
     ),
-    max_output_tokens: outputLimit.describe(outputDescription),
+    max_output_tokens: modelOutputLimit,
     offset: z
       .number()
       .int()
       .optional()
       .describe(
-        "Line offset in retained output. Omit or use 0 to continue from the previous read; positive offsets are absolute within the retained buffer, and negative offsets count from the end.",
+        "Retained lines. Omit or 0 to continue, positive absolute, negative from end.",
       ),
     length: z
       .number()
       .int()
       .min(1)
       .optional()
-      .describe(
-        "Maximum number of output lines to read. Omit to select all available unread lines. The response also applies max_output_tokens.",
-      ),
+      .describe("Line limit. Omit for all available lines."),
   })
   .strict();
 
@@ -99,13 +84,15 @@ export const scriptCommandOutput = commandState.extend({
 
 export const commandTools = {
   exec_command: {
-    description: "Runs a command with stdin, stdout and stderr pipes by default. Use write_stdin to send input; send EOF with close_stdin when the program needs the end of its input. Set tty: true at launch for programs that require a terminal. The session mode is fixed at launch. Collects output until the wait ends or the process exits, returning a session ID for continuation. When status is running, continue with write_stdin using the returned session_id. Completed commands retain their session_id for output inspection; status and exit_code report completion.",
+    description: "Run a shell command with pipes. Set tty: true at launch for a terminal. If status is running, continue with write_stdin using session_id.",
     input: commandInput,
+    scriptInput: commandInput.extend({ max_output_tokens: scriptOutputLimit }),
     output: commandOutput,
   },
   write_stdin: {
-    description: "Writes characters to an existing command session and returns recent output. Pipe sessions accept ordinary input and close_stdin: true sends EOF after the supplied chars, so final input and EOF need one call. Empty chars without close_stdin waits without writing. Ctrl+C interrupts either mode. The session mode is fixed at launch. Use status to check completion; completed sessions remain readable through offset and length.",
+    description: "Send input or wait with empty chars and no EOF. The session mode is fixed at launch. Read retained output even after completion.",
     input: stdinInput,
+    scriptInput: stdinInput.extend({ max_output_tokens: scriptOutputLimit }),
     output: commandOutput,
   },
   clock_sleep: {

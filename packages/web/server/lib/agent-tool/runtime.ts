@@ -314,26 +314,23 @@ const IMAGE_PARAMETER_PROPERTIES = {
 const OPENCODE_TEMP_DIRECTORY = path.join(os.tmpdir(), 'opencode');
 
 const RENDER_PAGE_HTML_DESCRIPTION = [
-  `One self-contained HTML document, at most ${RENDER_PAGE_MAX_HTML_LENGTH} characters, with inline <style> and <script>. Never data: a chart, table or comparison is an openui-lang block in your reply. Remote scripts and stylesheets do not load in every client, so draw with inline SVG or your own script.`,
-  "Layout: fluid width, as wide as the reply column (about 720px on desktop, 360px on phones), no horizontal padding on the outermost element, nothing wider; stack or wrap, and give a wide table its own overflow-x:auto box. The frame takes the page's height, so keep it short, give drawings fixed pixel heights, and never use 100vh or height:100% on html or body.",
-  "Ready classes in the app's look, so these need no CSS of your own: .oc-box (a box; a box inside it steps up a tone), .oc-muted (secondary text), .oc-table on a div around a <table> (scrolls sideways when wide), .oc-num (tabular figures, end-aligned), .oc-badge with optional data-tone=\"success|warning|error|info\", .oc-dot (a legend dot) and .oc-bar (a horizontal bar) colored by --color (default --chart-1), the bar as long as --value (a percentage), .oc-field (a <label> around its text and control), .oc-input on an input, select or textarea, .oc-switch on a checkbox, .oc-segmented around <button>s (aria-pressed=\"true\" on the chosen one; also tabs). A line only where it means something, such as a divider between sections.",
-  "Theme variables on :root, updated live on a theme switch: --background, --foreground, --muted, --muted-foreground, --card, --card-foreground, --border, --primary, --primary-foreground, --destructive, --warning, --success, --info, --code-background, --code-foreground, --chart-1 to --chart-6 (series), --radius, --font-sans, --font-mono. A base stylesheet already sets text color, font and size; the root font size is the chat's text size and follows the user's interface size, so size text in rem or em, not px. A page with its own colors, such as a mockup of the user's project, sets a color on all its text and gives itself a background: text without a color takes the theme's, and without a background the page shows the chat's.",
-  "Scripts may add tooltips, tabs, toggles, sorting. On a phone a tap shows a hover tooltip, so keep tooltips and popups inside the page and flip them near an edge.",
-  `Images: https, data:, or local PNG, JPEG, GIF or WebP files named by complete absolute paths in src, CSS url() or quoted script strings. The renderer finds and inlines these paths before the page runs, so do not build paths from directory and filename fragments. To switch images, put each full path in a script string and assign the selected value to img.src, for example: const images = { a: '/absolute/path/a.png', b: '/absolute/path/b.png' }; image.src = images[key]. Each file can be 10 MB; all images together can be ${RENDER_PAGE_IMAGE_BUDGET_BYTES / (1024 * 1024)} MB per page. The result names any that do not show. Save a screenshot for a page in ${OPENCODE_TEMP_DIRECTORY}. The chat reads each file every time it draws the page, so never delete or move an image a page shows.`,
-  "The page is sandboxed: no access to OpenChamber, the network session or local files; links open in the user's browser.",
+  `Self-contained HTML, max ${RENDER_PAGE_MAX_HTML_LENGTH} characters. Inline CSS, JS and SVG. Remote scripts/styles may fail. Sandboxed without OpenChamber, session or file access. Links open in the browser.`,
+  "Fit the reply (~360px mobile, 720px desktop). Wrap or stack, no outer horizontal padding. Frame follows content height. Keep short, use fixed px drawing heights, avoid 100vh and html/body height:100%. Keep popups inside, flip at edges. Taps reveal hover tooltips.",
+  'Built-ins: .oc-box (nest for tonal contrast), .oc-muted, div.oc-table (scroll wide tables), .oc-num (end-aligned tabular figures), .oc-badge[data-tone="success|warning|error|info"], .oc-dot and .oc-bar (--color defaults to --chart-1, --value sets bar width in %), label.oc-field around text and control, .oc-input for input/select/textarea, .oc-switch checkbox, .oc-segmented around buttons or tabs (aria-pressed="true" when selected). Reserve lines for meaningful dividers.',
+  "Live :root theme: --background, --foreground, --muted, --muted-foreground, --card, --card-foreground, --border, --primary, --primary-foreground, --destructive, --warning, --success, --info, --code-background, --code-foreground, --chart-1 through --chart-6, --radius, --font-sans, --font-mono. Inherit chat text styles, size in rem/em. Custom palettes must set both text and background.",
+  `Images: https, data: or local PNG/JPEG/GIF/WebP up to 10 MB each, ${RENDER_PAGE_IMAGE_BUDGET_BYTES / (1024 * 1024)} MB total. Use literal absolute paths in src, CSS url() or quoted JS strings. Inlining precedes execution. For image.src = images[key] use complete path literals in images, do not build paths from directory and filename fragments. Check results for missing images. Save screenshots in ${OPENCODE_TEMP_DIRECTORY}. Never move or delete displayed files, each redraw rereads them.`,
 ].join(' ');
 
 const RENDER_PAGE_AWAIT_DESCRIPTION = [
-  "Wait for the user to choose, fill in fields, or both, on the page. With ui, the form adds its own Send button; add a Button only when the choice is between actions, and any Button sends the whole form. With html, give it one button whose click calls openchamber.submit(data, summary): data is the JSON your next step needs, summary the choice in a few words of the user's language, shown under the page. submit works only from a click on a waiting page and returns a promise; disable the button once it resolves.",
-  "The call returns summary and data, or answered: false when the user declined or wrote in the chat instead; the note says which and what to do. In an agent-owned session without user interaction, ask in text in your final answer.",
-  "Reloaded, the page gets openchamber.answer set to its data, to show the choice. Base classes: .oc-options (a grid), .oc-option on a <button> (aria-pressed=\"true\" when chosen), .oc-button (the send button; data-variant=\"outline\" for a secondary action, \"destructive\" for a dangerous one).",
+  "Wait for an answer. UI adds Send. Add Buttons only for alternative actions, each submits all fields. In HTML use one button calling openchamber.submit(data, summary) on click while waiting. Pass JSON and a short visible summary in the user's language. Disable on promise resolution.",
+  "Returns summary and data, or answered:false with a note explaining a decline or chat reply and next steps. Without user interaction ask in final text. On reload openchamber.answer holds the submitted data.",
+  'Classes: .oc-options grid, button.oc-option (aria-pressed="true" when chosen), .oc-button (data-variant="outline" or "destructive" for secondary or dangerous actions).',
 ].join(' ');
 
 const RENDER_PAGE_LATER_DESCRIPTION = [
-  "Instead of awaitAnswer, for a decision the rest of your task does not wait on: the call returns at once and the page stays open, across restarts, until the user answers or declines.",
-  "The VS Code extension shows such a page without answer controls, and inside an isolated space or an agent-owned session without user interaction the call is refused; there, ask in text.",
-  "Their answer reaches you later as a message in this session, with the page's title and what it asked, their summary and data: during your turn or as a new turn. Build the page as awaitAnswer's description says; a message the user writes meanwhile does not close it.",
-  "What it asked is the page's static text, at most 2,000 characters, so write the question itself in the HTML, near the top, not with a script; the message says when it holds only part of the page.",
+  "Mutually exclusive with awaitAnswer. Same controls, immediate return. Remains open across restarts and chat messages until answered or declined.",
+  "VS Code lacks answer controls. Calls fail in an isolated space or agent-owned session without user interaction. If working there, ask in text.",
+  "Answers arrive in this session during the turn or in a new one with title, summary, data and up to 2000 characters of static page text marked if truncated. Put the question near the top in HTML, not with a script.",
 ].join(' ');
 
 const RENDER_PARAMETER_PROPERTIES = {
@@ -398,11 +395,9 @@ const KNOWLEDGE_TOOL_DESCRIPTION = "The project's Notes, Todos and Plans, shown 
 
 const NOTIFY_TOOL_DESCRIPTION = "Notify the user outside the chat: when long work finishes and they have likely stepped away, when you are blocked on them, or when they asked to be told. Routine progress and what your reply already says stay in the chat.";
 
-const RENDER_TOOL_DESCRIPTION = "Draw a finished HTML page inline in the chat, above your reply, or ask the user to choose on one (awaitAnswer). "
-  + "Never for data: tables, charts, comparisons, steps and flows are openui-lang UI blocks in your reply, even when the user asks to see them. "
-  + "A choice that sets the direction of the work: send ui with awaitAnswer; the form adds a note field for the user's conditions. A decision the rest of the task does not wait on: answerLater instead, and keep working. html is for mockups and custom drawings. "
-  + "The page is part of your reply and sits on the chat's background: leave html, body and the outermost element without a background, add no outer card, border or banner title, and set boxes apart by tone. Style with the theme variables listed under html. "
-  + "How to write a page is in the descriptions of the ui and html parameters, how to ask on one in awaitAnswer's and answerLater's; there is no read action.";
+const RENDER_TOOL_DESCRIPTION = "Draw one inline page above your reply. Use html for mockups or custom drawings, ui for decisions. Keep data, charts, comparisons, steps and flows in openui-lang reply blocks. "
+  + "Use awaitAnswer for blocking choices or answerLater to keep working. No read action. "
+  + "Match the chat theme. Leave html, body and the outer wrapper transparent, add no outer card, border or banner title. Separate boxes by tone.";
 
 const RENDER_TOOL_SHARE_SENTENCE = " share sends the page to other people.";
 

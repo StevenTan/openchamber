@@ -414,8 +414,10 @@ worker; removing a released session uses the stored record directly.
   path and directory scope. The host owns this injection because the custom
   agent excludes default prompt components. OpenCode loads its rules natively.
 - File-backed skills use the host's filesystem discovery and configured skill
-  directories for both backends. Models receive names, descriptions and absolute
-  `SKILL.md` paths, and read matching skills through shell commands. Skill
+  directories for both backends. The catalog groups `[name,description]` pairs
+  by absolute root for `<root>/<name>/SKILL.md`. Single files and paths that
+  differ from that pattern carry their full path under `files`. Models read
+  matching skills through shell commands. Skill
   switches and automatic-invocation settings filter that catalog. Explicit skill
   selections attach the file content and directory as conversation context.
   Antigravity uses an empty native skill list with default customizations

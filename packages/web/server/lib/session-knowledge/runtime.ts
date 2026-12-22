@@ -92,15 +92,9 @@ export const directToolsGuidance = (names: string[]) => (names.length === 1
   ? `${names[0]} is a direct tool call: never call it from inside a Code Mode execute script, where it does not exist.`
   : `${names.join(', ')} are direct tool calls: never call them from inside a Code Mode execute script, where they do not exist.`);
 
-export const RENDER_PAGE_GUIDANCE = "The openchamber_render tool draws an HTML page inline in the chat, above your reply."
-  + " Use it for what UI blocks cannot show: how something looks (a proposed interface change, before and after, layout options),"
-  + " or a custom drawing the block components do not cover. Never for data: charts, tables and comparisons are UI blocks, even when the user asks to see them."
-  + " At most one page per answer."
-  + " A mockup of the user's own project takes its look from that project's code (theme tokens, CSS variables, styles), not from OpenChamber's theme."
-  + " Draw a page that only shows right before your final reply, and keep the reply to what the page does not show."
-  + " A choice that sets the direction of the work goes through ui with awaitAnswer (see UI blocks);"
-  + " a choice between visual designs, through an html page with awaitAnswer."
-  + " When the rest of the task does not wait on the choice, send answerLater instead of awaitAnswer and keep working: the answer arrives later as a message.";
+export const RENDER_PAGE_GUIDANCE = "Use openchamber_render for mockups and custom drawings beyond UI blocks. Match project mockups to the project's own CSS and theme."
+  + " For visual choices use html with awaitAnswer. For nonblocking decisions use answerLater and continue working."
+  + " Render at most one page per answer. Show display-only pages just before the final reply and avoid repeating their content.";
 
 const buildMemoryBlock = ({ global, project, enabled = false, complete = false }: MemoryIndex) => {
   if (global.length === 0 && project.length === 0) {

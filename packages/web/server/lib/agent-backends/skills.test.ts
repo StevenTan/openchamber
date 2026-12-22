@@ -9,14 +9,16 @@ test('file skills use configured roots and automatic invocation settings', async
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'conversation-skills-'));
   t.after(() => fs.rm(directory, { recursive: true, force: true }));
   const roots = path.join(directory, 'managed');
-  const write = async (root: string, name: string, description: string, flags = '') => {
-    const file = path.join(root, name, 'SKILL.md');
+  const write = async (root: string, name: string, description: string, flags = '', folder = name) => {
+    const file = path.join(root, folder, 'SKILL.md');
     await fs.mkdir(path.dirname(file), { recursive: true });
     await fs.writeFile(file, `---\nname: ${name}\ndescription: ${description}\n${flags}---\nSKILL_BODY`);
     return file;
   };
   const local = await write(path.join(directory, '.agents', 'skills'), 'oc-skill-test', 'PROJECT_DESCRIPTION');
   await write(roots, 'oc-managed-test', 'MANAGED_DESCRIPTION');
+  await write(roots, 'oc-another-test', 'SECOND_DESCRIPTION');
+  const alias = await write(roots, 'oc-alias-test', 'ALIAS_DESCRIPTION', '', 'alias-directory');
   await write(roots, 'oc-explicit-test', 'EXPLICIT_DESCRIPTION', 'disable-model-invocation: true\n');
   await write(roots, 'oc-disabled-test', 'DISABLED_DESCRIPTION');
   const configured = path.join(directory, 'configured-skills');
@@ -29,9 +31,11 @@ test('file skills use configured roots and automatic invocation settings', async
   t.after(() => { if (previous === undefined) delete process.env.OPENCODE_CONFIG; else process.env.OPENCODE_CONFIG = previous; });
   const skills = await listConversationSkills(directory, [roots]);
   const guidance = conversationSkillGuidance(skills);
-  assert.ok(guidance.includes(local));
-  assert.ok(guidance.includes(configuredFile));
-  assert.ok(guidance.includes('MANAGED_DESCRIPTION'));
+  const catalog = JSON.parse(guidance.split('\n').at(-1) ?? '');
+  assert.deepEqual(catalog[roots].sort(), [['oc-another-test', 'SECOND_DESCRIPTION'], ['oc-managed-test', 'MANAGED_DESCRIPTION']]);
+  assert.ok(catalog.files.some(([, , file]: string[]) => file === local));
+  assert.ok(catalog.files.some(([, , file]: string[]) => file === configuredFile));
+  assert.ok(catalog.files.some(([name, , file]: string[]) => name === 'oc-alias-test' && file === alias));
   assert.ok(!guidance.includes('EXPLICIT_DESCRIPTION'));
   assert.ok(!guidance.includes('DISABLED_DESCRIPTION'));
   const selected = resolveConversationSkills(skills, ['oc-skill-test', 'oc-skill-test', 'oc-explicit-test', 'missing']);
