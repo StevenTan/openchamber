@@ -23,16 +23,17 @@ const modelPreview = z.looseObject({
   head: z.string(), tail: z.string(), omitted_bytes: z.number(), output_file: z.string().nullable(),
 });
 
-export function modelMcpResponse(context: McpCallContext, result: CallToolResult): CallToolResult {
+export type TransportPreview = (reference: { messageID: string; callID: string }, maxBytes: number) => NonNullable<CallToolResult['structuredContent']>;
+
+export function modelMcpResponse(context: McpCallContext, result: CallToolResult, render?: TransportPreview): CallToolResult {
   const first = result.content[0];
   const value = result.structuredContent;
   if (!context.maxResultBytes || !context.record || !context.messageID || !value ||
       first?.type !== 'text' || Buffer.byteLength(first.text) <= context.maxResultBytes) return result;
   const { head, tail, ...fields } = modelPreview.parse(value);
-  const preview = modelOutput({
-    ...fields, truncated: true,
-    openchamberPreview: { messageID: context.messageID, callID: context.callID },
-  }, head + tail, MAX_MODEL_OUTPUT_TOKENS, context.maxResultBytes);
+  const openchamberPreview = { messageID: context.messageID, callID: context.callID };
+  const preview = render ? render(openchamberPreview, context.maxResultBytes)
+    : modelOutput({ ...fields, truncated: true, openchamberPreview }, head + tail, MAX_MODEL_OUTPUT_TOKENS, context.maxResultBytes);
   return { ...result, structuredContent: preview, content: [{ type: 'text', text: JSON.stringify(preview) }, ...result.content.slice(1)] };
 }
 

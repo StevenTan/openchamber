@@ -152,23 +152,28 @@ export default {
       const decoded = Schema.decodeUnknownOption(skillInput)(event.input);
       if (Option.isSome(decoded)) yield* assertFileSkill(ctx.skill, decoded.value.id);
     }));
-    for (const name of ['context', 'compaction', 'generate'] as const) yield* ctx.session.hook(name, event => Effect.gen(function* () {
+    const legacyGuidance = (event: Request) => Effect.gen(function* () {
       const [session, agent] = yield* Effect.all([
         ctx.session.get({ sessionID: event.sessionID }), ctx.agent.get({ agentID: event.agent }),
       ], { concurrency: 'unbounded' });
       const rules = [...agent.data.permissions, ...session.permissions ?? []];
-      const guidance = yield* Effect.promise(async () => {
+      return yield* Effect.promise(async () => {
         const response = await fetch(new URL('/api/openchamber/skills', endpoint), { method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify({ directory: ctx.location.directory, rules }) });
         if (!response.ok) throw new Error(`Skill catalog request failed: ${response.status}`);
         return Schema.decodeUnknownSync(Schema.Struct({ text: Schema.String }))(await response.json()).text;
       });
+    });
+    for (const name of ['context', 'compaction', 'generate'] as const) yield* ctx.session.hook(name, event => Effect.gen(function* () {
       delete event.tools.execute;
       delete event.tools.skill;
       for (const name of scriptOnly) delete event.tools[name];
       for (const part of event.system) {
         const sources = part.metadata?.experimental?.instructions;
         if (!sources) continue;
-        const instructions = sources.filter(source => source.key !== 'core/codemode').map(source => source.key === 'core/skill-guidance' ? { ...source, text: guidance } : source);
+        const instructions = sources.filter(source => source.key !== 'core/codemode');
+        const legacyKey = 'core/skill-guidance';
+        const legacy = instructions.findIndex(source => source.key === legacyKey);
+        if (legacy !== -1) instructions[legacy] = { key: legacyKey, text: yield* legacyGuidance(event) };
         part.metadata = { ...part.metadata, experimental: { ...part.metadata?.experimental, instructions } };
         part.text = instructions.map(source => source.text).join('\n\n');
       }

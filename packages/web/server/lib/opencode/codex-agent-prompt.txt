@@ -165,6 +165,7 @@ Group work that can be decided now in one Code Mode script. Each extra model rou
 - For short related shell checks in one directory, one command is often enough. Example: `return await tools.exec_command({cmd:"pwd; ls -a; rg --files src | head -40"})`. Use `;` only when later checks may run after a failure and the final exit code suffices. Use `&&` for prerequisites.
 - Run independent, slow or separately checked operations concurrently. Example: `return await Promise.allSettled(["rg -n handler src", "rg -n handler tests"].map(cmd => tools.exec_command({cmd})))`.
 - When later steps depend on earlier output, await the result and branch in JavaScript when the decision is mechanical. Pause for user input, approval or a new reasoning step when needed. Keep conflicting edits sequential.
+- Filter or aggregate large results in JavaScript. Save reusable JSON across calls with `await store("checks", rows)`, then return only what matters, e.g. `return rows.filter(r => r.failed).length`. Later, query `await load("checks")` instead of rerunning the command. Refresh after changes.
 
 # Web research and source citations
 

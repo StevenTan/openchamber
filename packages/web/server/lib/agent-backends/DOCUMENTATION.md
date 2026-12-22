@@ -423,9 +423,11 @@ worker; removing a released session uses the stored record directly.
   Antigravity uses an empty native skill list with default customizations
   disabled. Its automatic catalog skips the managed OpenCode help file before
   resolving skills by name, so a project skill with the same name stays visible.
-  The OpenCode hook supplies the full catalog in its system context.
-  The hook reads `/api/openchamber/skills` with the managed tool credential, so
-  filesystem discovery and generated skill directories stay in the host process.
+  Bundled OpenCode reads `/api/openchamber/skills` with the managed tool credential
+  and merged agent and session permissions. It stores the filtered catalog as
+  an instruction source. Until compaction, the system prefix retains its initial
+  catalog and chronological updates list only added, changed or removed skills.
+  Compaction promotes the latest catalog to the new baseline.
 
 ### Why host-owned fields are stored separately from native updates
 

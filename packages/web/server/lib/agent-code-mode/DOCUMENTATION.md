@@ -55,7 +55,10 @@ script is cancelled, including while reading a response body. Skill filtering us
   The outer `execute` result sends `ok`, `head`, `tail`, `omitted_bytes`,
   `truncated` and `output_file` to the model. The text budget defaults to
   4096 approximate tokens and caps at 8192 (four UTF-8 bytes per token).
-  The host archives the complete JSON result.
+  Oversized JSON previews put the shortened value in `head` with inline
+  omission markers and an empty `tail`. `omitted_bytes` is the net byte
+  reduction including markers. Plain text and values whose structure cannot
+  fit keep the UTF-8 head and tail. The host archives the complete JSON result.
   Without a host archive the service saves oversized results under the workspace's
   `.openchamber/tool-output/`. Images are independent of the text budget.
 - MCP progress notifications and final metadata carry `completedTools`. Each
@@ -75,14 +78,23 @@ script is cancelled, including while reading a response body. Skill filtering us
 
 ## Skill policy
 
-Managed agents use the shared host skill discovery. Context, compaction and
-transient generation use the [shared catalog](../agent-backends/DOCUMENTATION.md)
-with absolute roots and explicit paths for exceptions, preserving
-permissions and automatic-invocation settings. Models read skills through shell
+Managed agents use the [shared catalog](../agent-backends/DOCUMENTATION.md)
+with absolute roots and explicit paths for exceptions. The bundled CLI owns
+the skill baseline and chronological updates. The plugin replaces only legacy
+`core/skill-guidance` instructions from CLIs without that source. Models read skills through shell
 commands. The native skill tool stays outside the model tool list. Explicit user
 skill attachments remain user-provided context.
 
 ## Decisions
+
+### Why shorten JSON fields before dropping items
+
+One script can return many independent commands. Clipping the entire result
+can hide a failed command in the middle. Both the recorded preview and the
+shorter Antigravity transport preview first trim long strings within each
+item, then limit arrays, object keys and nesting depth as needed. Each
+preview uses the original result so omission counts stay accurate. Parsed
+command output retains the original digits of large IDs and decimals.
 
 ### How scripts discover tool arguments
 

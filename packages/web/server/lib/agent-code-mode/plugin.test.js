@@ -12,7 +12,7 @@ import { registerSkillCatalogRoute } from '../agent-backends/skills.js';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { afterEach, expect, it, vi } from 'vitest';
-import { Effect, Exit, Schema, Scope, Stream } from 'effect';
+import { Effect, Exit, Predicate, Schema, Scope, Stream } from 'effect';
 import { materializeCodeModePlugin } from './runtime.js';
 import { createAgentToolRuntime } from '../agent-tool/runtime.js';
 import { createTurnDiffRuntime } from '../turn-diffs/runtime.js';
@@ -264,6 +264,12 @@ it('lets JS parse long single-line JSON before applying the model preview budget
   const files = await fs.readdir(f.history.outputs.root, { recursive: true });
   expect(files.filter(file => file.endsWith('.input.json'))).toHaveLength(1);
   expect(files.filter(file => file.endsWith('.output.txt'))).toHaveLength(1);
+  const nested = await f.run(`return Array.from({length: 100}, (_, i) => ({
+    output: JSON.stringify({ a: "A ".repeat(40), failed: i === 50, b: "B ".repeat(40) })
+  }));`);
+  const rows = JSON.parse(nested.output.head);
+  expect(rows).toHaveLength(100);
+  expect(JSON.parse(rows[50].output).failed).toBe(true);
 });
 
 it('caps the outer preview while allowing larger command budgets inside JS', async () => {
@@ -289,6 +295,27 @@ it('keeps the recorded preview intact when AGY needs a shorter MCP response', as
   expect(output.omitted_bytes + Buffer.byteLength(output.head + output.tail)).toBe(40000);
   expect(call.result.structuredContent).toMatchObject({ omitted_bytes: 40000 - 16384, output_file: output.output_file });
   expect(call.result.structuredContent).not.toHaveProperty('openchamberPreview');
+
+  const batch = await f.run(`return [0, 1, 0, 0].map((exit_code, i) => ({
+    name: "job_" + i, output: "start" + '日志"\\n'.repeat(4100) + "end", exit_code
+  }));`);
+  const stored = [...f.recorded.values()].find(item => item.callID === batch.output.openchamberPreview.callID);
+  const full = JSON.parse(await fs.readFile(batch.output.output_file, 'utf8')).value;
+  expect(full[1].output).toBe('start' + '日志"\n'.repeat(4100) + 'end');
+  expect(Buffer.byteLength(batch.content[0].text)).toBeLessThanOrEqual(10000);
+  for (const preview of [stored.result.structuredContent, batch.output]) {
+    expect(preview.truncated).toBe(true);
+    expect(preview.tail).toBe('');
+    expect(Buffer.byteLength(preview.head)).toBeLessThanOrEqual(16384);
+    expect(preview.omitted_bytes + Buffer.byteLength(preview.head)).toBe(Buffer.byteLength(JSON.stringify(full)));
+    const jobs = JSON.parse(preview.head);
+    expect(jobs.map(job => job.exit_code)).toEqual([0, 1, 0, 0]);
+    expect(jobs.every(job => job.output.startsWith('start') && job.output.endsWith('end'))).toBe(true);
+  }
+  const large = await f.run('return Array.from({length: 30000}, (_, i) => i);');
+  const items = JSON.parse(large.output.head);
+  const gap = items.find(Predicate.isString);
+  expect(gap).toBe(`[${30000 - (items.length - 1)} items omitted]`);
 });
 
 it('bounds model output and preserves the complete structured result in a readable file', async () => {
@@ -418,6 +445,27 @@ it('lists file-backed skills with their paths on backend context hooks', async (
     expect(JSON.stringify(event.system)).toContain(skillFile);
     expect(JSON.stringify(event.system)).toContain(managedFile);
     expect(JSON.stringify(event.system)).toContain('shell command');
+  }
+  const catalog = async () => {
+    const response = await fetch(new URL('/api/openchamber/skills', f.url), {
+      method: 'POST',
+      headers: { authorization: 'Bearer ' + process.env.OPENCHAMBER_AGENT_TOOL_TOKEN, 'content-type': 'application/json' },
+      body: JSON.stringify({ directory: f.directory, rules: [{ action: 'skill', resource: 'local', effect: 'deny' }] }),
+    });
+    return response.json();
+  };
+  const baseline = await catalog();
+  expect(baseline.text).not.toContain('LOCAL_DESCRIPTION');
+  expect(baseline.skills).toContainEqual({ name: 'managed', description: 'MANAGED_DESCRIPTION', path: managedFile });
+  expect(baseline.skills.some(skill => skill.name === 'local')).toBe(false);
+  await fs.writeFile(managedFile, '---\nname: managed\ndescription: NEW_DESCRIPTION\n---\nManaged body');
+  expect((await catalog()).text).toContain('NEW_DESCRIPTION');
+  for (const hook of ['context', 'compaction', 'generate']) {
+    const part = { type: 'text', text: baseline.text, metadata: { experimental: { instructions: [
+      { key: 'openchamber/skills', text: baseline.text },
+    ] } } };
+    await f.sessionHooks.get(hook)({ system: [part], tools: {}, messages: [] });
+    expect(part.text).toBe(baseline.text);
   }
   await expect(f.toolHooks.get('execute.before')({ tool: 'skill', input: { id: 'virtual' } })).rejects.toThrow("Virtual skill 'virtual' is disabled");
   await expect(f.toolHooks.get('execute.before')({ tool: 'skill', input: { id: 'local' } })).resolves.toBeUndefined();

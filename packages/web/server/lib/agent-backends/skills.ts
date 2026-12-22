@@ -78,8 +78,12 @@ export function registerSkillCatalogRoute(app: Application, express: Pick<Expres
     try {
       const { directory, rules } = input.parse(req.body);
       const skills = await listConversationSkills(directory, options.directories());
-      const permitted = skills.filter(skill => rules.findLast(rule => Wildcard.match('skill', rule.action) && Wildcard.match(skill.id, rule.resource))?.effect !== 'deny');
-      res.json({ text: conversationSkillGuidance(permitted) });
+      const permitted = skills.filter(skill => skill.enabled && skill.autoinvoke &&
+        rules.findLast(rule => Wildcard.match('skill', rule.action) && Wildcard.match(skill.id, rule.resource))?.effect !== 'deny');
+      res.json({
+        text: conversationSkillGuidance(permitted),
+        skills: permitted.map(({ name, description, path }) => ({ name, description, path })),
+      });
     } catch (error) { next(error); }
   });
 }

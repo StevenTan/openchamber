@@ -7,7 +7,7 @@ import { Effect, Schema, type JsonSchema } from 'effect';
 import { z } from 'zod';
 import { isRecord, isString } from '../shared/guards.js';
 import { createMcpRuntime } from '../agent-tool/mcp.js';
-import { modelMcpResponse, recordMcpCall, type ResolveMcpContext } from '../agent-tool/mcp-context.js';
+import { modelMcpResponse, recordMcpCall, type ResolveMcpContext, type TransportPreview } from '../agent-tool/mcp-context.js';
 import type { ToolPermissions } from '../agent-tool/permissions.js';
 import { DIRECT_CONTROL_MCP_TOOLS } from '../agent-tool/control-mcp.js';
 import { scriptHistoryOutput } from '../agent-tool/output.js';
@@ -16,7 +16,8 @@ import { fetchExtension } from './src/fetch.js';
 import { scriptCatalog } from './script-catalog.js';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { MAX_MODEL_OUTPUT_TOKENS, MODEL_OUTPUT_TOKENS, modelOutput } from '../agent-command/src/output.js';
+import { MAX_MODEL_OUTPUT_TOKENS, MODEL_OUTPUT_TOKENS } from '../agent-command/src/output.js';
+import { scriptModelOutput } from './src/structured-preview.js';
 
 export interface CodeModeSource {
   namespace: string;
@@ -73,7 +74,7 @@ export function createCodeModeMcpRuntime(
       const entries = await inventory();
       const scriptEntries = entries.filter(entry => entry.namespace !== 'openchamber' || !DIRECT_CONTROL_MCP_TOOLS.includes(entry.tool.name));
       const catalog = scriptCatalog(scriptEntries);
-      const tool: Tool = { name: 'execute', inputSchema: { type: 'object', properties: { code: { type: 'string', description: catalog }, max_output_tokens: { type: 'integer', minimum: 0, default: MODEL_OUTPUT_TOKENS, description: `Final text budget only (default ${MODEL_OUTPUT_TOKENS}, maximum ${MAX_MODEL_OUTPUT_TOKENS} tokens, 4 UTF-8 bytes each). Read head and tail, omitted_bytes counts the gap. See output_file for the full JSON result.` } }, required: ['code'], additionalProperties: false }, outputSchema: { type: 'object' },
+      const tool: Tool = { name: 'execute', inputSchema: { type: 'object', properties: { code: { type: 'string', description: catalog }, max_output_tokens: { type: 'integer', minimum: 0, default: MODEL_OUTPUT_TOKENS, description: `Final text budget only (default ${MODEL_OUTPUT_TOKENS}, maximum ${MAX_MODEL_OUTPUT_TOKENS} tokens, 4 UTF-8 bytes each). Shortened JSON in head marks omissions inline. Otherwise read head and tail. See output_file for the full result.` } }, required: ['code'], additionalProperties: false }, outputSchema: { type: 'object' },
         description: [
           'Run JavaScript with { code }. See code for callable paths. Group related short shell checks in one command. Use Promise.allSettled for independent work. Await calls and return the results needed for reasoning. Pending calls stop when the script ends.',
           'ALL_TOOLS lists available script tools with name (full tools.* path), description, inputSchema and outputSchema. Use find or filter to return only the definitions you need.',
@@ -94,6 +95,7 @@ export function createCodeModeMcpRuntime(
         return control.client.callTool({ ...request.params, _meta: meta }, CallToolResultSchema, { signal: extra.signal, timeout: 43_200_000 });
       }
       const context = resolveContext(extra);
+      let transportPreview: TransportPreview | undefined;
       const recorded = await recordMcpCall(context, 'openchamber', 'execute', request.params.arguments ?? {}, async (reportProgress, archive) => {
         const { 'openchamber/source': _source, 'openchamber/callID': _callID, ...inheritedMeta } = meta;
         const nestedMeta = { ...inheritedMeta, 'openchamber/codeModeParent': context.callID,
@@ -133,21 +135,26 @@ export function createCodeModeMcpRuntime(
         const { result, completedTools, files } = await Effect.runPromise(scriptRuntime(tools, progress, [network]).execute(args.code), { signal: extra.signal });
         const fullOutput = scriptOutput(result);
         const saved = await archive?.save(JSON.stringify(result));
-        const preview = (file: string | null) => modelOutput({ ok: result.ok, truncated: false, output_file: file }, fullOutput, args.max_output_tokens, context.record && context.messageID ? undefined : context.maxResultBytes);
-        let visible = preview(saved?.output_file ?? null);
+        const preview = (file: string | null, maxBytes?: number, openchamberPreview?: { messageID: string; callID: string }) => scriptModelOutput(
+          { ok: result.ok, truncated: false, output_file: file, ...openchamberPreview && { openchamberPreview } },
+          fullOutput, args.max_output_tokens, maxBytes, result.ok ? result.value : undefined,
+        );
+        const limit = context.record && context.messageID ? undefined : context.maxResultBytes;
+        let visible = preview(saved?.output_file ?? null, limit);
         if (visible.truncated && !visible.output_file) {
           const directory = path.join(policy.directory, '.openchamber', 'tool-output');
           await fs.mkdir(directory, { recursive: true, mode: 0o700 });
           const file = path.join(directory, `${encodeURIComponent(context.callID)}.json`);
           await fs.writeFile(file, JSON.stringify(result), { mode: 0o600 });
-          visible = preview(file);
+          visible = preview(file, limit);
         }
+        transportPreview = (ref, bytes) => preview(visible.output_file, bytes, ref);
         return { structuredContent: object(visible), content: [{ type: 'text' as const, text: JSON.stringify(visible) }, ...files.map(file => {
           const comma = file.uri.indexOf(',');
           return { type: 'image' as const, mimeType: file.mime, data: file.uri.slice(comma + 1) };
         })], _meta: { completedTools, truncated: visible.truncated } };
       });
-      return modelMcpResponse(context, recorded);
+      return modelMcpResponse(context, recorded, transportPreview);
     });
     return server;
   }, { enableJsonResponse: false });
