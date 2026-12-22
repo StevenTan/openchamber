@@ -72,19 +72,19 @@ const MEMORY_SAVE_GUIDANCE = 'The openchamber_memory tool keeps memory across se
   + ' mention the save there briefly: the app shows only the text after a turn\'s last'
   + ' tool call as the reply.';
 
-export const SESSION_LINK_GUIDANCE = "Link to this session with session.link (tools.openchamber.control inside a Code Mode execute script; if execute is unavailable, call openchamber_control directly),"
+export const SESSION_LINK_GUIDANCE = "Link to this session with session.link (tools.openchamber.control inside a Code Mode execute script),"
   + " as soon as you know it, each issue or pull or merge request the user gives you to"
   + " work on, fix, investigate or review, that you open for this work, or that the work"
   + " resolves. One merely mentioned in passing stays unlinked. The reply need not say you linked it.";
 
-export const WORK_NAME_GUIDANCE = "Name the task with work.name (tools.openchamber.control inside execute; if execute is unavailable, call openchamber_control directly) as soon as it is clear what"
+export const WORK_NAME_GUIDANCE = "Name the task with work.name (tools.openchamber.control inside execute) as soon as it is clear what"
   + " the task is: at most 4 words naming the task itself, such as \"Login timeout fix\" or \"Sidebar task rows\","
   + " never a step of it. Write it in the language of the user's latest message, even when you work in"
   + " English: \"Таймаут входу\" for a user who writes Ukrainian. A branch name stays in English. Rename it only when the work"
   + " becomes a different task; finishing a step, fixing something on the way or a follow-up within the"
   + " same task is no reason. A name the user gave stays.";
 
-export const DISPATCH_GUIDANCE = "To hand work to another session, call tools.openchamber.control inside execute; if execute is unavailable, call openchamber_control directly:"
+export const DISPATCH_GUIDANCE = "To hand work to another session, call tools.openchamber.control inside execute:"
   + " session.create starts a new session, session.send gives a task to an existing one (session.list finds it by title)."
   + " Use the spawn_agent subagent tool for delegated work in your current task. Its result returns to the parent session.";
 

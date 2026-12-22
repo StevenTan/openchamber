@@ -24,7 +24,7 @@ External OpenCode and VS Code lifecycles receive no plugin injection.
 - Each command belongs to the application session that started it. Other sessions
   cannot read its output or send input through its handle.
 - `contracts.ts` supplies the MCP tool descriptions and input/output schemas.
-  All five tools are exposed directly to the model through native MCP discovery.
+  Managed models call these tools through the Code Mode JavaScript catalog.
   Backend integration resolves the authoritative calling session from MCP metadata,
   outside model arguments, through the shared `ResolveMcpContext` contract.
   OpenCode's adapter decodes `ai.opencode/sessionID`.
@@ -39,7 +39,7 @@ External OpenCode and VS Code lifecycles receive no plugin injection.
   inspection. Each owner retains up to 100 completed commands.
 - Command startup defaults to 10000 ms and clamps to 250-30000 ms, with a
   10000 ms minimum on Windows. Non-empty writes default to 250 ms and clamp to
-  250-30000 ms; empty waits default to 5000 ms and clamp to 5000-120000 ms.
+  250-30000 ms. Empty waits default to 5000 ms and clamp to 5000-1200000 ms.
   A pipe EOF continuation uses the write window even when its text is empty.
 - Output uses Desktop Commander's line buffer and pagination. The buffer retains
   up to 50 Mi characters per command, with lines split at 1 Mi characters.

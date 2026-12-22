@@ -68,7 +68,6 @@ test('ACP sessions retain streamed history and admit an async answer during a ru
     if (event.type === 'turn' && event.turn.completed) onCompleted();
   };
   const instructions = createSessionInstructions(directory, { put: async () => {}, remove: async () => {} });
-  const identity = createBackendMcpIdentity();
   let userInputs = 0;
   let userInputDirectory: string | undefined;
   const owners = new Map<string, BackendID>();
@@ -77,7 +76,7 @@ test('ACP sessions retain streamed history and admit an async answer during a ru
   const turnDiffs = createTurnDiffRuntime(directory, storage, () => false);
   const make = () => createAntigravityBackend({ runtime: conversationRuntime, storage, dataDir: directory, initializeSession: async () => {},
       registerSession: (id, previous) => { if (previous) owners.delete(previous); owners.set(id, 'antigravity'); },
-      onUserInput: (_id, inputDirectory) => { userInputs++; userInputDirectory = inputDirectory; }, readInstructions: instructions.read, turnDiffs, environment: () => process.env, mcpServers: id => { identity.token(id); return []; }, reassignSession: identity.reassign, publish, publishForm: () => {} });
+      onUserInput: (_id, inputDirectory) => { userInputs++; userInputDirectory = inputDirectory; }, readInstructions: instructions.read, turnDiffs, environment: () => process.env, configureMcp: async () => {}, publish, publishForm: () => {} });
   const backend = make();
   cleanups.push(() => backend.close());
   await backend.configure({ binary: executable });
@@ -91,9 +90,6 @@ test('ACP sessions retain streamed history and admit an async answer during a ru
   }
   assert.equal((await backend.prepare(directory)).nativeID, draft.nativeID);
   const nativeID = draft.nativeID;
-  const token = identity.token(draft.id);
-  const request = { signal: new AbortController().signal, requestId: 1, _meta: { 'openchamber/sessionToken': token } };
-  assert.notEqual(identity.resolve(request)?.callID, identity.resolve(request)?.callID);
   const sideChatMetadata = { openchamber: { sideChat: { temporary: true, boundary: null } } };
   const created = await createAntigravityConversations(backend, directory).create({ id: 'ses_ag_composer', title: 'Test', metadata: sideChatMetadata });
   const session = await backend.get(created.id);
@@ -101,7 +97,7 @@ test('ACP sessions retain streamed history and admit an async answer during a ru
   assert.deepEqual(session.metadata, sideChatMetadata);
   assert.equal(session.id, 'ses_ag_composer');
   assert.equal(session.nativeID, nativeID);
-  assert.equal(identity.resolve({ signal: new AbortController().signal, requestId: 1, _meta: { 'openchamber/sessionToken': token } })?.sessionID, session.id);
+  assert.equal(backend.mcpSession(nativeID), undefined);
   await backend.model(session.id, 'second');
   assert.equal(session.config[0]?.type === 'select' && session.config[0].currentValue, 'second');
   const update = new Promise<void>(resolve => { onUpdate = resolve; });
@@ -109,6 +105,7 @@ test('ACP sessions retain streamed history and admit an async answer during a ru
   await backend.send(session.id, { id: 'msg_first', text: 'working', files: [], context: [] });
   await update;
   assert.equal(backend.statuses()[session.id]?.type, 'busy');
+  assert.equal(backend.mcpSession(nativeID), session.id);
   const activeHistory = await backend.messages(session.id, { limit: 2, order: 'asc' });
   assert.equal(activeHistory.items[0]?.info.id, 'msg_first');
   assert.ok(activeHistory.items[1]?.parts.some(part => part.type === 'text' && part.text === 'working'));
@@ -389,11 +386,8 @@ test('ACP sessions retain streamed history and admit an async answer during a ru
   await host.backend.wait(injected.id, new AbortController().signal);
   const catalog = (await host.backend.messages(injected.id, { limit: 1 })).items[0]?.parts.flatMap(part => part.type === 'text' ? [JSON.parse(part.text)] : []).flat();
   assert.deepEqual(catalog, [
-    { name: 'openchamber', path: '/api/openchamber/code-mode/mcp', eager: true },
-    { name: 'openchamber_commands', path: '/api/openchamber/command-tool/mcp', eager: true },
-    { name: 'file', path: '/api/openchamber/file-tool/mcp', eager: true },
-    { name: 'browser', path: '/api/openchamber/browser-tool/mcp', eager: true },
-    { name: 'request', path: '/api/openchamber/async-question/mcp', eager: true },
+    { name: 'openchamber', path: '/api/openchamber/code-mode/mcp', timeout: -1, eager: true },
+    { name: 'request', path: '/api/openchamber/async-question/mcp', timeout: -1, eager: true },
   ]);
   await host.backend.send(injected.id, { id: 'msg_skill_catalog', text: 'skill catalog', files: [], context: [] });
   await host.backend.wait(injected.id, new AbortController().signal);
@@ -646,7 +640,7 @@ async function checkpointFixture() {
     }), storage, dataDir: directory,
     initializeSession: async () => {}, readInstructions: async () => [{ key: 'project', text: 'Keep this rule' }],
     turnDiffs: createTurnDiffRuntime(directory, storage, () => false), environment: () => process.env,
-    mcpServers: () => [], reassignSession: () => {}, publish: () => {}, publishForm: () => {},
+    configureMcp: async () => {}, publish: () => {}, publishForm: () => {},
   });
   cleanups.push(() => backend.close());
   await backend.configure({ binary: executable });
@@ -818,7 +812,7 @@ test('Antigravity keeps five recent idle workers and retains running sessions un
   const backend = createAntigravityBackend({
     runtime: createConversationRuntime(storage), storage, dataDir: directory, initializeSession: async () => {}, readInstructions: async () => [],
     turnDiffs: createTurnDiffRuntime(directory, storage, () => false), environment: () => process.env,
-    mcpServers: () => [], reassignSession: () => {}, publish: () => {}, publishForm: () => {},
+    configureMcp: async () => {}, publish: () => {}, publishForm: () => {},
   });
   cleanups.push(() => backend.close());
   await backend.configure({ binary: executable });
@@ -854,8 +848,10 @@ test('Antigravity keeps five recent idle workers and retains running sessions un
     else resident.add(call.sessionId);
   }
   assert.equal(resident.size, 6);
+  for (const session of sessions) assert.equal(backend.mcpSession(session.nativeID), session.id);
   assert.equal(Object.keys(backend.statuses()).length, 6);
   await Promise.all([backend.wait(first.id, context.signal), backend.abort(first.id)]);
+  assert.equal(backend.mcpSession(first.nativeID), undefined);
   calls = await lifecycle();
   assert.deepEqual(calls.at(-1), { method: 'close', sessionId: first.nativeID });
   assert.equal(Object.keys(backend.statuses()).length, 5);
@@ -866,17 +862,35 @@ test('Antigravity keeps five recent idle workers and retains running sessions un
   assert.equal(backend.lookup(first.id), undefined);
 });
 
-test('MCP headers and nested Code Mode metadata resolve the same host session', () => {
+test('MCP credentials rotate and native metadata scopes direct and nested calls', async () => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'openchamber-mcp-'));
+  cleanups.push(() => fs.rm(directory, { recursive: true, force: true }));
+  const file = path.join(directory, 'mcp_config.json');
+  await fs.writeFile(file, JSON.stringify({ mcpServers: { custom: { command: 'example' } } }));
   const identity = createBackendMcpIdentity();
-  const token = identity.token('ses_ag_test');
+  await identity.configure(directory, 12345);
+  const { mcpServers } = JSON.parse(await fs.readFile(file, 'utf8'));
+  assert.equal(mcpServers.custom.command, 'example');
+  assert.equal(mcpServers.openchamber.tools.spawn_agent.eager, true);
+  const headers = mcpServers.openchamber.headers;
+  const sessionFor = (id: string) => id === 'native' ? 'ses_ag_test' : undefined;
   const context = { signal: new AbortController().signal, requestId: 1 };
-  assert.equal(identity.authorize({ 'x-openchamber-session': token }), true);
-  assert.equal(identity.resolve({ ...context, requestInfo: { headers: { 'x-openchamber-session': token } } })?.sessionID, 'ses_ag_test');
-  assert.equal(identity.resolve({ ...context, _meta: { 'openchamber/sessionToken': token } })?.sessionID, 'ses_ag_test');
-  const nested = identity.resolve({ ...context, _meta: { 'openchamber/sessionToken': token, 'openchamber/source': { messageID: 'reply_started', turnID: 'turn_started' } } });
+  const meta = { 'antigravity.google/conversation_id': 'native' };
+  const direct = { ...context, requestInfo: { headers }, _meta: meta };
+  assert.equal(identity.authorize(headers), true);
+  assert.equal(identity.resolve(direct, sessionFor)?.sessionID, 'ses_ag_test');
+  assert.notEqual(identity.resolve(direct, sessionFor)?.callID, identity.resolve(direct, sessionFor)?.callID);
+  assert.throws(() => identity.resolve({ ...context, requestInfo: { headers } }, sessionFor));
+  assert.throws(() => identity.resolve(direct, () => undefined), /Unknown OpenChamber MCP session/);
+  const nested = identity.resolve({ ...context, _meta: { ...meta, 'openchamber/sessionToken': headers['x-openchamber-session'], 'openchamber/source': { messageID: 'reply_started', turnID: 'turn_started' } } }, sessionFor);
+  assert.equal(nested?.sessionID, 'ses_ag_test');
   assert.equal(nested?.messageID, 'reply_started');
   assert.equal(nested?.turnID, 'turn_started');
   assert.equal(identity.authorize({}), false);
+  await identity.configure(directory, 12346);
+  assert.equal(identity.authorize(headers), false);
+  assert.throws(() => identity.resolve(direct, sessionFor), /Invalid OpenChamber MCP credential/);
+  assert.equal(new URL(JSON.parse(await fs.readFile(file, 'utf8')).mcpServers.openchamber.serverUrl).port, '12346');
 });
 
 test('Google sign-in exposes its URL, accepts a code and verifies ACP access in the same profile', { timeout: 15_000 }, async context => {
@@ -891,7 +905,7 @@ test('Google sign-in exposes its URL, accepts a code and verifies ACP access in 
   let rejectAccount = false;
   const events = new EventEmitter();
   const make = () => createAntigravityBackend({ runtime: createConversationRuntime(storage), storage, dataDir: directory, initializeSession: async () => {},
-      onUserInput: () => {}, readInstructions: async () => [], turnDiffs: createTurnDiffRuntime(directory, storage, () => false), environment: () => ({ ...process.env, AGY_FIXTURE_REJECT_ACCOUNT: rejectAccount ? '1' : '0' }), mcpServers: () => [], reassignSession: () => {}, publish: () => { events.emit('authentication'); }, publishForm: () => {} });
+      onUserInput: () => {}, readInstructions: async () => [], turnDiffs: createTurnDiffRuntime(directory, storage, () => false), environment: () => ({ ...process.env, AGY_FIXTURE_REJECT_ACCOUNT: rejectAccount ? '1' : '0' }), configureMcp: async () => {}, publish: () => { events.emit('authentication'); }, publishForm: () => {} });
   const backend = make();
   cleanups.push(() => backend.close());
   await backend.configure({ binary: executable });

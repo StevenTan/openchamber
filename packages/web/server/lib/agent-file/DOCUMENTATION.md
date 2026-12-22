@@ -3,8 +3,8 @@
 ## Ownership
 
 The file MCP service owns local writes, text replacement, multi-file patches and
-image attachments. Managed OpenCode discovers `file_write`, `file_edit`,
-`file_patch` and `file_view_image` as direct MCP tools. The shared permission service checks
+image attachments. Managed models use `tools.file.write`, `tools.file.edit`,
+`tools.file.patch` and `tools.file.view_image` in Code Mode. The shared permission service checks
 file access before execution; its OpenCode plugin supplies activity metadata.
 The host's turn-diffs runtime owns persisted turn patches; shared UI renders those records.
 

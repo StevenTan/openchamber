@@ -20,7 +20,6 @@ import { createOpenCodeAdapter } from './opencode-adapter.js';
 import { openCodeCheckpoint } from './opencode-checkpoint.js';
 import { createAntigravityAdapter } from './antigravity-adapter.js';
 import type { BackendID } from './contracts.js';
-import { AGENT_MCP_SERVERS } from '../agent-tool/catalog.js';
 import express from 'express';
 import type { OpenCodeClient } from '@opencode/client';
 import type { Application } from '../shared/http-contracts.js';
@@ -88,7 +87,6 @@ export function createAgentBackendHost(options: Options) {
       return [...await options.readInstructions(sessionID), ...await readProjectRules(session.directory), { key: 'skills', text: conversationSkillGuidance(skills) }];
     },
     turnDiffs,
-    reassignSession: identity.reassign,
     registerSession: (sessionID, previousID) => { if (previousID) owners.delete(previousID); owners.set(sessionID, 'antigravity'); },
     publish: event => {
       if (event.type === 'control') { options.publish({ type: 'openchamber:acp', properties: event }); return; }
@@ -100,11 +98,10 @@ export function createAgentBackendHost(options: Options) {
       for (const item of events) options.onSessionEvent?.(item);
     },
     publishForm: (type, data, directory) => options.hub.injectEvent({ directory, spaceId: null, payload: { id: randomUUID(), created: Date.now(), type, data: z.record(z.string(), z.json()).parse(data), location: { directory } } }),
-    mcpServers: sessionID => {
+    configureMcp: configDirectory => {
       const address = options.server()?.address();
       if (!address || isString(address)) throw new Error('OpenChamber listener is unavailable');
-      const headers = [{ name: 'x-openchamber-session', value: identity.token(sessionID) }];
-      return Object.values(AGENT_MCP_SERVERS).map(server => ({ type: 'http' as const, name: server.name, url: `http://127.0.0.1:${address.port}${server.path}`, headers }));
+      return identity.configure(configDirectory, address.port);
     },
   });
   configureAntigravityQuotaReader(() => backend.quota());
@@ -132,7 +129,7 @@ export function createAgentBackendHost(options: Options) {
     collaborate: collaboration.collaborate,
     turnDiffs,
     applicationContext: (request: Parameters<typeof resolveOpenCodeMcpContext>[0]) => {
-      const context = identity.resolve(request) ?? resolveOpenCodeMcpContext(request);
+      const context = identity.resolve(request, backend.mcpSession) ?? resolveOpenCodeMcpContext(request);
       const owner = { messageID: z.string().parse(context.messageID ?? history.owner(context.sessionID)?.messageID), turnID: context.turnID ?? turnDiffs.current(context.sessionID)?.turnID ?? history.owner(context.sessionID)?.turnID, partID: context.partID };
       return { ...context, ...owner, record: activity.record(context.sessionID, context.callID, owner, request) };
     },

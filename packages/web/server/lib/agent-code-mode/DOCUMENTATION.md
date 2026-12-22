@@ -32,15 +32,14 @@ script is cancelled, including while reading a response body. Skill filtering us
 
 ## Invariants
 
-- The MCP `execute` description supplies JavaScript usage and the available
-  `tools` paths. Direct tool definitions supply descriptions and argument schemas
-  for both direct and script calls. Namespace diagnostics refer to the runtime catalog. The script's
-  local `tools` object contains only registered namespaces; `search` is undefined.
-- Shared command, file, browser, asynchronous question and control tools support
-  direct and script calls with identical arguments and permission checks.
-  Managed requests expose `openchamber_execute` as their script entry.
-  Session control, schedules and terminal reads use `tools.openchamber.control`,
-  `tools.openchamber.schedule` and `tools.openchamber.terminal`.
+- Managed models use `openchamber_execute` for commands, file operations,
+  browser actions and all `tools.openchamber.control` actions. Questions,
+  schedules and terminal reads also have direct entries.
+- `tools.exec_command` and `tools.write_stdin` alias their
+  `tools.openchamber_commands` counterparts. `await store(key, value)` and
+  `await load(key)` share JSON across scripts in a session. Return the data
+  needed by the model. Use one shell for related short checks, concurrent
+  calls for independent work and sequential awaits for dependencies.
 - Script calls accept Antigravity's top-level `toolSummary` wrapper field. The
   MCP bridge forwards only business arguments for service validation and execution.
 - Whole-tool permission denies filter the script inventory on every invocation.
@@ -84,13 +83,27 @@ skill attachments remain user-provided context.
 
 ## Decisions
 
-### Why execution guidance lists paths
+### How scripts discover tool arguments
 
-Direct tools own their descriptions and parameter schemas. Code Mode lists only
-callable JavaScript paths, so discovery does not repeat those definitions inside
-the execution tool. Explicit paths disambiguate namespaces containing underscores
-and backend-prefixed direct names. The execution service owns this path list for
-all backends; adapters supply host identity and presentation metadata.
+The execution service builds its JavaScript catalog from the registered MCP
+services. The catalog lives on the `code` input because OpenCode's Claude
+Agent provider limits top-level tool descriptions to 2048 characters.
+Command and file signatures use TypeScript notation generated from the MCP
+schemas. Field comments carry descriptions, defaults and limits. Commands
+share `CommandResult`, and session storage uses the recursive `Json` type.
+An undeclared result appears as `unknown`. Scripts still run as JavaScript.
+Browser tools and
+`tools.openchamber.control` list their paths, purposes and available actions.
+This keeps the eager definition small enough for Antigravity to include
+`execute` alongside the other managed MCP tools. Paths with direct tools
+reuse the visible definitions.
+
+Each script receives `ALL_TOOLS` from the same permission-filtered inventory
+as its callable paths. Entries contain `name` (the full JavaScript path),
+`description`, `inputSchema` and `outputSchema`. For example,
+`return ALL_TOOLS.find(t => t.name === "tools.openchamber.control").inputSchema`
+returns the shared schema for session reads and mutations. Looking up a
+definition does not invoke the underlying service or count as a child call.
 
 ### Why tools use in-memory MCP connections
 

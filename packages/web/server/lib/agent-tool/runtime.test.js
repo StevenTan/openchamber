@@ -92,7 +92,7 @@ const prepareManagedEnv = async (runtime, options) => {
 // `removed` the ids of OpenCode's own tools it takes away, `namespaces` the
 // namespaces it registers.
 // `context` adds plugin context domains a test needs, such as `permission`.
-const loadTools = async (dataDir, tag, hooks = {}, removed = [], namespaces = [], context = {}) => {
+const loadTools = async (dataDir, tag, hooks = {}, removed = [], namespaces = [], context = {}, controlService = false) => {
   const entrypoint = path.join(pluginDirectoryFor(dataDir), 'index.js');
   const pluginModule = await import(`${pathToFileURL(entrypoint).href}?${tag}=${Date.now()}`);
   const registered = {};
@@ -126,6 +126,7 @@ const loadTools = async (dataDir, tag, hooks = {}, removed = [], namespaces = []
     mcpCleanup.push(async () => { await runtime.closeCommands(); await new Promise(resolve => listener.close(resolve)); });
     const client = new Client({ name: 'control-test', version: '1' });
     const endpoint = new URL(config.url);
+    if (controlService) endpoint.pathname = '/api/openchamber/control-tool/mcp';
     endpoint.port = String(listener.address().port);
     const transport = new StreamableHTTPClientTransport(endpoint, { requestInit: { headers: config.headers }, fetch: nativeFetch });
     await client.connect(transport);
@@ -149,6 +150,20 @@ const loadTools = async (dataDir, tag, hooks = {}, removed = [], namespaces = []
   }
   return registered;
 };
+
+// Exercise the underlying action schemas and handlers independently of the model-facing catalog.
+const loadControlTools = (dataDir, tag, context = {}) => loadTools(dataDir, tag, {}, [], [], context, true);
+
+it('acknowledges authenticated AGY roots notifications before MCP initialization', async () => {
+  const { runtime } = await createRuntime({ authorizeMcpRequest: req => req.headers['x-openchamber-session'] === 'test' });
+  const app = express();
+  runtime.registerRoutes(app, express);
+  const message = { jsonrpc: '2.0', method: 'notifications/roots/list_changed' };
+  for (const route of ['/api/openchamber/code-mode/mcp', '/api/openchamber/async-question/mcp']) {
+    await request(app).post(route).send(message).expect(401);
+    await request(app).post(route).set('x-openchamber-session', 'test').send(message).expect(202);
+  }
+});
 
 it('configures and invokes the shared MCP catalog with an injected backend identity', async () => {
   let listener;
@@ -187,7 +202,7 @@ it('uses the backend context for direct MCP calls and retains permissions and ac
     resolveSessionDirectory: async sessionID => sessionID === 'app-session' ? '/project' : undefined,
   });
   await prepareManagedEnv(runtime, { includeControl: true, includeSchedule: true, includeTerminal: true, includeWeb: false, includeKnowledge: true, includeUsage: true, includeNotify: true });
-  const tools = await loadTools(dataDir, 'shared-context', {}, [], [], { permission });
+  const tools = await loadControlTools(dataDir, 'shared-context', { permission });
   const context = { sessionID: 'backend-session', agent: 'build' };
   for (const [name, action, parameters] of [
     ['memory', 'memory.list', {}],
@@ -449,7 +464,7 @@ describe('managed agent tool runtime', () => {
   it('exposes project knowledge as its own tool carrying only its own inputs', async () => {
     const { runtime, dataDir } = await createRuntime();
     await prepareManagedEnv(runtime, { includeKnowledge: true });
-    const tools = await loadTools(dataDir, 'knowledge-schema');
+    const tools = await loadControlTools(dataDir, 'knowledge-schema');
     const knowledge = tools.openchamber_knowledge;
     expect(knowledge.description).toContain('Project knowledge panel');
     const actions = knowledge.input.properties.action.enum;
@@ -503,7 +518,7 @@ describe('managed agent tool runtime', () => {
     const { runtime, dataDir } = await createRuntime();
 
     await prepareManagedEnv(runtime, {});
-    const tool = await loadTools(dataDir, 'worktree-intro');
+    const tool = await loadControlTools(dataDir, 'worktree-intro');
 
     expect(tool.openchamber_control.description).toContain('Whether that fits depends on how the user works');
     expect(tool.openchamber_control.description).toContain('such as a pull request of its own');
@@ -525,7 +540,7 @@ describe('managed agent tool runtime', () => {
     expect(manifest.exports).toEqual({ '.': './index.js' });
     expect(preparedEnv.OPENCHAMBER_AGENT_TOOL_URL).toBe('http://127.0.0.1:3901/api/openchamber/agent-tool');
     expect(preparedEnv.OPENCHAMBER_AGENT_TOOL_TOKEN).toMatch(/^[A-Za-z0-9_-]+$/);
-    const tool = await loadTools(dataDir, 'schema');
+    const tool = await loadControlTools(dataDir, 'schema');
     expect(tool.openchamber_control).not.toHaveProperty('title');
     expect(tool.openchamber_control.options.permission).toBe('openchamber');
     expect(tool.openchamber_control.input.properties.action.enum).toEqual(
@@ -552,7 +567,7 @@ describe('managed agent tool runtime', () => {
   it('keeps session control actions and inputs separate from browser operations', async () => {
     const { runtime, dataDir } = await createRuntime();
     await prepareManagedEnv(runtime);
-    const tool = await loadTools(dataDir, 'both');
+    const tool = await loadControlTools(dataDir, 'both');
 
     const controlActions = tool.openchamber_control.input.properties.action.enum;
     expect(controlActions).not.toContain('browser.open');
@@ -576,7 +591,7 @@ describe('managed agent tool runtime', () => {
     // errors while preserving compatibility with Gemini and OpenAPI converters.
     const { runtime, dataDir } = await createRuntime();
     await prepareManagedEnv(runtime);
-    const tool = await loadTools(dataDir, 'validator');
+    const tool = await loadControlTools(dataDir, 'validator');
 
     for (const entry of Object.values(tool).filter(tool => tool.input.properties.action)) {
       expect(entry.input.properties.action.enum).toBeInstanceOf(Array);
@@ -587,7 +602,7 @@ describe('managed agent tool runtime', () => {
   it('declares inputs only inside parameters and lets flattened ones through', async () => {
     const { runtime, dataDir } = await createRuntime();
     await prepareManagedEnv(runtime, { includeControl: true, includeWeb: true, includeMemory: true, includeKnowledge: true, includeNotify: true, includeRender: true });
-    const tools = await loadTools(dataDir, 'root-shape');
+    const tools = await loadControlTools(dataDir, 'root-shape');
 
     for (const tool of Object.values(tools).filter(tool => tool.input.properties.action)) {
       expect(Object.keys(tool.input.properties).sort()).toEqual(['action', 'parameters']);
@@ -598,7 +613,7 @@ describe('managed agent tool runtime', () => {
   it('accepts inputs passed beside the action, not only inside parameters', async () => {
     const { runtime, dataDir, executeAction } = await createRuntime();
     await prepareManagedEnv(runtime);
-    const tools = await loadTools(dataDir, 'flat');
+    const tools = await loadControlTools(dataDir, 'flat');
     await tools.openchamber_control.execute(
       { action: 'session.messages', sessionId: 'ses_1', limit: 3 },
       { sessionID: 'ses_1' },
@@ -611,7 +626,7 @@ describe('managed agent tool runtime', () => {
   it('runs the one action of a single-action tool, reviving a call stuffed into the action as JSON', async () => {
     const { runtime, dataDir, executeAction } = await createRuntime();
     await prepareManagedEnv(runtime, { includeControl: true, includeRender: true });
-    const tools = await loadTools(dataDir, 'single-action');
+    const tools = await loadControlTools(dataDir, 'single-action');
 
     // Nothing to choose: the schema takes any string and does not require one.
     expect(tools.openchamber_render.input.properties.action).toEqual({ type: 'string', description: expect.stringContaining('render.page: ') });
@@ -637,7 +652,7 @@ describe('managed agent tool runtime', () => {
   it('normalizes string boolean spellings and rejects other values through the service', async () => {
     const { runtime, dataDir, executeAction } = await createRuntime();
     await prepareManagedEnv(runtime, { includeKnowledge: true });
-    const tools = await loadTools(dataDir, 'boolean-strings');
+    const tools = await loadControlTools(dataDir, 'boolean-strings');
     const call = input => tools.openchamber_control.execute(input, { sessionID: 'ses_1' });
     for (const value of [true, false, 'true', 'false']) {
       await call({ action: 'session.list', parameters: { withStatus: value } });
@@ -666,9 +681,9 @@ describe('managed agent tool runtime', () => {
   it('exposes memory as its own tool carrying only its own inputs', async () => {
     const { runtime, dataDir } = await createRuntime();
     await prepareManagedEnv(runtime, { includeControl: true, includeWeb: false, includeMemory: true });
-    const tool = await loadTools(dataDir, 'memory');
+    const tool = await loadControlTools(dataDir, 'memory');
 
-    expect(Object.keys(tool)).toEqual(['openchamber_execute', 'openchamber_memory', 'openchamber_control']);
+    expect(Object.keys(tool)).toEqual(['openchamber_memory', 'openchamber_control']);
     expect(Object.keys(tool.openchamber_memory.input.properties.parameters.properties).sort())
       .toEqual(['body', 'memoryId', 'scope', 'title', 'type']);
     // Memory inputs must not leak into the control tool's schema, which the
@@ -681,7 +696,7 @@ describe('managed agent tool runtime', () => {
     await prepareManagedEnv(runtime, { includeControl: true, includeWeb: false, includeMemory: false });
     const tool = await loadTools(dataDir, 'nomemory');
 
-    expect(Object.keys(tool)).toEqual(['openchamber_execute', 'openchamber_control']);
+    expect(Object.keys(tool)).toEqual(['openchamber_execute']);
   });
 
   it('injects the plugin when memory is the only tool left on', async () => {
@@ -695,16 +710,16 @@ describe('managed agent tool runtime', () => {
   it('exposes notify as its own tool only when switched on', async () => {
     const { runtime, dataDir } = await createRuntime();
     await prepareManagedEnv(runtime, { includeControl: true, includeWeb: false, includeMemory: false, includeNotify: true });
-    const tool = await loadTools(dataDir, 'notify');
+    const tool = await loadControlTools(dataDir, 'notify');
 
-    expect(Object.keys(tool)).toEqual(['openchamber_execute', 'openchamber_notify', 'openchamber_control']);
+    expect(Object.keys(tool)).toEqual(['openchamber_notify', 'openchamber_control']);
     expect(Object.keys(tool.openchamber_notify.input.properties.parameters.properties).sort())
       .toEqual(['body', 'title']);
     expect(Object.keys(tool.openchamber_control.input.properties.parameters.properties)).not.toContain('showWhenFocused');
 
     const { runtime: plain, dataDir: plainDir } = await createRuntime();
     await prepareManagedEnv(plain, { includeControl: true, includeWeb: false, includeMemory: false });
-    expect(Object.keys(await loadTools(plainDir, 'nonotify'))).toEqual(['openchamber_execute', 'openchamber_control']);
+    expect(Object.keys(await loadTools(plainDir, 'nonotify'))).toEqual(['openchamber_execute']);
   });
 
   it('exposes image generation as its own tool only when switched on, never behind Code Mode', async () => {
@@ -712,11 +727,11 @@ describe('managed agent tool runtime', () => {
     await prepareManagedEnv(runtime, { includeControl: true, includeWeb: false, includeMemory: false, includeImage: true });
     const tool = await loadTools(dataDir, 'image');
 
-    expect(Object.keys(tool)).toEqual(['openchamber_execute', 'openchamber_control', 'openchamber_image']);
+    expect(Object.keys(tool)).toEqual(['openchamber_execute', 'openchamber_image']);
     expect(Object.keys(tool.openchamber_image.input.properties.parameters.properties).sort())
       .toEqual(['aspect', 'count', 'images', 'path', 'prompt', 'resolution']);
     expect(tool.openchamber_image.options).toEqual({ codemode: false, namespace: 'openchamber', permission: 'openchamber_image' });
-    expect(tool.openchamber_execute.description).not.toContain('tools.openchamber.image(');
+    expect(tool.openchamber_execute.input.properties.code.description).not.toContain('tools.openchamber.image(');
     expect(tool.openchamber_image.description.length).toBeLessThanOrEqual(2048);
   });
 
@@ -793,9 +808,9 @@ describe('managed agent tool runtime', () => {
   it('exposes render as its own tool carrying only the page (html or ui) and its title', async () => {
     const { runtime, dataDir } = await createRuntime();
     await prepareManagedEnv(runtime, { includeControl: true, includeWeb: false, includeMemory: false, includeRender: true });
-    const tool = await loadTools(dataDir, 'render');
+    const tool = await loadControlTools(dataDir, 'render');
 
-    expect(Object.keys(tool)).toEqual(['openchamber_execute', 'openchamber_control', 'openchamber_render']);
+    expect(Object.keys(tool)).toEqual(['openchamber_control', 'openchamber_render']);
     expect(Object.keys(tool.openchamber_render.input.properties.parameters.properties).sort()).toEqual(['answerLater', 'awaitAnswer', 'html', 'title', 'ui']);
     expect(tool.openchamber_render.input.properties.parameters.properties.answerLater.type).toBe('boolean');
     // It names the clients that cannot answer such a page, and where the question must be.
@@ -824,7 +839,7 @@ describe('managed agent tool runtime', () => {
     const tools = await loadTools(dataDir, 'secret', hooks);
 
     expect(Object.keys(tools)).toEqual(['openchamber_execute', 'openchamber_secret']);
-    expect(tools.openchamber_execute.description).not.toContain('tools.openchamber.secret(');
+    expect(tools.openchamber_execute.input.properties.code.description).not.toContain('tools.openchamber.secret(');
     expect(Object.keys(tools.openchamber_secret.input.properties.parameters.properties).sort())
       .toEqual(['args', 'inputs', 'label', 'placeholder', 'program', 'reason', 'saved', 'timeoutMs']);
     expect(tools.openchamber_secret.options).toEqual({ codemode: false, namespace: 'openchamber', permission: 'openchamber_secret' });
@@ -880,9 +895,9 @@ describe('managed agent tool runtime', () => {
   it('exposes scheduled tasks as their own tool, out of the control tool', async () => {
     const { runtime, dataDir } = await createRuntime();
     await prepareManagedEnv(runtime, { includeControl: true, includeSchedule: true, includeWeb: false, includeMemory: false });
-    const tools = await loadTools(dataDir, 'schedule');
+    const tools = await loadControlTools(dataDir, 'schedule');
 
-    expect(Object.keys(tools)).toEqual(['openchamber_execute', 'openchamber_control', 'openchamber_schedule']);
+    expect(Object.keys(tools)).toEqual(['openchamber_control', 'openchamber_schedule']);
     const scheduleActions = tools.openchamber_schedule.input.properties.action.enum;
     expect(scheduleActions).toEqual(['schedule.list', 'schedule.create', 'schedule.update', 'schedule.run', 'schedule.delete', 'schedule.toggle']);
     expect(tools.openchamber_control.input.properties.action.enum.filter((action) => action.startsWith('schedule.'))).toEqual([]);
@@ -925,10 +940,10 @@ describe('managed agent tool runtime', () => {
     });
     const { openchamber_execute: execute, ...tools } = await loadTools(dataDir, 'description-length');
 
-    expect(execute.description).toContain('tools.openchamber_commands.exec_command(');
+    expect(execute.description.length).toBeLessThanOrEqual(2048);
+    expect(execute.input.properties.code.description).toContain('tools.openchamber_commands.exec_command(');
 
     expect(Object.keys(tools).filter(name => tools[name].options.namespace !== 'browser').sort()).toEqual([
-      'openchamber_control',
       'openchamber_image',
       'openchamber_knowledge',
       'openchamber_memory',
@@ -944,19 +959,19 @@ describe('managed agent tool runtime', () => {
     }
   });
 
-  it('exposes control tools through MCP and the shared script catalog, and render directly', async () => {
+  it('keeps control in the script catalog and render in the direct catalog', async () => {
     const { runtime, dataDir } = await createRuntime();
     await prepareManagedEnv(runtime, { includeControl: true, includeSchedule: true, includeWeb: true, includeMemory: true, includeKnowledge: true, includeNotify: true, includeRender: true });
     const namespaces = [];
     const { openchamber_render: render, openchamber_execute: execute, ...behindExecute } = await loadTools(dataDir, 'codemode', {}, [], namespaces);
     expect(execute.options).toEqual({ codemode: false, namespace: 'openchamber' });
-    const names = ['openchamber_control', 'openchamber_knowledge', 'openchamber_memory', 'openchamber_notify', 'openchamber_schedule'];
+    const names = ['openchamber_knowledge', 'openchamber_memory', 'openchamber_notify', 'openchamber_schedule'];
     expect(Object.keys(behindExecute).filter(name => behindExecute[name].options.namespace !== 'browser').sort()).toEqual(names);
     for (const tool of Object.values(behindExecute)) expect(tool.options.codemode).toBe(false);
     expect(render.options).toEqual({ codemode: false, namespace: 'openchamber', permission: 'openchamber_render' });
-    expect(execute.description).not.toContain('tools.openchamber.render(');
+    expect(execute.input.properties.code.description).not.toContain('tools.openchamber.render(');
     expect(namespaces).toEqual([]);
-    for (const name of ['control', 'schedule', 'memory', 'knowledge', 'notify']) expect(execute.description).toContain(`tools.openchamber.${name}(`);
+    for (const name of ['control', 'schedule', 'memory', 'knowledge', 'notify']) expect(execute.input.properties.code.description).toContain(`tools.openchamber.${name}(`);
 
     // A tool switched off takes its namespace along.
     await prepareManagedEnv(runtime, { includeControl: true, includeWeb: false, includeMemory: false, includeRender: true });
@@ -1285,7 +1300,7 @@ describe('managed agent tool runtime', () => {
       const env = await prepareManagedEnv(runtime);
       process.env.OPENCHAMBER_AGENT_TOOL_URL = env.OPENCHAMBER_AGENT_TOOL_URL;
       process.env.OPENCHAMBER_AGENT_TOOL_TOKEN = env.OPENCHAMBER_AGENT_TOOL_TOKEN;
-      const tool = await loadTools(dataDir, 'callback');
+      const tool = await loadControlTools(dataDir, 'callback');
       const progress = vi.fn(async () => {});
 
       const result = await tool.openchamber_control.execute(
@@ -1330,7 +1345,7 @@ describe('session.link parameter normalization', () => {
     const executeAction = vi.fn(async () => ({ linked: true }));
     const { runtime, dataDir } = await createRuntime({ executeAction });
     const prepared = await prepareManagedEnv(runtime, { includeControl: true, includeWeb: false, includeMemory: false });
-    const tools = await loadTools(dataDir, 'link-normalization');
+    const tools = await loadControlTools(dataDir, 'link-normalization');
     const app = express();
     runtime.registerRoutes(app, express);
     const server = await new Promise((resolve) => {

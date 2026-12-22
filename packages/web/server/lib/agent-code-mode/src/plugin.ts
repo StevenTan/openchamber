@@ -1,5 +1,8 @@
 import { inputOrigin } from '@openchamber/sdk/conversations/input-origin';
 import { AGENT_MCP_SERVERS } from '../../agent-tool/catalog.js';
+import { commandTools } from '../../agent-command/src/contracts.js';
+import { FILE_MCP_TOOLS } from '../../agent-file/contracts.js';
+import { BROWSER_MCP_TOOLS } from '../../browser-control/tools.js';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { CallToolResultSchema } from '@modelcontextprotocol/sdk/types.js';
@@ -38,6 +41,10 @@ interface PluginContext {
 }
 
 const executeName = 'openchamber_execute';
+const scriptOnly = [
+  ...Object.keys(commandTools).map(name => `${AGENT_MCP_SERVERS.commands.name}_${name}`),
+  ...FILE_MCP_TOOLS, ...BROWSER_MCP_TOOLS,
+];
 const skillInput = Schema.Struct({ id: Schema.String });
 const object = Schema.decodeUnknownSync(Schema.JsonObject);
 const cardActions = new Map([
@@ -157,6 +164,7 @@ export default {
       });
       delete event.tools.execute;
       delete event.tools.skill;
+      for (const name of scriptOnly) delete event.tools[name];
       for (const part of event.system) {
         const sources = part.metadata?.experimental?.instructions;
         if (!sources) continue;

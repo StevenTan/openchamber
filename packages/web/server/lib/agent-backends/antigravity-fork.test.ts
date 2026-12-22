@@ -88,7 +88,7 @@ test('native forks copy history and file diffs with independent identities and l
   let streamed = () => {};
   const runtime = createConversationRuntime(storage);
   const backend = createAntigravityBackend({ runtime, storage, dataDir: directory, turnDiffs: { begin: async () => {}, finish: async () => {}, remove: async () => {} },
-    environment: () => process.env, mcpServers: () => [], reassignSession: () => {}, initializeSession: async (id, _folder, parent) => { inherited.push([id, parent?.id]); }, readInstructions: async () => [],
+    environment: () => process.env, configureMcp: async () => {}, initializeSession: async (id, _folder, parent) => { inherited.push([id, parent?.id]); }, readInstructions: async () => [],
     publish: event => {
       if (event.type === 'update' && event.update.sessionUpdate === 'agent_message_chunk') streamed();
       if (event.type === 'forked') { metadataAtPublication.push(event.session.metadata); forks.push(event.session.id); assert.deepEqual(antigravityEvents(event).map(item => item.type), ['session.created', 'session.forked']); }

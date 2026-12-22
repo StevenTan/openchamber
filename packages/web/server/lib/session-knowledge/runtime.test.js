@@ -180,8 +180,7 @@ describe('when to link', () => {
     expect(SESSION_LINK_GUIDANCE).toContain('tools.openchamber.control inside a Code Mode execute script');
     expect(WORK_NAME_GUIDANCE).toContain('tools.openchamber.control inside execute');
     for (const guidance of [SESSION_LINK_GUIDANCE, WORK_NAME_GUIDANCE, DISPATCH_GUIDANCE]) {
-      expect(guidance).toContain('if execute is unavailable');
-      expect(guidance).toContain('openchamber_control directly');
+      expect(guidance).not.toContain('openchamber_control');
     }
     expect(DISPATCH_GUIDANCE).toContain('session.send');
     expect(DISPATCH_GUIDANCE).toContain('subagent tool');

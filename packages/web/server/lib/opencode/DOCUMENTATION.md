@@ -1540,8 +1540,11 @@ parent. Native agent permissions govern access. OpenChamber enforces the instanc
 maximum subagent depth when spawning.
 
 The managed Code Mode plugin configures discovery of the shared MCP `execute`
-tool and forwards original call identity, progress and attachments. Shared file
-MCP calls capture direct and scripted mutations in the host. Backend-specific tools retain direct entries;
+tool and forwards original call identity, progress and attachments. The plugin
+keeps the command, file and browser MCP services registered and removes their
+direct entries from model requests during context, compaction and generation.
+Shared file MCP calls capture direct and scripted mutations in the host.
+Backend-specific tools retain direct entries.
 `../agent-code-mode/DOCUMENTATION.md` owns the catalog contract.
 For direct render and image calls, the adapter supplies `openchamber/callID`
 metadata. `mcp-context.ts` resolves this original call id so page answers from
@@ -1642,8 +1645,11 @@ instance directory. External OpenCode and VS Code own their agent configuration.
 
 The bundled prompt adapts the Codex `gpt-6.3-astra` instructions template for
 OpenCode. OpenChamber supplies the tool names, parallel Code Mode examples,
-skill paths, file link format and web research rules. OpenCode loads user and
-project rules separately from `AGENTS.md`.
+on-demand schema lookup via `ALL_TOOLS`, skill paths, file link format and web
+research rules. The prompt directs the agent to start slow commands early,
+continue independent work and use longer empty `write_stdin` waits when
+blocked on a result. OpenCode loads user and project rules separately from
+`AGENTS.md`.
 
 ### Session title prompt
 

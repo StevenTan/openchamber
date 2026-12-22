@@ -28,8 +28,8 @@ interface HistoryEntry {
 export function createRecentContext(sessionID: string, files: Archives, userCount: number) {
   const header = [
     'Historical messages in chronological order. Earlier requests may be completed or superseded.',
-    'For [user N], read the turn with openchamber_control action session.messages and messageNumber N. turnLimit counts back from N.',
-    `Resolve relative archive references under ${files.root}. Read images with file_view_image and full arguments from input_file as needed. recorded_text may be incomplete.`,
+    'For [user N], read the turn via Code Mode tools.openchamber.control with action session.messages and messageNumber N. turnLimit counts back from N.',
+    `Resolve relative archive references under ${files.root}. Read images with tools.file.view_image and full arguments from input_file as needed. recorded_text may be incomplete.`,
     'Command names omit openchamber_commands_. Defaults omitted for exec_command (login=true, tty=false, yield_time_ms=10000) and write_stdin (chars="", close_stdin=false).',
   ].join('\n');
   let remaining = RECENT_BYTES - Buffer.byteLength(header) - 1;

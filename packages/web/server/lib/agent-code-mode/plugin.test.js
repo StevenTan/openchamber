@@ -106,7 +106,9 @@ async function fixture({ pluginOptions, events = Stream.never, maxResultBytes, .
   }), { signal });
   const run = (code, sessionID = 'session') => invoke('openchamber_execute', { code }, { sessionID });
   const request = async (hook = 'context') => {
-    const event = { sessionID: 'session', agent: 'build', tools: { execute: {}, openchamber_execute: {}, native_probe: {} }, messages: [],
+    const event = { sessionID: 'session', agent: 'build', tools: { execute: {}, openchamber_execute: {}, native_probe: {},
+      openchamber_commands_exec_command: {}, openchamber_commands_write_stdin: {}, openchamber_commands_store: {},
+      file_patch: {}, file_view_image: {}, browser_panel: {}, browser_click: {} }, messages: [],
       system: [{ type: 'text', text: 'OLD_CATALOG\nENVIRONMENT\nVIRTUAL_BODY', metadata: { experimental: { instructions: [{ key: 'core/codemode', text: 'OLD_CATALOG' }, { key: 'core/environment', text: 'ENVIRONMENT' }, { key: 'core/skill-guidance', text: 'VIRTUAL_BODY' }] } } }],
     };
     await sessionHooks.get(hook)(event);
@@ -115,17 +117,44 @@ async function fixture({ pluginOptions, events = Stream.never, maxResultBytes, .
   return { directory, client, tools, permissions, policy, skills, skillDirectories, request, toolHooks, run, invoke, sessionHooks, turnDiffs, progress, recorded, runtime, history, live, url: `http://127.0.0.1:${listener.address().port}/page` };
 }
 
-it('discovers execute with script paths and uses direct tools for parameter definitions', async () => {
+it('shows typed command and file signatures and keeps full schemas available inside execute', async () => {
   const contexts = [];
   const f = await fixture({ resolveMcpContext: request => { const context = resolveOpenCodeMcpContext(request); contexts.push(context); return context; } });
   const tool = (await f.client.listTools()).tools.find(tool => tool.name === 'execute');
   expect(tool.inputSchema).toMatchObject({ required: ['code'], properties: { code: { type: 'string' } } });
-  for (const name of ['openchamber_commands.exec_command', 'file.patch', 'browser.click', 'request.user_input_async']) expect(tool.description).toContain(`tools.${name}`);
-  expect(tool.description).toContain('mcp_openchamber_commands_exec_command maps to tools.openchamber_commands.exec_command');
+  const catalog = tool.inputSchema.properties.code.description;
+  for (const name of ['openchamber_commands.exec_command', 'file.patch', 'browser.click', 'request.user_input_async']) expect(catalog).toContain(`tools.${name}`);
+  expect(catalog).toContain('cmd: string');
+  expect(catalog).toContain('tty?: boolean, // default false');
+  expect(catalog).toContain('duration_ms: number, // int min 1 max 43200000');
+  expect(catalog).toContain('type CommandResult = { status: "running" | "completed"');
+  expect(catalog.match(/Promise<CommandResult>/g)).toHaveLength(2);
+  expect(catalog).toContain('exit_code?: number | null');
+  expect(catalog).toContain('value: Json');
+  expect(catalog).not.toContain('"properties":');
+  const command = await f.run('return ALL_TOOLS.find(t => t.name === "tools.openchamber_commands.exec_command");');
+  expect(JSON.parse(command.output.head)).toMatchObject({
+    inputSchema: { required: ['cmd'], properties: { tty: { default: false } } },
+    outputSchema: { properties: { status: { enum: ['running', 'completed'] } } },
+  });
+  expect(catalog).toContain('tools.browser.panel');
+  expect(catalog).not.toContain('browser_panel');
+  expect(catalog).not.toContain('"required":["target"]');
+  const click = await f.run('return ALL_TOOLS.find(t => t.name === "tools.browser.click");');
+  expect(click.metadata).toEqual({ completedTools: 0, truncated: false });
+  expect(JSON.parse(click.output.head)).toMatchObject({
+    description: expect.stringContaining('tools.browser.panel'),
+    inputSchema: { required: ['target'] },
+    outputSchema: expect.any(Object),
+  });
+  const index = await f.run('return ALL_TOOLS.find(t => t.name === "tools.browser.network_request").inputSchema.properties.index;');
+  expect(JSON.parse(index.output.head).description).toContain('tools.browser.network_requests');
   const patch = fileTools.find(tool => tool.name === 'patch');
-  expect(tool.description).not.toContain(patch.description);
+  expect(catalog).toContain(patch.description);
+  expect(catalog).toContain('patchText: string');
+  expect(catalog).toContain('replaceAll?: boolean');
   expect(f.tools.get('file_patch').input).toEqual(patch.inputSchema);
-  expect(tool.description).not.toContain('native_probe');
+  expect(catalog).not.toContain('native_probe');
   const event = await f.request();
   expect(event.tools).toEqual({ openchamber_execute: {}, native_probe: {} });
   expect(JSON.stringify(event.system)).toContain('ENVIRONMENT');
@@ -139,8 +168,21 @@ it('discovers execute with script paths and uses direct tools for parameter defi
   expect(contexts.at(-1)).toMatchObject({ messageID: 'message', partID: undefined });
   expect(await fs.readFile(path.join(f.directory, 'direct.txt'), 'utf8')).toBe('nested');
   f.runtime.configureTools({ includeWeb: false });
-  expect((await f.client.listTools()).tools.find(tool => tool.name === 'execute').description).not.toContain('tools.browser.');
+  expect((await f.run('return ALL_TOOLS.filter(t => t.name.startsWith("tools.browser."));')).output.head).toBe('[]');
+  expect((await f.client.listTools()).tools.find(tool => tool.name === 'execute').inputSchema.properties.code.description).not.toContain('tools.browser.');
   expect((await f.run('return await tools.browser.snapshot({});')).output.ok).toBe(false);
+});
+
+it('batches shell checks and keeps JSON across scripts without exposing intermediate output', async () => {
+  const f = await fixture();
+  const result = await f.run(`
+    const checks = await Promise.allSettled(["printf a; printf b", "printf c"].map(cmd => tools.exec_command({cmd})));
+    await store("checks", checks.map(item => item.value.output));
+    return checks.map(item => item.value.exit_code);
+  `);
+  expect(result.output).toMatchObject({ ok: true, head: '[0,0]' });
+  expect(result.metadata.completedTools).toBe(3);
+  expect((await f.run('return await load("checks");')).output.head).toBe('["ab","c"]');
 });
 
 it('runs shared MCP files and commands concurrently with structured output, progress and image attachments', async () => {
@@ -168,7 +210,7 @@ it('keeps command waits and pagination in memory without archiving script childr
   expect(start.output).toBe('开始');
   expect(start).not.toHaveProperty('output_file');
   const middle = '中😀'.repeat(1200);
-  const read = async args => JSON.parse((await f.run(`return await tools.openchamber_commands.write_stdin(${JSON.stringify({ session_id: start.session_id, ...args })});`)).output.head);
+  const read = async args => JSON.parse((await f.run(`return await tools.write_stdin(${JSON.stringify({ session_id: start.session_id, ...args })});`)).output.head);
   const end = await read({ chars: middle + '\n', max_output_tokens: 4, yield_time_ms: 5000 });
   expect(end).toMatchObject({ status: 'completed', truncated: true });
   expect(end).not.toHaveProperty('output_file');
@@ -282,17 +324,23 @@ it('reports constant-size progress while nested services record their own result
   expect(sizes[1]).toBeLessThan(sizes[0] * 2.2);
 });
 
-it('shares control, schedule and terminal calls between direct MCP and scripts with session identity and permissions', async () => {
+it('keeps control script-only and preserves session identity and permissions', async () => {
   const executeAction = vi.fn(async action => ({ action }));
   const f = await fixture({ executeAction });
   f.runtime.configureTools({ includeControl: true, includeSchedule: true, includeTerminal: true });
   const tools = (await f.client.listTools()).tools;
+  const catalog = tools.find(tool => tool.name === 'execute').inputSchema.properties.code.description;
   for (const name of ['control', 'schedule', 'terminal']) {
-    expect(tools.map(tool => tool.name)).toContain(name);
-    expect(tools.find(tool => tool.name === 'execute').description).toContain(`tools.openchamber.${name}`);
+    expect(tools.some(tool => tool.name === name)).toBe(name !== 'control');
+    expect(catalog).toContain(`tools.openchamber.${name}`);
   }
-  const direct = await f.client.callTool({ name: 'control', arguments: { action: 'session.list' }, _meta: { 'ai.opencode/sessionID': 'session' } });
-  expect(direct.structuredContent).toMatchObject({ ok: true, action: 'session.list' });
+  expect(catalog).toContain('session.messages');
+  expect(catalog).toContain('session.search');
+  expect(catalog).not.toContain('maxOutputCharsPerItem');
+  const control = await f.run('return ALL_TOOLS.find(t => t.name === "tools.openchamber.control").inputSchema;');
+  expect(control.output.truncated).toBe(false);
+  expect(JSON.parse(control.output.head).properties.action.enum).toContain('session.search');
+  expect(control.output.head).toContain('maxOutputCharsPerItem');
   const result = await f.run('return await Promise.allSettled([tools.openchamber.control({action:"session.list"}), tools.openchamber.schedule({action:"list"}), tools.openchamber.terminal({action:"list"})]);');
   expect(JSON.parse(result.output.head).map(value => value.value.action)).toEqual(['session.list', 'schedule.list', 'terminal.list']);
   for (const [, , directory, options] of executeAction.mock.calls) {
@@ -300,15 +348,16 @@ it('shares control, schedule and terminal calls between direct MCP and scripts w
     expect(options).toMatchObject({ contextSessionId: 'session', contextCallId: expect.any(String), signal: expect.any(AbortSignal) });
   }
   expect(result.metadata).toEqual({ completedTools: 3, truncated: false });
-  expect([...f.recorded.values()].filter(call => ['control', 'schedule', 'terminal'].includes(call.name)).map(call => call.metadata.openchamber.action)).toEqual(['session.list', 'session.list', 'schedule.list', 'terminal.list']);
+  expect([...f.recorded.values()].filter(call => ['control', 'schedule', 'terminal'].includes(call.name)).map(call => call.metadata.openchamber.action)).toEqual(['session.list', 'schedule.list', 'terminal.list']);
   f.permissions.push({ action: 'openchamber', resource: '*', effect: 'deny' });
+  expect((await f.run('return ALL_TOOLS.some(t => t.name === "tools.openchamber.control");')).output.head).toBe('false');
   const count = executeAction.mock.calls.length;
   expect((await f.run('return await tools.openchamber.control({action:"session.list"});')).output.ok).toBe(false);
-  await expect(f.client.callTool({ name: 'control', arguments: { action: 'session.list' }, _meta: { 'ai.opencode/sessionID': 'session' } })).rejects.toThrow('Permission denied: openchamber');
+  await expect(f.client.callTool({ name: 'control', arguments: { action: 'session.list' }, _meta: { 'ai.opencode/sessionID': 'session' } })).rejects.toThrow('tools.openchamber.control');
   expect(executeAction).toHaveBeenCalledTimes(count);
 });
 
-it('keeps memory scoped to the calling session and exposes no tool discovery', async () => {
+it('keeps memory scoped to the calling session and leaves the legacy search helper unavailable', async () => {
   const f = await fixture();
   expect((await f.run('return await tools.openchamber_commands.store({key:"saved",value:{number:7}});')).output.ok).toBe(true);
   expect(JSON.parse((await f.run('return await tools.openchamber_commands.load({key:"saved"});')).output.head)).toEqual({ value: { number: 7 } });
@@ -340,6 +389,12 @@ it('enforces shared permissions and schema constraints and preserves fetch', asy
   f.permissions.push({ action: 'edit', resource: '*', effect: 'deny' });
   expect((await f.run('return await tools.file.write({path:"denied",content:"x"});')).output.ok).toBe(false);
   await expect(fs.stat(path.join(f.directory, 'denied'))).rejects.toHaveProperty('code', 'ENOENT');
+  f.permissions.push({ action: 'edit', resource: 'allowed', effect: 'allow' });
+  expect((await f.run('return await tools.file.write({path:"allowed",content:"x"});')).output.ok).toBe(true);
+  expect((await f.run('return await tools.file.write({path:"denied",content:"x"});')).output.ok).toBe(false);
+  f.permissions.push({ action: 'shell', resource: '*', effect: 'deny' }, { action: 'shell', resource: 'pwd', effect: 'allow' });
+  expect((await f.run('return (await tools.exec_command({cmd:"pwd"})).exit_code;')).output.head).toBe('0');
+  expect((await f.run('return await tools.exec_command({cmd:"ls"});')).output.ok).toBe(false);
   f.permissions.push({ action: 'webfetch', resource: '*', effect: 'deny' });
   expect((await f.run(`return await fetch(${JSON.stringify(f.url)});`)).output.ok).toBe(false);
 });

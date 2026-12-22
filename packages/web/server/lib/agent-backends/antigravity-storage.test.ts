@@ -65,7 +65,7 @@ test('disk history pages preserve messages while startup retains only model summ
   initial.close();
   const storage = createConversationStorage(directory);
   const owners: string[] = [];
-  const backend = createAntigravityBackend({ runtime: createConversationRuntime(storage), storage, dataDir: directory, turnDiffs: { begin: async () => {}, finish: async () => {}, remove: async () => {} }, environment: () => process.env, mcpServers: () => [], reassignSession: () => {}, initializeSession: async () => {}, readInstructions: async () => [], publish: () => {}, publishForm: () => {}, registerSession: id => owners.push(id) });
+  const backend = createAntigravityBackend({ runtime: createConversationRuntime(storage), storage, dataDir: directory, turnDiffs: { begin: async () => {}, finish: async () => {}, remove: async () => {} }, environment: () => process.env, configureMcp: async () => {}, initializeSession: async () => {}, readInstructions: async () => [], publish: () => {}, publishForm: () => {}, registerSession: id => owners.push(id) });
   t.after(async () => { await backend.close(); storage.close(); });
   await backend.ready;
   assert.deepEqual(owners, [session.id]);
@@ -143,7 +143,7 @@ test('staged history edits survive restart and commit native and display history
   await fs.writeFile(log, 'command output');
   await fs.writeFile(file, 'Current workspace content');
   const events: AcpConversationEvent[] = [];
-  const make = () => createAntigravityBackend({ runtime: createConversationRuntime(storage), storage, dataDir: directory, turnDiffs: { begin: async () => {}, finish: async () => {}, remove: async () => {} }, environment: () => process.env, mcpServers: () => [], reassignSession: () => {}, initializeSession: async () => {}, readInstructions: async () => [], publish: event => events.push(event), publishForm: () => {} });
+  const make = () => createAntigravityBackend({ runtime: createConversationRuntime(storage), storage, dataDir: directory, turnDiffs: { begin: async () => {}, finish: async () => {}, remove: async () => {} }, environment: () => process.env, configureMcp: async () => {}, initializeSession: async () => {}, readInstructions: async () => [], publish: event => events.push(event), publishForm: () => {} });
   const backend = make();
   assert.deepEqual(await backend.stageRevert(session.id, 'user_1'), { messageID: 'user_1' });
   assert.equal((await backend.messages(session.id, {})).items.length, 8);

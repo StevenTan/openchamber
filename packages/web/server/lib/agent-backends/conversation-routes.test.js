@@ -47,7 +47,7 @@ test('conversation HTTP normalizes both backends and adopts the prepared native 
       }
     }), storage,
     dataDir: directory, initializeSession: async () => {}, readInstructions: async () => [],
-    environment: () => process.env, mcpServers: () => [], reassignSession: () => {},
+    environment: () => process.env, configureMcp: async () => {},
     publish: event => {
       if (event.type === 'session') nativeEvents.push(...antigravityEvents(event));
       if (event.type === 'turn') queue?.sessionStatus(event.sessionID, event.turn.completed ? 'idle' : 'busy');
@@ -516,8 +516,8 @@ test('Antigravity batch deletion publishes children first and preserves a failed
   const events = [];
   const native = createAntigravityBackend({
     dataDir: directory, storage, runtime: createConversationRuntime(storage),
-    environment: () => process.env, mcpServers: () => [], readInstructions: async () => [],
-    initializeSession: async () => {}, reassignSession: () => {}, publishForm: () => {},
+    environment: () => process.env, configureMcp: async () => {}, readInstructions: async () => [],
+    initializeSession: async () => {}, publishForm: () => {},
     publish: event => { if (event.type === 'deleted') events.push(event.sessionID); },
     turnDiffs: { ...diffs, async remove(id) {
       if (id === failID) throw new Error('Could not remove turn diffs');

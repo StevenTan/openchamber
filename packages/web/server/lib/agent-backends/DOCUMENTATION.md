@@ -51,8 +51,14 @@ Generated images stay in the native conversation's artifact directory.
 Only files inside that directory can become image attachments from a native
 result. The archive shares identical images on the same message. Assistant
 Markdown continues to use the shared image authorization routes.
-Each ACP MCP server entry requests `forceAllToolsEager` so the model receives all
-connected MCP tool definitions directly, including on resumed conversations.
+Before starting ACP, the host copies the shared profile configuration into
+`run/instances/<server-pid>/antigravity/config` and updates `openchamber` and
+`request` in that instance's `mcp_config.json`. ACP uses the shared
+`profile/antigravity-acp` for login and history. Both servers use the current loopback port, eager
+tool definitions and `timeoutSeconds: -1` to disable Antigravity's connection
+and tool-call deadlines. New and restored sessions pass an empty ACP server
+list. Code Mode shows command and file signatures inline. Scripts can look
+up the full schemas for all available tools in `ALL_TOOLS`.
 
 Managed OpenCode keeps OpenAI native compaction. For manual and automatic
 compactions the bundled CLI requests the shared 30K/8K/2K history from the
@@ -192,8 +198,7 @@ worker; removing a released session uses the stored record directly.
   selection defaults, Auto, worktrees, goals and fork inheritance; Antigravity
   preparation uses its native selection and history.
 - Creation adopts the composer's host conversation ID while retaining the
-  prepared native session and its MCP credential. Credential resolution follows
-  the adopted host ID.
+  prepared native session. MCP calls resolve to the adopted host ID.
 - `conversation-storage.ts` owns paged display messages for both backends in
   `conversations/sessions/<sessionID>.sqlite`. Each database also contains that
   conversation's native turns and recorded file diffs. The shared
@@ -293,8 +298,10 @@ worker; removing a released session uses the stored record directly.
   scheduled tasks and asynchronous answers share this entry. Model and agent
   selection accompanies queued prompts; background prompts retain their synthetic
   source. OpenCode input serialization uses the official SDK.
-- The custom main agent uses the supplied MCP servers. OpenChamber's MCP services
-  perform approvals; ACP permission callbacks admit the call to those services.
+- The custom main agent connects to the `openchamber` and `request` MCP servers.
+  Commands, files, browser operations and session control run inside Code Mode.
+  OpenChamber's MCP services perform approvals. ACP permission callbacks admit
+  the call to those services.
 - The custom agent's system prompt is loaded from `antigravity-agent-prompt.txt`.
   It describes OpenChamber's task, file, image-generation, skill, background-command
   and interaction behavior. Current tool definitions supply invocation names and schemas. Native
@@ -307,9 +314,12 @@ worker; removing a released session uses the stored record directly.
   Initial and updated values share the same message role.
   Instruction fingerprints follow native input positions so
   forks and rewinds compare against the retained history.
-- Each native session receives an opaque MCP credential. HTTP headers identify
-  direct calls, and Code Mode forwards that credential in nested request metadata.
-  Model arguments cannot choose the conversation identity.
+- The host rotates the MCP credential on each ACP launch and atomically writes
+  the configuration with owner-only permissions. The credential authenticates
+  the service. AGY's `antigravity.google/conversation_id` in tool metadata
+  identifies the active native session, including for forks and subagents.
+  Code Mode forwards both values to nested calls. Missing or inactive sessions
+  and calls during summarization are rejected.
 - Permission and form events enter the common sync contract. Shared MCP services
   own their tool behavior and resource permissions for both backends.
 - Enterprise mode blocks the Antigravity process because its providers are
@@ -424,7 +434,8 @@ events, so reconnecting clients observe the indexed metadata.
 
 An unnamed Antigravity chat sends its first user text to a separate Hydrogen
 Low ACP session for naming. Only the resulting title enters the host catalog.
-The naming session has no MCP servers. After the request it is closed and its
+The naming session shares the profile but cannot invoke the host's MCP tools.
+After the request it is closed and its
 native history and artifacts are deleted. An explicit title takes precedence
 over a pending naming request.
 

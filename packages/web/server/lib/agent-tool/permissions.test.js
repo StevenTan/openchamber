@@ -11,6 +11,8 @@ import { createToolPermissions } from './permissions.js';
 import { registerToolPermissionRoutes } from './permission-routes.js';
 import { createAgentToolRuntime } from './runtime.js';
 import { resolveOpenCodeMcpContext } from '../opencode/mcp-context.js';
+import { createTurnDiffRuntime } from '../turn-diffs/runtime.js';
+import { createConversationStorage } from '../agent-backends/conversation-storage.js';
 
 const cleanup = [];
 afterEach(async () => { for (const close of cleanup.splice(0).reverse()) await close(); });
@@ -68,7 +70,13 @@ it('persists project approvals for later sessions while once and rejection stay 
 
 it('runs MCP mutations only after the existing permission HTTP API approves their diff', async () => {
   const f = await fixture();
-  const runtime = createAgentToolRuntime({ resolveMcpContext: resolveOpenCodeMcpContext, crypto, permissions: f.permissions,
+  const history = createConversationStorage(f.directory);
+  cleanup.push(() => history.close());
+  const turnDiffs = createTurnDiffRuntime(f.directory, history, () => false);
+  cleanup.push(() => turnDiffs.close());
+  await turnDiffs.begin({ sessionID: 'session', turnID: 'message', directory: f.directory });
+  f.policy({ directory: f.directory, projectDirectory: f.directory, rules: [{ action: 'execute', resource: '*', effect: 'allow' }] });
+  const runtime = createAgentToolRuntime({ resolveMcpContext: resolveOpenCodeMcpContext, crypto, permissions: f.permissions, turnDiffs,
     resolveSessionDirectory: async () => f.directory, getActivePort: () => listener.address().port });
   const app = express();
   runtime.registerRoutes(app, express);
@@ -78,21 +86,22 @@ it('runs MCP mutations only after the existing permission HTTP API approves thei
   cleanup.push(async () => { await runtime.closeCommands(); await new Promise(resolve => listener.close(resolve)); });
   const api = OpenCode.make({ baseUrl: `http://127.0.0.1:${listener.address().port}` });
   const client = new Client({ name: 'permission-proof', version: '1' });
-  const transport = new StreamableHTTPClientTransport(new URL('/api/openchamber/file-tool/mcp', `http://127.0.0.1:${listener.address().port}`), {
+  const transport = new StreamableHTTPClientTransport(new URL('/api/openchamber/code-mode/mcp', `http://127.0.0.1:${listener.address().port}`), {
     requestInit: { headers: { authorization: 'Bearer ' + runtime.createChildEnv().OPENCHAMBER_AGENT_TOOL_TOKEN } },
   });
   cleanup.push(async () => { await transport.terminateSession(); await client.close(); });
   await client.connect(transport);
   const asked = Promise.withResolvers();
   f.publish.mockImplementation((type, data) => { if (type === 'permission.asked') asked.resolve(data); });
-  const mutation = client.callTool({ name: 'write', arguments: { path: 'approved.txt', content: 'approved' }, _meta: { 'ai.opencode/sessionID': 'session' } });
+  const mutation = client.callTool({ name: 'execute', arguments: { code: 'return await tools.file.write({path:"approved.txt",content:"approved"});' },
+    _meta: { 'ai.opencode/sessionID': 'session', 'openchamber/source': { messageID: 'message' } } });
   const approval = await asked.promise;
   expect(approval.metadata.files[0].patch).toContain('+approved');
   await expect(fs.stat(path.join(f.directory, 'approved.txt'))).rejects.toHaveProperty('code', 'ENOENT');
   expect((await api.permission.request.list()).data.map(entry => entry.id)).toEqual([native.id, approval.id]);
   expect((await api.permission.get({ sessionID: 'session', requestID: approval.id })).id).toBe(approval.id);
   await api.permission.reply({ sessionID: 'session', requestID: approval.id, decision: 'once' });
-  expect((await mutation).isError).not.toBe(true);
+  expect((await mutation).structuredContent.ok).toBe(true);
   expect(await fs.readFile(path.join(f.directory, 'approved.txt'), 'utf8')).toBe('approved');
   expect(f.permissions.list()).toEqual([]);
   expect(f.publish.mock.lastCall[0]).toBe('permission.replied');

@@ -150,9 +150,9 @@ agent handed an issue to investigate saw no reason to open a session-control
 tool, so it never linked anything. It goes into `openchamber.guidance`.
 
 The same sessions are told how to hand work to another session
-(`DISPATCH_GUIDANCE`). Every guidance line that names an action of the
-`openchamber_control` tool names `tools.openchamber.control` inside `openchamber_execute`, and the direct
-`openchamber_control` tool when `execute` is unavailable. Told only "the openchamber tool", an agent looked for a direct tool
+(`DISPATCH_GUIDANCE`). Guidance for control actions names
+`tools.openchamber.control` inside `openchamber_execute`.
+Told only "the openchamber tool", an agent looked for a direct tool
 of that name, found `openchamber_secret` and `openchamber_render`, and called
 those again and again (#6608). The guidance also sends part of the
 agent's own task to its subagent tool, so a dispatch stays something the user

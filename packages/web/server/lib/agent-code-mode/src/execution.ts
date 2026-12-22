@@ -56,11 +56,21 @@ export function scriptRuntime(tools: readonly ScriptTool[], progress: (update: {
       );
     }),
   })])) });
-  const namespaces = [...new Set(runtime.catalog.map(tool => tool.path.split(".")[0]))];
-  const bindings = `{${namespaces.map(name => `[${JSON.stringify(name)}]: tools[${JSON.stringify(name)}]`).join(",")}}`;
-  return { execute: (code: string) => runtime.execute(`return await (async (tools, search) => {\n${code}\n})(${bindings}, undefined);`).pipe(Effect.map(result => ({
+  const catalog = Schema.decodeUnknownSync(Schema.Json)(tools.map(tool => ({
+    name: `tools.${tool.path}`, description: tool.description, inputSchema: tool.input, outputSchema: tool.output,
+  })));
+  const namespaces = [...new Set(tools.map(tool => tool.path.split(".")[0]))];
+  const bindings = namespaces.map(name => `[${JSON.stringify(name)}]: tools[${JSON.stringify(name)}]`);
+  for (const name of ["exec_command", "write_stdin"]) {
+    if (tools.some(tool => tool.path === `openchamber_commands.${name}`)) bindings.push(`${name}: tools.openchamber_commands.${name}`);
+  }
+  return { execute: (code: string) => runtime.execute(`return await (async (tools, search) => {
+    const store = (key, value) => tools.openchamber_commands.store({key, value});
+    const load = async key => (await tools.openchamber_commands.load({key})).value;
+    return await (async () => {\n${code}\n})();
+  })({${bindings.join(",")}}, undefined);`, { ALL_TOOLS: catalog }).pipe(Effect.map(result => ({
     result: !result.ok && result.error.kind === "UnknownTool" ? {
-      ...result, error: { ...result.error, suggestions: ["Use a JavaScript tools path listed in the execute description and the arguments from its direct tool definition."] },
+      ...result, error: { ...result.error, suggestions: ["Check ALL_TOOLS for the exact JavaScript path and inputSchema."] },
     } : result,
     completedTools, files,
   }))) };

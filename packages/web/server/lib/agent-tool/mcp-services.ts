@@ -1,3 +1,4 @@
+import { isJSONRPCNotification } from '@modelcontextprotocol/sdk/types.js';
 import { AGENT_MCP_SERVERS } from './catalog.js';
 import type { Application, ExpressFactory, Request } from '../shared/http-contracts.js';
 import { createCodeModeMcpRuntime } from '../agent-code-mode/mcp.js';
@@ -32,6 +33,8 @@ export function createAgentMcpServices(services: Services, options: Options) {
       for (const [route, mcp, limit] of routes) {
         app.all(route, express.json({ limit }), async (req, res) => {
           if (!options.authorize(req)) return res.status(401).json({ error: 'Unauthorized' });
+          if (req.method === 'POST' && !req.headers['mcp-session-id'] && isJSONRPCNotification(req.body)
+            && req.body.method === 'notifications/roots/list_changed') return res.status(202).end();
           await mcp.handleRequest(req, res);
         });
       }

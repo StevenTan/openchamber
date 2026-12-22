@@ -10,7 +10,10 @@ import { DatabaseSync } from 'node:sqlite';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 
-const profile = process.argv[process.argv.indexOf(process.argv.includes('--gemini-dir') ? '--gemini-dir' : '--gemini_dir') + 1];
+const geminiDir = process.argv[process.argv.indexOf(process.argv.includes('--gemini-dir') ? '--gemini-dir' : '--gemini_dir') + 1];
+const appData = process.argv[process.argv.indexOf(process.argv.includes('--app-data-dir') ? '--app-data-dir' : '--app_data_dir') + 1];
+const profile = path.dirname(path.resolve(geminiDir, appData));
+mkdirSync(profile, { recursive: true });
 const token = path.join(profile, 'antigravity-acp', 'antigravity-oauth-token');
 
 function proto(fields) {
@@ -73,6 +76,10 @@ const connection = new AgentSideConnection(client => ({
   prompt: async input => {
     appendFileSync(path.join(profile, 'prompts.jsonl'), JSON.stringify({ prompt: input.prompt, system: sessions.get(input.sessionId)?._meta?.antigravity?.systemPrompt?.append }) + '\n');
     const command = input.prompt.filter(part => part.type === 'text').at(-1)?.text;
+    const readServers = async () => {
+      if (sessions.get(input.sessionId).mcpServers.length) throw new Error('Unexpected dynamic MCP registration');
+      return JSON.parse(await fs.readFile(path.join(geminiDir, 'config', 'mcp_config.json'), 'utf8')).mcpServers;
+    };
     const usagePath = path.join(profile, 'antigravity-acp', 'conversations', `${input.sessionId}.db`);
     const previous = existsSync(usagePath) ? new DatabaseSync(usagePath) : undefined;
     const generation = Number(previous?.prepare('SELECT COALESCE(MAX(idx), -1) + 1 AS next FROM gen_metadata').get().next ?? 0);
@@ -98,9 +105,10 @@ const connection = new AgentSideConnection(client => ({
     if (command === 'fail') throw new RequestError(-32000, 'Request failed');
     if (command === 'refuse') return { stopReason: 'refusal' };
     if (command === 'file-tools' || command === 'page-tool') {
-      const server = sessions.get(input.sessionId).mcpServers.find(server => server.name === (command === 'file-tools' ? 'file' : 'openchamber'));
+      const server = (await readServers()).openchamber;
+      const _meta = { 'antigravity.google/conversation_id': input.sessionId };
       const tools = new Client({ name: 'fixture', version: '1' });
-      await tools.connect(new StreamableHTTPClientTransport(new URL(server.url), { requestInit: { headers: Object.fromEntries(server.headers.map(header => [header.name, header.value])) } }));
+      await tools.connect(new StreamableHTTPClientTransport(new URL(server.serverUrl), { requestInit: { headers: server.headers } }));
       try {
         if (command === 'file-tools') {
           for (const tool of [
@@ -108,18 +116,22 @@ const connection = new AgentSideConnection(client => ({
             { name: 'edit', arguments: { path: 'proof.txt', oldString: 'line two', newString: 'edited line' } },
             { name: 'patch', arguments: { patchText: '*** Begin Patch\n*** Update File: proof.txt\n@@\n-line one\n+patched line\n*** End Patch' } },
           ]) {
-            const result = await tools.callTool(tool);
-            if (result.isError) throw new Error(JSON.stringify(result.content));
+            const code = `return await tools.file.${tool.name}(${JSON.stringify(tool.arguments)});`;
+            const result = await tools.callTool({ name: 'execute', arguments: { code }, _meta });
+            if (!result.structuredContent?.ok) throw new Error(JSON.stringify(result.content));
           }
         } else {
-          await tools.callTool({ name: 'render', arguments: { html: '<button>Answer</button>', title: 'Choose', awaitAnswer: true } });
+          await tools.callTool({ name: 'render', arguments: { html: '<button>Answer</button>', title: 'Choose', awaitAnswer: true }, _meta });
         }
       } finally { await tools.close(); }
       await client.sessionUpdate({ sessionId: input.sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Done' } } });
       return { stopReason: 'end_turn' };
     }
     const text = command === 'mcp-catalog'
-      ? JSON.stringify(sessions.get(input.sessionId).mcpServers.map(server => ({ name: server.name, path: new URL(server.url).pathname, eager: server._meta?.antigravity?.forceAllToolsEager })))
+      ? JSON.stringify(Object.entries(await readServers()).map(([name, server]) => ({
+        name, path: new URL(server.serverUrl).pathname, timeout: server.timeoutSeconds,
+        eager: server.tools[name === 'request' ? 'user_input_async' : 'execute'].eager,
+      })))
       : input.prompt.filter(part => part.type === 'text').map(part => part.text).join('');
     if (text === 'native usage') {
       const usage = { inputTokens: 9, outputTokens: 4, thoughtTokens: 2, cachedReadTokens: 23, cachedWriteTokens: 2, totalTokens: 38 };

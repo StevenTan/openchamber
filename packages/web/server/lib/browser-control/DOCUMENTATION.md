@@ -11,8 +11,8 @@ itself; it can only ask and wait.
 
 - `mcp.ts` exposes panel operations and the official Playwright page tools through
   `/api/openchamber/browser-tool/mcp`, using the agent-tool runtime's same-machine
-  bearer authentication and shared Streamable HTTP transport. Managed OpenCode
-  discovers them directly as `browser_panel` and `browser_*`. Page schemas retain
+  bearer authentication and shared Streamable HTTP transport. Managed models
+  use `tools.browser.panel` and the page tools in Code Mode. Page schemas retain
   upstream parameters and add `tabId`. The calling session comes from authoritative
   MCP metadata, and the server resolves its directory before dispatch. Backend
   integration supplies this session identity through `ResolveMcpContext`, outside model arguments.

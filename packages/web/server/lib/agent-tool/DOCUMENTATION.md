@@ -26,7 +26,7 @@ The OpenCode adapter in `../opencode/managed-agent-tools.ts` supplies those host
 dependencies; `../opencode/agent-tool-plugin.ts` writes its policy plugins.
 Session control and browser operations are independently enabled:
 
-- `openchamber_control` — projects, sessions, worktrees, and showing a file to the
+- `tools.openchamber.control` in Code Mode — projects, sessions, worktrees, and showing a file to the
   user (`file.open`). Enabled while the persisted `agentControlToolEnabled`
   setting is not `false`.
 - `openchamber_schedule` — the `schedule.*` actions of the same control
@@ -36,12 +36,12 @@ Session control and browser operations are independently enabled:
   (`settings-runtime.js`), so the split hands nobody a tool they turned off.
   Like the control tool, a stale plugin is not refused: the CLI runs the same
   actions, so the service cannot tell an agent call from a CLI one.
-- `browser_panel` and the `browser_*` page tools use native MCP discovery.
+- `tools.browser.panel` and the page tools use Code Mode.
   Enabled while `agentWebToolEnabled` is not `false`. The plugin configures
   the `browser` MCP server and retains the `openchamber_web` permission.
   Their session, page execution and cancellation contract is owned by
   `../browser-control/DOCUMENTATION.md`.
-- `file_write`, `file_edit`, `file_patch` and `file_view_image` use the shared
+- `tools.file.write`, `tools.file.edit`, `tools.file.patch` and `tools.file.view_image` use the shared
   file MCP service. The service owns file permission checks and records activity
   metadata. Execution and image attachments are described in `../agent-file/DOCUMENTATION.md`.
 - `openchamber_notify` — `notify.send`, a notification to the user through
@@ -204,13 +204,13 @@ from the schema rather than leaving them visible. The plugin is injected only
 when OpenChamber launches and owns the OpenCode process, and not at all when
 both settings are `false`.
 
-- The managed Code Mode adapter gives every tool a direct entry. Memory,
-  knowledge, usage and notifications also appear in the shared script catalog.
-  Backend-specific control, scheduling and terminal tools keep direct entries.
+- The managed Code Mode adapter exposes session control through
+  `tools.openchamber.control` only. Memory, knowledge, usage, notifications,
+  schedules and terminal reads have both direct and script entries.
   `openchamber_render`, `openchamber_secret` and `openchamber_image` have direct entries
   because the chat renders their dedicated cards from the original calls.
-- Shared Code Mode supplies JavaScript usage and callable paths in its MCP
-  definition. Direct tools supply descriptions and argument schemas. This contract is owned
+- Shared Code Mode lists JavaScript paths and TypeScript signatures in its MCP
+  definition. Scripts can query `ALL_TOOLS` for full schemas. This contract is owned
   by `../agent-code-mode/DOCUMENTATION.md`.
 - The plugin accepts the action's inputs either inside `parameters` or beside
   `action`, because models produce both shapes; an explicit `parameters` object
@@ -256,6 +256,9 @@ metadata and failure handling identical, which is what the caller depends on.
    `<data-dir>/run/instances/<server-pid>/` (`../opencode/instance-dir.js`):
    the plugin carries this server's tool declarations, so a second server on
    the same data dir must not overwrite it (#4470).
+   Antigravity may announce workspace roots before MCP initialization completes.
+   Authenticated notifications without a session ID are acknowledged with 202
+   for `notifications/roots/list_changed`. The active conversation supplies the directory.
 3. `createChildEnv()` adds a random per-child token and the callback URL to the
    managed OpenCode child environment. They are present even while every tool
    is off, so a tool switched on later can call back without a restart. The URL
@@ -511,8 +514,8 @@ the standalone `/api/openchamber/control-tool/mcp` endpoint. Managed agents disc
 them through the `openchamber` server at `/api/openchamber/code-mode/mcp`, alongside
 the script execution tool. Its direct
 tools retain their `openchamber_*` names, settings and action result envelopes.
-The same MCP server exposes `control`, `schedule` and `terminal`, with direct
-names `openchamber_control`, `openchamber_schedule` and `openchamber_terminal`.
+The same MCP server exposes `openchamber_schedule` and `openchamber_terminal`
+directly. Managed models access `control` exclusively through scripts.
 Code Mode calls use `tools.openchamber.control`, `.schedule` and `.terminal`.
 It also exposes `render`, `image` and `secret` as direct tools
 `openchamber_render`, `openchamber_image` and `openchamber_secret`. These card tools are excluded from the script catalog.

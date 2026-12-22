@@ -5,6 +5,7 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { CallToolRequestSchema, CallToolResultSchema, ListToolsRequestSchema, type Tool } from '@modelcontextprotocol/sdk/types.js';
 import { Effect, Schema, type JsonSchema } from 'effect';
 import { z } from 'zod';
+import { isRecord, isString } from '../shared/guards.js';
 import { createMcpRuntime } from '../agent-tool/mcp.js';
 import { modelMcpResponse, recordMcpCall, type ResolveMcpContext } from '../agent-tool/mcp-context.js';
 import type { ToolPermissions } from '../agent-tool/permissions.js';
@@ -12,6 +13,7 @@ import { DIRECT_CONTROL_MCP_TOOLS } from '../agent-tool/control-mcp.js';
 import { scriptHistoryOutput } from '../agent-tool/output.js';
 import { scriptRuntime, scriptOutput, type ScriptTool, type ScriptCall } from './src/execution.js';
 import { fetchExtension } from './src/fetch.js';
+import { scriptCatalog } from './script-catalog.js';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { MAX_MODEL_OUTPUT_TOKENS, MODEL_OUTPUT_TOKENS, modelOutput } from '../agent-command/src/output.js';
@@ -31,6 +33,14 @@ function toolSchema({ properties, required, ...schema }: Tool['inputSchema']): J
   return { ...schema, ...properties && { properties }, ...required && { required } };
 }
 
+function normalizeBrowserDescriptions(value: JsonSchema.JsonSchema | JsonSchema.JsonSchema[]) {
+  if ('description' in value && isString(value.description)) {
+    value.description = value.description.replaceAll(/\bbrowser_(\w+)/g, 'tools.browser.$1');
+  }
+  for (const child of Object.values(value)) {
+    if (isRecord(child) || Array.isArray(child)) normalizeBrowserDescriptions(child);
+  }
+}
 
 export function createCodeModeMcpRuntime(
   sources: readonly CodeModeSource[],
@@ -47,7 +57,10 @@ export function createCodeModeMcpRuntime(
       return { ...source, client, child };
     }));
     const inventory = async () => (await Promise.all(clients.filter(source => source.enabled?.() !== false).map(async source =>
-      (await source.client.listTools()).tools.map(tool => ({ ...source, tool }))))).flat();
+      (await source.client.listTools()).tools.map(tool => {
+        if (source.namespace === 'browser') normalizeBrowserDescriptions(tool);
+        return { ...source, tool };
+      })))).flat();
     const server = new Server({ name: 'openchamber-code-mode', version: '1.0.0' }, { capabilities: { tools: {} } });
     server.onclose = () => { void Promise.all(clients.map(async ({ client, child }) => { await client.close(); await child.close(); })); };
 
@@ -59,22 +72,23 @@ export function createCodeModeMcpRuntime(
     server.setRequestHandler(ListToolsRequestSchema, async () => {
       const entries = await inventory();
       const scriptEntries = entries.filter(entry => entry.namespace !== 'openchamber' || !DIRECT_CONTROL_MCP_TOOLS.includes(entry.tool.name));
-      const tool: Tool = { name: 'execute', inputSchema: { type: 'object', properties: { code: { type: 'string' }, max_output_tokens: { type: 'integer', minimum: 0, default: MODEL_OUTPUT_TOKENS, description: `Final text budget only (default ${MODEL_OUTPUT_TOKENS}, maximum ${MAX_MODEL_OUTPUT_TOKENS} tokens, 4 UTF-8 bytes each). Read head and tail, omitted_bytes counts the gap. See output_file for the full JSON result.` } }, required: ['code'], additionalProperties: false }, outputSchema: { type: 'object' },
+      const catalog = scriptCatalog(scriptEntries);
+      const tool: Tool = { name: 'execute', inputSchema: { type: 'object', properties: { code: { type: 'string', description: catalog }, max_output_tokens: { type: 'integer', minimum: 0, default: MODEL_OUTPUT_TOKENS, description: `Final text budget only (default ${MODEL_OUTPUT_TOKENS}, maximum ${MAX_MODEL_OUTPUT_TOKENS} tokens, 4 UTF-8 bytes each). Read head and tail, omitted_bytes counts the gap. See output_file for the full JSON result.` } }, required: ['code'], additionalProperties: false }, outputSchema: { type: 'object' },
         description: [
-          'Run JavaScript with { code }. Await calls whose results matter; run independent calls with Promise.allSettled. Return the results needed for reasoning. Pending calls stop when the script ends.',
+          'Run JavaScript with { code }. See code for callable paths. Group related short shell checks in one command. Use Promise.allSettled for independent work. Await calls and return the results needed for reasoning. Pending calls stop when the script ends.',
+          'ALL_TOOLS lists available script tools with name (full tools.* path), description, inputSchema and outputSchema. Use find or filter to return only the definitions you need.',
           'In JavaScript, exec_command and write_stdin return the selected text in .output. Set max_output_tokens on the inner call only to limit it.',
-          'Example code\nconst r = await tools.openchamber_commands.exec_command({cmd:"echo 42"}); return Number(r.output) + 1;\nThe outer execute result has head="43", tail="", omitted_bytes=0 and truncated=false. Read output_file for the full result when truncated.',
-          'Use each direct tool definition for its purpose and JSON arguments. Call the same arguments through tools.<namespace>.<tool>(args). The direct name is <namespace>_<tool>, optionally prefixed with mcp_. For example, mcp_openchamber_commands_exec_command maps to tools.openchamber_commands.exec_command. The available paths are listed below.',
-          'Prefer direct command and file calls for multiline scripts, source code and patches. fetch(url, init?) returns text(), json(), bytes(), status, ok, url and headers; it uses webfetch permissions.',
-          'Available JavaScript paths:\n' + scriptEntries.map(entry => `tools.${entry.namespace}.${entry.tool.name}`).join('\n'),
+          'Example code\nconst r = await tools.exec_command({cmd:"echo 42"}); return Number(r.output) + 1;\nThe outer execute result has head="43", tail="", omitted_bytes=0 and truncated=false. Read output_file for the full result when truncated.',
+          'Short forms: tools.exec_command(args), tools.write_stdin(args). Save session JSON with await store(key, value) and retrieve it with await load(key). fetch(url, init?) returns text(), json(), bytes(), status, ok, url and headers; it uses webfetch permissions.',
         ].join('\n\n'),
       };
-      return { tools: [tool, ...entries.filter(entry => entry.namespace === 'openchamber').map(entry => entry.tool)] };
+      return { tools: [tool, ...entries.filter(entry => entry.namespace === 'openchamber' && entry.tool.name !== 'control').map(entry => entry.tool)] };
     });
     server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
       const sessionToken = extra.requestInfo?.headers['x-openchamber-session'];
       const meta: NonNullable<typeof extra._meta> = { ...extra._meta, ...sessionToken && { 'openchamber/sessionToken': sessionToken } };
       if (request.params.name !== 'execute') {
+        if (request.params.name === 'control') throw new Error('Use tools.openchamber.control inside execute.');
         const control = clients.find(source => source.namespace === 'openchamber');
         if (!control) throw new Error('OpenChamber control tools are unavailable');
         return control.client.callTool({ ...request.params, _meta: meta }, CallToolResultSchema, { signal: extra.signal, timeout: 43_200_000 });
@@ -86,7 +100,11 @@ export function createCodeModeMcpRuntime(
           ...context.messageID && { 'openchamber/source': { messageID: context.messageID, ...context.turnID && { turnID: context.turnID } } } };
         const policy = await permissions.session(context.sessionID);
         await policy.assert({ action: 'execute', resources: ['*'], save: ['*'] }, context.signal);
-        const entries = (await inventory()).filter(entry => (entry.namespace !== 'openchamber' || !DIRECT_CONTROL_MCP_TOOLS.includes(entry.tool.name)) && !policy.denied(entry.permission(entry.tool.name), '*'));
+        const entries = (await inventory()).filter(entry => {
+          if (entry.namespace === 'openchamber' && DIRECT_CONTROL_MCP_TOOLS.includes(entry.tool.name)) return false;
+          const action = entry.permission(entry.tool.name);
+          return !policy.denied(action, ['shell', 'read', 'edit'].includes(action) ? undefined : '*');
+        });
         const tools = entries.map(entry => descriptor(entry, args => Effect.tryPromise({ try: async signal => {
           const { toolSummary: _toolSummary, ...arguments_ } = object(args);
           const result = CallToolResultSchema.parse(await entry.client.callTool({ name: entry.tool.name, arguments: arguments_, _meta: { ...nestedMeta, 'openchamber/callID': randomUUID() } }, CallToolResultSchema, { signal, timeout: 43_200_000 }));

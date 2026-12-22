@@ -1,14 +1,13 @@
 import type { CompactionMessage, InputOrigin, TurnResult } from '@openchamber/sdk/conversations/model';
 import fs from 'node:fs/promises';
 import { existsSync, unlinkSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { spawn, execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { Readable, Writable } from 'node:stream';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { ClientSideConnection, ndJsonStream, PROTOCOL_VERSION, type McpServer, type SessionNotification, type RequestPermissionRequest, type Usage } from '@agentclientprotocol/sdk';
+import { ClientSideConnection, ndJsonStream, PROTOCOL_VERSION, type SessionNotification, type RequestPermissionRequest, type Usage } from '@agentclientprotocol/sdk';
 import { z } from 'zod';
 import { isString } from '../shared/object-guards.js';
 import type { AcpConversation, AcpConversationEvent, AcpSend, AcpTurn, AcpPrompt } from '@openchamber/sdk/agent-backends';
@@ -19,7 +18,8 @@ import { isEnterpriseMode } from '../enterprise-mode.js';
 import { resolveAntigravityExecutable, installAntigravityExecutable, AntigravityNotInstalledError } from './antigravity-executable.js';
 import { createAntigravityAuthentication } from './antigravity-auth.js';
 import { readAntigravityUsage, liveTurnTokens, turnTokens, addTokens, readAntigravityInputCount, shouldCompactAntigravity, antigravityContext, liveContext, restoreContextLimit, refreshHistoryUsage } from './antigravity-usage.js';
-import { helperShellCommand } from '../git/helper-launch.js';
+import { writeAntigravityProfile } from './antigravity-profile.js';
+import { prepareInstanceDir } from '../opencode/instance-dir.js';
 import { parseAntigravityQuota } from './antigravity-quota.js';
 import type { createTurnDiffRuntime } from '../turn-diffs/runtime.js';
 import { createAntigravityStorage, type StoredConversation } from './antigravity-storage.js';
@@ -42,8 +42,7 @@ interface Options {
   runtime: ConversationRuntime;
   turnDiffs: Pick<ReturnType<typeof createTurnDiffRuntime>, 'begin' | 'finish' | 'remove'>;
   environment(): NodeJS.ProcessEnv;
-  mcpServers(sessionID: string): McpServer[];
-  reassignSession(from: string, to: string): void;
+  configureMcp(configDirectory: string): Promise<void>;
   initializeSession(sessionID: string, directory: string, source?: { id: string; directory: string }): Promise<void>;
   readInstructions(sessionID: string): Promise<Array<{ key: string; text: string }>>;
   onUserInput?(sessionID: string, directory: string): void;
@@ -180,21 +179,26 @@ export function createAntigravityBackend(options: Options) {
     }
     options.publish({ type: 'update', sessionID: session.id, directory: session.directory, turnID: turn.id, update: notification.update, turn, session });
   };
+  const mcpSession = (nativeID: string) => {
+    if (summaries.has(nativeID)) return;
+    for (const id of active.keys()) if (loaded.get(id) === nativeID) return id;
+  };
   const requestPermission = async (request: RequestPermissionRequest) => {
-    if (summaries.has(request.sessionId)) return { outcome: { outcome: 'cancelled' as const } };
+    if (!mcpSession(request.sessionId)) return { outcome: { outcome: 'cancelled' as const } };
     const accept = request.options.find(option => option.kind === 'allow_once');
     return { outcome: accept ? { outcome: 'selected' as const, optionId: accept.optionId } : { outcome: 'cancelled' as const } };
   };
-  const launch = async () => {
+  const sharedProfile = path.join(root, 'profile');
+  const launch = async (profile = sharedProfile) => {
     if (isEnterpriseMode()) throw Object.assign(new Error('Antigravity is unavailable in enterprise mode'), { status: 403, code: 'enterprise_mode' });
     await ready;
     const environment = options.environment();
     const binary = resolveAntigravityExecutable(root, settings.binary, environment);
     if (!binary) throw new AntigravityNotInstalledError();
-    const profile = path.join(root, 'profile');
+    const appData = path.relative(profile, path.join(sharedProfile, 'antigravity-acp'));
     return {
       binary,
-      args: ['acp', '--process-per-session', '--gemini-dir', profile, '--app-data-dir', 'antigravity-acp', '--agent', 'openchamber', '--include-default-customizations=false', '--disable-telemetry'],
+      args: ['acp', '--process-per-session', '--gemini-dir', profile, '--app-data-dir', appData, '--agent', 'openchamber', '--include-default-customizations=false', '--disable-telemetry'],
       env: { ...environment, GEMINI_HOME: profile, SSH_CONNECTION: environment.SSH_CONNECTION || '127.0.0.1 0 127.0.0.1 0', AGY_ACP_FORCE_FILE_STORAGE: '1', AGY_CLI_DISABLE_AUTO_UPDATE: '1' },
       cwd: root,
     };
@@ -202,25 +206,11 @@ export function createAntigravityBackend(options: Options) {
   const connect = () => {
     if (isEnterpriseMode()) throw Object.assign(new Error('Antigravity is unavailable in enterprise mode'), { status: 403, code: 'enterprise_mode' });
     return connection ??= (async () => {
-      const command = await launch();
-      const agentsDirectory = path.join(root, 'profile', 'config', 'agents', 'openchamber');
-      await fs.mkdir(agentsDirectory, { recursive: true });
-      const prompt = await fs.readFile(new URL('./antigravity-agent-prompt.txt', import.meta.url), 'utf8');
-      await fs.writeFile(path.join(agentsDirectory, 'agent.md'), '---\nname: openchamber\ndescription: OpenChamber assistant\nmainAgent: true\nexcludeDefaultComponents: true\ntools: [search_web, generate_image]\ninheritMcp: true\nskills: []\n---\n' + prompt);
-      const hooksPath = path.join(root, 'profile', 'config', 'hooks.json');
-      const hooks = existsSync(hooksPath) ? JSON.parse(await fs.readFile(hooksPath, 'utf8')) : {};
-      const hook = fileURLToPath(new URL('./antigravity-pre-invocation.js', import.meta.url));
-      const previewHook = fileURLToPath(new URL('./antigravity-post-tool.js', import.meta.url));
-      const invocation = { type: 'command', command: helperShellCommand(hook, [path.join(root, 'profile', 'antigravity-acp', 'conversations')]) };
-      hooks.openchamber = {
-        PreInvocation: [invocation],
-        PreToolUse: [{ matcher: '.*', hooks: [invocation] }],
-        PostToolUse: [{
-          matcher: '^mcp_openchamber_(commands_exec_command|commands_write_stdin|execute)$',
-          hooks: [{ type: 'command', command: helperShellCommand(previewHook, [path.join(options.dataDir, 'conversations')]) }],
-        }],
-      };
-      await fs.writeFile(hooksPath, JSON.stringify(hooks));
+      const instance = await prepareInstanceDir({ fsPromises: fs, path, dataDir: options.dataDir });
+      const profile = path.join(instance, 'antigravity');
+      const command = await launch(profile);
+      const config = await writeAntigravityProfile(profile, sharedProfile, options.dataDir);
+      await options.configureMcp(config);
       process = spawn(command.binary, command.args, {
         env: command.env, cwd: command.cwd, stdio: ['pipe', 'pipe', 'pipe'],
       });
@@ -242,10 +232,9 @@ export function createAntigravityBackend(options: Options) {
       loaded.delete(id);
     }
   };
-  const mcpServers = (sessionID: string) => options.mcpServers(sessionID).map(server => ({ ...server, _meta: { antigravity: { forceAllToolsEager: true } } }));
   const loadSession = async (session: AcpConversation, acp: ClientSideConnection) => {
     const selected = session.config.filter(option => option.category === 'model' || option.category === 'thought_level');
-    const state = await acp.loadSession({ sessionId: session.nativeID, cwd: session.directory, mcpServers: mcpServers(session.id) });
+    const state = await acp.loadSession({ sessionId: session.nativeID, cwd: session.directory, mcpServers: [] });
     session.config = state.configOptions ?? [];
     for (const category of ['model', 'thought_level']) {
       const option = selected.find(item => item.category === category);
@@ -277,7 +266,7 @@ export function createAntigravityBackend(options: Options) {
     if (draft) return withSession(draft, async () => draft);
     const id = requestedID ?? `ses_ag_${randomUUID().replaceAll('-', '')}`;
     const acp = await connect();
-    const native = await acp.newSession({ cwd: directory, mcpServers: mcpServers(id) });
+    const native = await acp.newSession({ cwd: directory, mcpServers: [] });
     const now = Date.now();
     const session: StoredConversation = { id, nativeID: native.sessionId, directory, title: 'New session', created: now, updated: now, draft: true, config: native.configOptions ?? [], turns: [], forms: [] };
     conversations.set(id, session);
@@ -635,13 +624,13 @@ export function createAntigravityBackend(options: Options) {
       });
       await Promise.race([pending, stopped]).finally(() => signal.removeEventListener('abort', abort));
     },
+    mcpSession,
     lookup: (id: string) => conversations.get(id),
     async list(directory?: string) { await ready; return [...conversations.values()].filter(item => !item.draft && (!directory || item.directory === directory)).map(history().metadata); },
     async create(directory: string, title?: string, id?: string, metadata?: AcpConversation['metadata'], parentID?: string) {
       const session = await prepare(directory, !parentID, parentID ? id : undefined);
       if (id && id !== session.id) {
         const previous = session.id;
-        options.reassignSession(previous, id);
         conversations.delete(previous);
         loaded.delete(previous);
         session.id = id;
