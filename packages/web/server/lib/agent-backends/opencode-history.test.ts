@@ -251,3 +251,37 @@ test('host tool results keep their message and position across OpenCode history 
   assert.deepEqual(merged[0], stored);
   assert.deepEqual(history.message(id, 'assistant'), stored);
 });
+
+test('OpenCode history repairs only interrupted host activities and persists their outcomes', async t => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'conversation-interrupted-'));
+  t.after(() => fs.rm(directory, { recursive: true }));
+  const storage = createConversationStorage(directory);
+  const history = createConversationRuntime(storage);
+  t.after(() => history.close());
+  const sessionID = 'ses_interrupted';
+  const messageID = 'msg_reply';
+  const info = { id: messageID, sessionID, role: 'assistant' as const, providerID: 'codex', modelID: 'gpt', agent: 'build', time: { created: 1 } };
+  history.record({ type: 'message.updated', properties: { info } });
+  const script = { id: 'activity', callID: 'script', messageID, namespace: 'openchamber', name: 'execute', input: { code: 'run()' }, started: 2 };
+  history.tool(sessionID, script, directory);
+  const child = { ...script, namespace: 'openchamber_commands', name: 'exec_command', input: { cmd: 'build' }, metadata: { codeModeParent: 'script' } };
+  history.tool(sessionID, { ...child, id: 'done', callID: 'done', completed: 3, result: { content: [{ type: 'text', text: 'saved' }] } }, directory);
+  history.tool(sessionID, { ...child, id: 'interrupted', callID: 'interrupted' }, directory);
+  history.tool(sessionID, { ...child, id: 'other', callID: 'other', metadata: { codeModeParent: 'unrelated' } }, directory);
+  const message: MessageRecord = { info, parts: [{
+    id: 'script', sessionID, messageID, type: 'tool', callID: 'script', tool: 'openchamber_execute',
+    state: { status: 'error', input: {}, error: 'Tool execution interrupted: openchamber_execute', errorType: 'aborted', time: { start: 1, end: 5 } },
+  }] };
+  const merged = history.mergeMessages([message], false)[0];
+  assert.equal(merged?.parts[0]?.id, 'script');
+  const saved = history.message(sessionID, messageID);
+  assert.equal(saved?.parts[0]?.id, 'host_tool_activity');
+  for (const row of [merged, saved]) {
+    assert.deepEqual(row?.parts.map(p => p.type === 'tool' && p.state.status), ['error', 'completed', 'error', 'running']);
+    const done = row?.parts[1];
+    assert.equal(done?.type === 'tool' && done.state.status === 'completed' && done.state.output, 'saved');
+    const interrupted = row?.parts[2];
+    assert.equal(interrupted?.type === 'tool' && interrupted.state.status === 'error' && interrupted.state.errorType, 'aborted');
+  }
+  assert.deepEqual(history.mergeMessages([message])[0], merged);
+});

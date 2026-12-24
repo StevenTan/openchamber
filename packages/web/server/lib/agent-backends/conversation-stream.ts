@@ -5,6 +5,7 @@ import type { Application } from '../shared/http-contracts.js';
 import type { JsonValue, ForwardEventPayload } from '../event-stream/contracts.js';
 import { z } from 'zod';
 import type { SyncEvent } from '@openchamber/sdk/conversations/events';
+import { shellScriptPart } from '../opencode/message-shells.js';
 
 type Frame = { type: 'ready'; replayReset: boolean; replayed: boolean; cursor: string | undefined }
   | { type: 'event'; payload: ConversationStreamPayload; eventId: string }
@@ -14,14 +15,26 @@ const replayFrame = z.object({ payload: z.json(), directory: z.string().optional
 
 export type ConversationEventHub = Pick<GlobalMessageStreamHub, 'subscribeEvent' | 'subscribeStatus' | 'injectEvent' | 'flushPending' | 'cursor' | 'replayAfter'>;
 
-export function createConversationStream(hub: ConversationEventHub, processForwardedEventPayload?: ForwardEventPayload, record?: (event: SyncEvent) => void, project?: (event: SyncEvent, phase: 'live' | 'replay') => SyncEvent | undefined) {
+export function createConversationStream(hub: ConversationEventHub, processForwardedEventPayload?: ForwardEventPayload, record?: (event: SyncEvent) => void, project?: (event: SyncEvent, phase: 'live' | 'replay') => SyncEvent | SyncEvent[] | undefined) {
   const listeners = new Set<Listener>();
   const frameFor = (payload: JsonValue, directory: string | undefined, eventId: string, phase: 'live' | 'replay'): Frame => {
     const injected = injectedConversationPayload(payload);
     const frame = injected ?? classifyStreamPayload(payload, directory, undefined, 'host');
-    if (frame.kind === 'events') frame.events = frame.events.flatMap(item => {
-      const event = project && !injected ? project(item.event, phase) : item.event;
-      return event ? [{ ...item, event }] : [];
+    if (!injected && frame.kind === 'events') frame.events = frame.events.flatMap(item => {
+      const projected = project ? project(item.event, phase) : item.event;
+      if (!projected) return [];
+      if (!Array.isArray(projected)) {
+        if (phase === 'live') record?.(projected);
+        return { ...item, event: projected };
+      }
+      return projected.map(event => {
+        if (phase === 'live') record?.(event);
+        if (event.type === 'message.part.updated' && event.properties.part.type === 'tool') {
+          const part = shellScriptPart(event.properties.part);
+          return { ...item, event: { ...event, properties: { ...event.properties, part } } };
+        }
+        return { ...item, event };
+      });
     });
     return { type: 'event', eventId, payload: { ...frame, hostNow: Date.now() } };
   };
@@ -30,9 +43,6 @@ export function createConversationStream(hub: ConversationEventHub, processForwa
   };
   const unsubscribe = hub.subscribeEvent(event => {
     const frame = frameFor(event.payload, event.directory, event.eventId, 'live');
-    if (frame.type === 'event' && frame.payload.kind === 'events' && !injectedConversationPayload(event.payload)) {
-      for (const item of frame.payload.events) record?.(item.event);
-    }
     broadcast(frame);
     processForwardedEventPayload?.(event.payload, payload => hub.injectEvent({ payload, directory: event.directory, spaceId: event.spaceId }), { spaceId: event.spaceId });
   }, { spaces: true });

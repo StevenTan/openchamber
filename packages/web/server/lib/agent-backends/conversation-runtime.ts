@@ -1,10 +1,12 @@
 import { inputOrigin } from '@openchamber/sdk/conversations/input-origin';
 import type { SyncEvent } from '@openchamber/sdk/conversations/events';
 import { syncEventSessionID } from '@openchamber/sdk/conversations/events';
+import { applyToolTransition } from '@openchamber/sdk/conversations/message-updates';
 import type { MessagePage } from '@openchamber/sdk/conversations/http';
 import type { MessageRecord } from '@openchamber/sdk/conversations/http';
 import type { ConversationStorage } from './conversation-storage.js';
 import { recordHistoryEvent } from './conversation-history-events.js';
+import { messageTransaction, savePart } from './conversation-messages.js';
 import type { SessionStatus, Part, ToolPart, AssistantMessage, CompactionMessage, TurnResult } from '@openchamber/sdk/conversations/model';
 import type { AgentToolCall } from '@openchamber/sdk/agent-backends';
 import { z } from 'zod';
@@ -79,12 +81,29 @@ export function createConversationRuntime(store: ConversationStorage, notify: (e
         ...result.outcome === 'failed' && result.error ? [{ type: 'session.error' as const, properties: { sessionID, error: result.error } }] : [],
       ], directory);
     },
-    project(event: SyncEvent) {
+    project(event: SyncEvent): SyncEvent | SyncEvent[] | undefined {
       if (event.type !== 'message.part.updated' && event.type !== 'message.part.delta' && event.type !== 'message.tool.transition') return event;
       const messageID = event.type === 'message.part.updated' ? event.properties.part.messageID : event.properties.messageID;
       const partID = event.type === 'message.part.updated' ? event.properties.part.id : event.properties.partID;
       const part = store.part(event.properties.sessionID, messageID, partID);
-      return part?.type === 'tool' && part.state.status !== 'pending' && part.state.metadata?.openchamberActivityID ? undefined : event;
+      if (part?.type !== 'tool' || part.state.status === 'pending' || !part.state.metadata?.openchamberActivityID) return event;
+      const transition = event.type === 'message.tool.transition' ? event.properties.transition : undefined;
+      if (part.state.status !== 'running') {
+        if ((transition?.kind !== 'failed' && transition?.kind !== 'success') || transition.end !== part.state.time.end) return;
+        const parts = part.tool === 'openchamber_execute' && transition.kind === 'failed'
+          ? store.message(part.sessionID, messageID, false)?.parts ?? [part] : [part];
+        return parts.flatMap((item): SyncEvent[] => item.type === 'tool'
+          && (item.id === part.id || item.state.status === 'error' && item.state.metadata?.codeModeParent === part.callID && item.state.time.end === transition.end)
+          ? [{ type: 'message.part.updated', properties: { sessionID: part.sessionID, part: item } }] : []);
+      }
+      const native = event.type === 'message.tool.transition' ? applyToolTransition(part, event.properties.transition)
+        : event.type === 'message.part.updated' ? event.properties.part : undefined;
+      if (native?.type !== 'tool' || (native.state.status !== 'completed' && native.state.status !== 'error')) return;
+      const parts = native.state.status === 'error' && part.tool === 'openchamber_execute'
+        ? store.message(part.sessionID, messageID, false)?.parts ?? [part] : [part];
+      return settledActivities(parts, [native]).map(updated => ({
+        type: 'message.part.updated', properties: { sessionID: part.sessionID, part: updated },
+      }));
     },
     stageContext(sessionID: string, input: ConversationContext) {
       store.session(sessionID, db => db.run('INSERT INTO context_inputs(id, data) VALUES (?, ?)', [input.id ?? createMessageId(Date.now()), JSON.stringify(conversationContext.parse(input))]));
@@ -149,7 +168,12 @@ export function createConversationRuntime(store: ConversationStorage, notify: (e
     mergeMessages(records: MessageRecord[], whole = true) {
       return records.map(message => {
         const existing = store.message(message.info.sessionID, message.info.id, whole);
-        return existing ? mergeToolActivity(message, existing) : message;
+        if (!existing) return message;
+        const updates = settledActivities(existing.parts, message.parts);
+        if (updates.length) store.session(message.info.sessionID, db => messageTransaction(db, () => {
+          for (const part of updates) savePart(db, part);
+        }));
+        return mergeToolActivity(message, existing, updates);
       });
     },
     async fork(from: string, to: string, read: (cursor?: string) => Promise<MessagePage>, readSource: (cursor?: string) => Promise<MessagePage>) {
@@ -197,13 +221,36 @@ export function createConversationRuntime(store: ConversationStorage, notify: (e
 export type ConversationRuntime = ReturnType<typeof createConversationRuntime>;
 
 
-function mergeToolActivity(message: MessageRecord, existing: MessageRecord): MessageRecord {
+function settledActivities(parts: Part[], native: Part[]): ToolPart[] {
+  const updates: ToolPart[] = [];
+  for (const part of parts) {
+    if (part.type !== 'tool' || part.state.status !== 'running' || !part.state.metadata?.openchamberActivityID) continue;
+    const parent = part.state.metadata.codeModeParent;
+    const source = native.find(item => item.type === 'tool' && item.callID === (parent ?? part.callID));
+    if (source?.type !== 'tool') continue;
+    const state = source.state;
+    if (state.status !== 'error' && state.status !== 'completed') continue;
+    const time = { start: part.state.time.start, end: state.time.end };
+    if (parent) {
+      if (state.status === 'error') updates.push({ ...part, state: {
+        ...part.state, status: 'error', error: state.error, ...state.errorType && { errorType: state.errorType }, time,
+      } });
+    } else {
+      updates.push({ ...part, state: {
+        ...state, input: part.state.input, metadata: { ...state.metadata, ...part.state.metadata }, time,
+      } });
+    }
+  }
+  return updates;
+}
+
+function mergeToolActivity(message: MessageRecord, existing: MessageRecord, updates = settledActivities(existing.parts, message.parts)): MessageRecord {
   const matched = new Set<Part>();
   const parts = existing.parts.flatMap(part => {
     const native = message.parts.find(item => item.id === part.id || (item.type === 'tool' && part.type === 'tool' && item.callID === part.callID));
     if (native) matched.add(native);
     if (part.type === 'tool' && part.state.status !== 'pending' && part.state.metadata?.openchamberActivityID) {
-      return [{ ...part, id: native?.id ?? part.id }];
+      return [{ ...(updates.find(update => update.id === part.id) ?? part), id: native?.id ?? part.id }];
     }
     return native ? [native] : [];
   });

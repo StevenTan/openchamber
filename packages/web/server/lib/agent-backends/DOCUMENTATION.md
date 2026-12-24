@@ -223,7 +223,10 @@ worker; removing a released session uses the stored record directly.
   connection only when they read or write. The index stays open separately.
   OpenCode reads native transcript pages with the caller's limit, order and cursor.
   Each page merges host-owned tool results by message and call identity; opening
-  a page does not import the rest of the transcript. Live message and tool events
+  a page does not import the rest of the transcript. Native tool outcomes settle
+  host activities left running after a restart. A failed script also settles
+  its unfinished child calls in the same message. Completed host results keep
+  their content. History reads persist only the repaired parts. Live message and tool events
   are recorded before publication. Backend context and compaction remain native.
   Startup reads native session metadata and
   the latest small turn summary for each model; message bodies remain on disk.

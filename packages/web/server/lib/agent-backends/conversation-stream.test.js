@@ -11,6 +11,7 @@ import { createAgentBackendHost } from './host.js';
 import { createGlobalMessageStreamHub } from '../event-stream/global-hub.js';
 import { createMessageStreamWsRuntime, createGlobalUiEventBroadcaster } from '../event-stream/runtime.js';
 import { createConversationStorage } from './conversation-storage.js';
+import { shellScriptPart } from '../opencode/message-shells.js';
 import { createMessageQueueRuntime } from '../message-queue/runtime.js';
 import { createCodeModeMcpRuntime } from '../agent-code-mode/mcp.js';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -184,6 +185,21 @@ test('shared SSE and WebSocket streams deliver native and OpenCode events with r
   await direct.record('file', 'edit', { path: 'code.txt' }, async () => ({ content: [{ type: 'text', text: 'Edited OpenCode' }] }));
   raw('session.tool.success', { sessionID: 'ses_standard', assistantMessageID: 'msg_standard', id: 'native-call', output: 'Native envelope', content: [], executed: true }, 'standard-native-success');
   raw('session.tool.input.started', { sessionID: 'ses_standard', assistantMessageID: 'msg_standard', id: 'external-call', name: 'file_edit' }, 'standard-external-tool');
+  const stored = createConversationStorage(directory);
+  cleanup(() => stored.close());
+  const sessionID = 'ses_standard';
+  const messageID = 'msg_restart';
+  stored.saveMessages([{
+    info: { id: messageID, sessionID, role: 'assistant', time: { created: 1 }, agent: 'build', providerID: 'codex', modelID: 'gpt' },
+    parts: ['script', 'child', 'done'].map(id => ({
+      sessionID, messageID, id, callID: id, type: 'tool', tool: id === 'script' ? 'openchamber_execute' : 'openchamber_commands_exec_command',
+      state: {
+        input: {}, metadata: { openchamberActivityID: id, ...id !== 'script' && { codeModeParent: 'script' } },
+        ...id === 'done' ? { status: 'completed', output: 'saved', time: { start: 1, end: 1 } } : { status: 'running', time: { start: 1 } },
+      },
+    })),
+  }]);
+  raw('session.tool.failed', { sessionID, assistantMessageID: messageID, id: 'script', error: { type: 'aborted', message: 'Tool execution interrupted: openchamber_execute' }, content: [], executed: true }, 'standard-aborted');
   raw('session.status', status('idle'), 'standard-idle');
   hub.flushPending();
   const idleCursor = hub.cursor();
@@ -196,7 +212,7 @@ test('shared SSE and WebSocket streams deliver native and OpenCode events with r
     assert.ok(events.some(event => event.type === 'message.updated' && event.properties.info.id === message.info.id));
     for (const part of message.parts) {
       const emitted = events.flatMap(event => event.type === 'message.part.updated' ? [event.properties.part] : event.type === 'message.parts.replaced' ? event.properties.parts : []);
-      assert.deepEqual(emitted.findLast(item => item.id === part.id), part);
+      assert.deepEqual(emitted.findLast(item => item.id === part.id), shellScriptPart(part));
     }
   }
   assert.ok(events.some(event => event.type === 'session.idle' && event.properties.sessionID === session.id));
@@ -204,8 +220,13 @@ test('shared SSE and WebSocket streams deliver native and OpenCode events with r
   assert.equal(events.findLast(event => event.type === 'session.patched' && event.properties.sessionID === 'ses_standard' && 'title' in event.properties.patch)?.properties.patch.title, 'Host title');
   assert.ok(events.some(event => event.type === 'openchamber.notification' && event.properties.title === 'Finished'));
   assert.ok(events.some(event => event.type === 'message.part.delta' && event.properties.sessionID === 'ses_standard' && event.properties.delta === 'Hello'));
-  const stored = createConversationStorage(directory);
-  cleanup(() => stored.close());
+  const interruptedParts = list => list.filter(event => event.type === 'message.part.updated' && event.properties.part.messageID === messageID).map(event => event.properties.part);
+  const interrupted = interruptedParts(events);
+  assert.deepEqual(interrupted.map(part => [part.id, part.state.status, part.state.errorType]), [['script', 'error', 'aborted'], ['child', 'error', 'aborted']]);
+  assert.equal(interrupted[1].state.error, '');
+  const failure = stored.message(sessionID, messageID).parts[1].state.error;
+  assert.match(failure, /interrupted/);
+  assert.equal(interrupted[1].state.metadata.openchamberContentShell.chars, failure.length);
   assert.equal(stored.message('ses_standard', 'msg_standard').parts[0].text, 'Hello');
   const standardTools = stored.message('ses_standard', 'msg_standard').parts.filter(part => part.type === 'tool');
   assert.equal(standardTools.length, 2);
@@ -220,6 +241,7 @@ test('shared SSE and WebSocket streams deliver native and OpenCode events with r
   await until(() => resumed.at(-1)?.eventId === idleCursor);
   assert.equal(resumed[0].replayed, true);
   assert.equal(resumed[0].replayReset, false);
+  assert.deepEqual(interruptedParts(resumed.slice(1).flatMap(frame => frame.payload.events.map(item => item.event))), interrupted);
   assert.deepEqual(resumed.slice(1).map(frame => frame.eventId), live.slice(live.findIndex(frame => frame.eventId === busyCursor) + 1).map(frame => frame.eventId));
   const replayedStatus = resumed.slice(1).flatMap(frame => frame.payload.events.map(item => item.event)).find(event => event.type === 'session.status' && event.properties.turnStart);
   assert.deepEqual(replayedStatus.properties.turnStart, { at: turnStartedAt, source: 'host' });
