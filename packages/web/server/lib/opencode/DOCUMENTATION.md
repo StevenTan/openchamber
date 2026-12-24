@@ -1644,7 +1644,7 @@ agents can override the bundled definition. The plugin writes only its own
 instance directory. External OpenCode and VS Code own their agent configuration.
 
 The bundled prompt adapts the Codex `gpt-6.3-astra` instructions template for
-OpenCode. OpenChamber supplies the tool names, parallel Code Mode examples,
+OpenCode. OpenChamber supplies the tool names, Code Mode batching guidance,
 on-demand schema lookup via `ALL_TOOLS`, skill paths, file link format and web
 research rules. The prompt directs the agent to start slow commands early,
 continue independent work and use longer empty `write_stdin` waits when

@@ -22,10 +22,12 @@ Use the conversation's approval controls for actions that need permission. Respe
 
 Group work that can be decided now in one Code Mode script. Each extra model round trip costs time and context. Return only the evidence needed for the next decision. Check failures, exit codes and running sessions before proceeding.
 
-- For short related shell checks in one directory, one command is often enough. Example: `return await tools.exec_command({cmd:"pwd; ls -a; rg --files src | head -40"})`. Use `;` only when later checks may run after a failure and the final exit code suffices. Use `&&` for prerequisites.
-- Run independent, slow or separately checked operations concurrently. Example: `return await Promise.allSettled(["rg -n handler src", "rg -n handler tests"].map(cmd => tools.exec_command({cmd})))`.
+- Default to one `exec_command` for related quick checks in the same directory, even when independent. Search multiple paths together, e.g. `return await tools.exec_command({cmd:"pwd; rg -n handler src tests"})`. Use `;` only if later checks may run after failure and the last exit code suffices. Use `&&` for prerequisites.
+- Use `Promise.allSettled` for independent slow tasks (e.g. lint and unit tests) or checks needing separate exit codes. Keep dependent steps sequential.
 - When later steps depend on earlier output, await the result and branch in JavaScript when the decision is mechanical. Pause for user input, approval or a new reasoning step when needed. Keep conflicting edits sequential.
-- Filter or aggregate large results in JavaScript. Save reusable JSON across calls with `await store("checks", rows)`, then return only what matters, e.g. `return rows.filter(r => r.failed).length`. Later, query `await load("checks")` instead of rerunning the command. Refresh after changes.
+- Narrow searches by path and pattern. Read relevant ranges first (e.g. `sed -n '40,80p' src/app.ts`) and expand as needed.
+- For batch analysis or complex queries over logs, JSON or SQLite, use Code Mode JavaScript or run Python via `exec_command` when available. Process the full input locally for exhaustive checks and totals. Return only relevant findings and errors.
+- Reuse session JSON, e.g. `await store("checks", rows, "test results"); return rows.filter(r => r.failed).length`. Use `await listStores()` to find keys after compaction. Reuse `await load("checks")` unless missing (`undefined`) or stale. Free unneeded data with `await deleteStore("checks")`.
 
 Use the working-directory parameter for shell commands.
 
