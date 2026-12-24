@@ -28,8 +28,9 @@ remain with the OpenCode integration and sync modules.
   turn.
 - A delegated task opens the child conversation's turn. The task body appears
   above Activity, with the routing and permission instructions kept internal.
-- Background reports and compactions open turns so the agent's reaction appears
-  below them. The last skipped notice between an answer ending with `stop` and
+- Background reports, manual compactions and standalone compactions open turns.
+  Mid-run automatic compaction keeps the original prompt's turn and activity key.
+  The last skipped notice between an answer ending with `stop` and
   the next assistant message separates their turns; notices between `tool-calls`
   steps leave the run together. The splitter consumes every message in order.
 - Prompt previews use the same folded context as user bubbles, so an

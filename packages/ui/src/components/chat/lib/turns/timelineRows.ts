@@ -29,6 +29,7 @@ export type TimelineMessageRow = {
     messageId: string;
     slice: MessageSlice | null;
     pageIds: string[];
+    compaction?: ChatMessageEntry;
     activityDetail?: boolean;
     prose?: boolean;
 } & TurnRowFields;
@@ -78,8 +79,14 @@ const turnRows = (entry: TurnEntry, options: TimelineRowsOptions): TimelineRow[]
     const fields = { entry, gapBelow: false };
     let rows: TimelineRow[] = [{ kind: 'turn-head', key: entry.key, ...fields }];
     let group: Extract<TimelineRow, { kind: 'turn-fold' }> | undefined;
-    for (const message of turn.assistantMessages) {
+    for (const { message, role } of turn.messages) {
         const messageId = message.info.id;
+        if (role === 'compaction' && messageId !== turn.turnId && !turn.waitingNotices?.includes(message)) {
+            group = undefined;
+            rows.push({ kind: 'turn-message', key: `step:${messageId}`, ...fields, messageId, compaction: message, slice: null, pageIds: [] });
+            continue;
+        }
+        if (role !== 'assistant') continue;
         const completed = isMessageCompleted(message);
         const parts = timelineParts(message, options.showReasoningTraces);
         const segments: { from?: TextCut; group?: typeof group; header?: boolean; pageIds: string[]; prose: boolean }[] = [];
@@ -156,7 +163,8 @@ const turnRows = (entry: TurnEntry, options: TimelineRowsOptions): TimelineRow[]
         if (!expanded) {
             rows = rows.filter((row, index) => {
                 const hide = row.kind === 'turn-fold' || (row.kind === 'turn-message'
-                    && (row.activityDetail || (row.prose && (index < lastGroup || row.messageId !== replyMessageId))));
+                    && (row.activityDetail || (row.compaction?.info.role === 'compaction' && row.compaction.info.status === 'completed')
+                        || (row.prose && (index < lastGroup || row.messageId !== replyMessageId))));
                 if (hide) hidden.push(row);
                 return !hide;
             });

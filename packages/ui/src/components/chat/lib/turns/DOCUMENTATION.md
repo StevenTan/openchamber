@@ -46,6 +46,7 @@ height estimates.
   its parts and leaves the stored error alone; previous and unmatched errors
   remain terminal.
 - Collapsed activity groups consecutive tool and visible reasoning parts across assistant records in the same turn. Visible prose, standalone calls, attachments and interactive cards end a group. Groups are keyed by their first part and expand independently. Prose streams at its recorded position and remains there at completion.
+- Automatic compaction within a run separates tool groups at its original position. Closing Activity hides the completed notice with the steps on both sides. A running or failed compaction remains visible.
 - Activity summaries count the separately recorded tool calls inside a script, excluding the script container itself. Counts use localized operation names, including command waits, command input, browser operations and application actions.
 - Tool metadata parsing accepts only fields with meanings established by the
   edit and patch renderers, including older MCP and plugin field names.
@@ -60,6 +61,19 @@ height estimates.
   supply sticky headers; notice-opened turns have no prompt to pin.
 
 ## Decisions
+
+### Why an automatic compaction stays in the ordered turn records
+
+An automatic compaction can interrupt a single reply. Opening a second turn
+would give the continuation its own timer and expansion state. Walking the
+ordered records keeps the notice between steps without counting it as an
+assistant reply or moving it above the prompt.
+
+The history window skips the notices that message preparation folds into a
+step. Antigravity marks both an interrupted step and a final answer as
+`stop`. The next assistant record after automatic compaction confirms a
+continuation, so appending it rebuilds the window. A compaction after a final
+answer stays separate when no continuation follows.
 
 ### Why turn details are lazy and not eager
 

@@ -1,7 +1,7 @@
 import { turnDiffReferences } from '@/lib/opencode/turn-file-diffs';
 import { readSessionNotice } from '@/lib/opencode/session-notices';
 import { isHiddenUserMessage } from '../../message/hiddenUserMessage';
-import { createNoticeTurnSplitter, isTurnOpeningNotice } from '../timelineRoles';
+import { createNoticeTurnSplitter, isMidTurnCompaction, isTurnOpeningNotice } from '../timelineRoles';
 import { projectTurnActivity } from './projectTurnActivity';
 import { projectTurnIndexes } from './projectTurnIndexes';
 import { projectTurnChangedFiles, projectTurnSummary } from './projectTurnSummary';
@@ -79,28 +79,9 @@ const DEFAULT_OPTIONS: ProjectTurnRecordsOptions = {
     firstMessageOpensTurn: false,
 };
 
-const areSameMessageRefs = (left: ChatMessageEntry[], right: ChatMessageEntry[]): boolean => {
-    if (left === right) {
-        return true;
-    }
-    if (left.length !== right.length) {
-        return false;
-    }
-
-    for (let index = 0; index < left.length; index += 1) {
-        if (left[index] !== right[index]) {
-            return false;
-        }
-    }
-
-    return true;
-};
-
 const canReusePreviousTurn = (previous: TurnRecord, next: TurnRecord): boolean => {
-    return previous.userMessage === next.userMessage
-        && previous.headerMessageId === next.headerMessageId
-        && areSameMessageRefs(previous.assistantMessages, next.assistantMessages)
-        && areSameMessageRefs(previous.waitingNotices ?? [], next.waitingNotices ?? []);
+    return previous.messages.length === next.messages.length
+        && previous.messages.every((record, index) => record.message === next.messages[index].message);
 };
 
 type TurnActivity = ReturnType<typeof projectTurnActivity>;
@@ -247,8 +228,11 @@ export const projectTurnRecords = (
             groupedMessageIds.add(message.info.id);
             return;
         }
-        if (currentTurn && currentTurn.assistantMessages.length === 0 && readSessionNotice(message.info) && !isTurnOpeningNotice(message.info)) {
-            currentTurn.waitingNotices = [...(currentTurn.waitingNotices ?? []), message];
+        if (currentTurn && (isMidTurnCompaction(messages, index)
+            || (currentTurn.assistantMessages.length === 0 && readSessionNotice(message.info) && !isTurnOpeningNotice(message.info)))) {
+            if (!currentTurn.assistantMessages.length) {
+                currentTurn.waitingNotices = [...(currentTurn.waitingNotices ?? []), message];
+            }
             currentTurn.messages.push(createTurnMessageRecord(message, index));
             groupedMessageIds.add(message.info.id);
             return;

@@ -4,7 +4,7 @@ import { attachSyntheticContext } from '../attachSyntheticContext';
 import { readSubagentTask } from '../timelineRoles';
 import { projectTurnRecords } from './projectTurnRecords';
 import type { ChatMessageEntry } from './types';
-import { buildTurnWindowModel } from './windowTurns';
+import { buildTurnWindowModel, updateTurnWindowModelIncremental } from './windowTurns';
 
 function createMessageEntry({
     id,
@@ -171,9 +171,7 @@ describe('projectTurnRecords', () => {
         expect(projection.ungroupedMessageIds.has('s1')).toBe(false);
     });
 
-    test('opens a turn at a compaction so the steps after it render under it', () => {
-        // OpenCode compacts mid-run and the agent carries on; those steps must
-        // not rejoin the prompt's turn and push the compaction above the prompt.
+    test('keeps automatic compaction in the running turn, but lets manual and standalone notices open turns', () => {
         const user = createMessageEntry({ id: 'u1', role: 'user', createdAt: 1 });
         const before = createMessageEntry({ id: 'a1', role: 'assistant', createdAt: 2 });
         const compaction: ChatMessageEntry = {
@@ -182,12 +180,29 @@ describe('projectTurnRecords', () => {
         };
         const after = createMessageEntry({ id: 'a2', role: 'assistant', createdAt: 4 });
 
-        const projection = projectTurnRecords([user, before, compaction, after]);
-
-        expect(projection.turns.map((turn) => turn.turnId)).toEqual(['u1', 'c1']);
-        expect(projection.turns[0]?.assistantMessageIds).toEqual(['a1']);
-        expect(projection.turns[1]?.assistantMessageIds).toEqual(['a2']);
+        const messages = [user, before, compaction, after];
+        const projection = projectTurnRecords(messages);
+        expect(projection.turns.map((turn) => turn.turnId)).toEqual(['u1']);
+        expect(projection.turns[0]?.assistantMessageIds).toEqual(['a1', 'a2']);
         expect(projection.ungroupedMessageIds.has('c1')).toBe(false);
+        expect(buildTurnWindowModel(messages).turnIds).toEqual(['u1']);
+        const start = [user, before];
+        expect(updateTurnWindowModelIncremental(buildTurnWindowModel(start), start, [...start, compaction])?.turnIds).toEqual(['u1']);
+        const notice: ChatMessageEntry = {
+            info: { id: 'n1', sessionID: 'ses_1', role: 'synthetic', time: { created: 2 }, text: 'wait', description: 'Waiting for quota reset' }, parts: [],
+        };
+        expect(buildTurnWindowModel([...start, notice, compaction, after]).turnIds).toEqual(['u1']);
+        expect(projectTurnRecords([user, compaction, notice]).turns[0].waitingNotices).toEqual([compaction, notice]);
+        const stopped: ChatMessageEntry = { info: { id: 'stop', role: 'assistant', sessionID: 'ses_1', time: { created: 2 }, agent: 'antigravity', providerID: 'antigravity', modelID: 'model', finish: 'stop' }, parts: [] };
+        const settled = [user, stopped, compaction];
+        expect(projectTurnRecords(settled).turns.map(turn => turn.turnId)).toEqual(['u1', 'c1']);
+        const resumed = [...settled, after];
+        expect(projectTurnRecords(resumed).turns.map(turn => turn.turnId)).toEqual(['u1']);
+        const window = updateTurnWindowModelIncremental(buildTurnWindowModel(settled), settled, resumed) ?? buildTurnWindowModel(resumed);
+        expect(window.turnIds).toEqual(['u1']);
+        expect(projectTurnRecords([compaction, after]).turns[0]?.assistantMessageIds).toEqual(['a2']);
+        const manual: ChatMessageEntry = { info: { role: 'compaction', id: 'm1', sessionID: 'ses_1', time: { created: 3 }, status: 'completed', reason: 'manual', summary: 'Objective' }, parts: [] };
+        expect(projectTurnRecords([user, before, manual, after]).turns.map(turn => turn.turnId)).toEqual(['u1', 'm1']);
     });
 
     test('keeps non-assistant orphan messages available as ungrouped entries', () => {

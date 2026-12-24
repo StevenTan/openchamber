@@ -130,6 +130,23 @@ describe('buildTimelineRows', () => {
         expect(open[2].kind === 'turn-fold' && open[2].children.map(row => row.key)).toEqual(['step:step', 'step:next']);
     });
 
+    test('one activity disclosure controls both sides of automatic compaction in chronological order', () => {
+        const entry = turnEntry([
+            assistant('before', [readPart], 'tool-calls'),
+            { info: { role: 'compaction', reason: 'auto', status: 'completed', summary: 'Summary', id: 'compact', sessionID: 'session', time: { created: 3 } }, parts: [] },
+            assistant('after', [readPart, textPart('note', 'Progress'), { ...readPart, id: 'write' }], 'tool-calls'),
+            assistant('answer', [textPart('final', 'Done')], 'stop'),
+        ]);
+        const rows = buildTimelineRows([entry], collapsed, []);
+        expect(rows.map(row => row.key)).toEqual([
+            'turn:user', 'activity:user', 'fold:before:read', 'step:compact',
+            'fold:after:read', 'step:after:note:0', 'fold:after:write', 'step:answer',
+        ]);
+        const closed = buildTimelineRows([entry], { ...collapsed, expandedTurns: new Map([['activity:user', false]]) }, rows);
+        expect(closed.map(row => row.key)).toEqual(['turn:user', 'activity:user', 'step:answer']);
+        expect(buildTimelineRows([entry], collapsed, closed).map(row => row.key)).toEqual(rows.map(row => row.key));
+    });
+
     test('keeps the row objects that did not change', () => {
         const entry = turnEntry([assistant('answer', [textPart('final', 'Done')], 'stop')]);
         const first = buildTimelineRows([entry], summary, []);

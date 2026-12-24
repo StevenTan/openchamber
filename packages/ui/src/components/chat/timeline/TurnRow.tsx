@@ -33,7 +33,7 @@ export const TurnRow = React.memo(({
     }
 
     const renderSlice = (sliceRow: TimelineMessageRow) => {
-        const message = turn.assistantMessages.find(candidate => candidate.info.id === sliceRow.messageId);
+        const message = sliceRow.compaction ?? turn.assistantMessages.find(candidate => candidate.info.id === sliceRow.messageId);
         return message ? <MessageSliceContext.Provider value={sliceRow.slice}>{renderMessage(message)}</MessageSliceContext.Provider> : null;
     };
     let content: React.ReactNode = null;

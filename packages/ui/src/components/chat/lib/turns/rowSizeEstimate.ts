@@ -90,6 +90,7 @@ const rowParts = (message: ChatMessageEntry, row: Extract<TimelineRow, { kind: '
 type TurnRowOf<K extends TimelineRow['kind']> = Extract<TimelineRow, { kind: K }>;
 
 const messageRowHeight = (row: TurnRowOf<'turn-message'>, metrics: RowSizeMetrics): number | undefined => {
+    if (row.compaction) return UNGROUPED_PX;
     const message = row.entry.turn.assistantMessages.find((candidate) => candidate.info.id === row.messageId);
     if (!message || row.slice?.onlyMessageEnd) return undefined;
     const parts = rowParts(message, row, metrics);

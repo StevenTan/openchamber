@@ -39,6 +39,18 @@ export const isTurnOpeningNotice = (message: Message): boolean =>
 export const isSkippedTimelineMessage = (message: Message): boolean =>
     isSkippedTimelineRole(message.role) && !isTurnOpeningNotice(message);
 
+export const isMidTurnCompaction = (messages: readonly { info: Message }[], index: number): boolean => {
+    const message = messages[index].info;
+    if (message.role !== 'compaction' || message.reason !== 'auto') return false;
+    let before = index - 1;
+    while (before >= 0 && isSkippedTimelineMessage(messages[before].info)) before--;
+    const previous = messages[before]?.info;
+    if (previous?.role !== 'assistant') return previous?.role === 'user' || (previous?.role === 'compaction' && previous.reason === 'auto');
+    if (previous.error) return false;
+    if (!previous.finish || previous.finish === 'tool-calls') return true;
+    return previous.finish === 'stop' && messages[index + 1]?.info.role === 'assistant';
+};
+
 export const createNoticeTurnSplitter = () => {
     let afterAnswer = false;
     let noticeIndex = -1;

@@ -1,4 +1,4 @@
-import { createNoticeTurnSplitter, isSkippedTimelineMessage, isTurnOpeningNotice } from '../timelineRoles';
+import { createNoticeTurnSplitter, isMidTurnCompaction, isSkippedTimelineMessage, isTurnOpeningNotice } from '../timelineRoles';
 import type { ChatMessageEntry } from './types';
 
 const resolveMessageRole = (message: ChatMessageEntry): string => {
@@ -6,8 +6,10 @@ const resolveMessageRole = (message: ChatMessageEntry): string => {
     return typeof role === 'string' ? role : '';
 };
 
-const opensTurn = (message: ChatMessageEntry): boolean =>
-    resolveMessageRole(message) === 'user' || isTurnOpeningNotice(message.info);
+const opensTurn = (messages: ChatMessageEntry[], index: number, hasTurn: boolean): boolean => {
+    const message = messages[index];
+    return resolveMessageRole(message) === 'user' || (isTurnOpeningNotice(message.info) && !(hasTurn && isMidTurnCompaction(messages, index)));
+};
 
 const resolveParentMessageId = (message: ChatMessageEntry): string | undefined => {
     const parentId = (message.info as { parentID?: unknown }).parentID;
@@ -96,7 +98,8 @@ export const updateTurnWindowModelIncremental = (
     const messageId = nextMessage.info.id;
     const nextModel = cloneTurnWindowModel(previousModel);
 
-    if (opensTurn(nextMessage)) {
+    const previousMessage = previousMessages[previousMessages.length - 1];
+    if (opensTurn(nextMessages, nextMessages.length - 1, nextModel.turnCount > 0)) {
         const nextTurnIndex = nextModel.turnIds.length;
         nextModel.turnIds.push(messageId);
         nextModel.turnMessageStartIndexes.push(nextMessages.length - 1);
@@ -107,8 +110,7 @@ export const updateTurnWindowModelIncremental = (
         return nextModel;
     }
 
-    const previousMessage = previousMessages[previousMessages.length - 1];
-    if (role === 'assistant' && previousMessage && isSkippedTimelineMessage(previousMessage.info)) {
+    if (role === 'assistant' && previousMessage && (isSkippedTimelineMessage(previousMessage.info) || previousMessage.info.role === 'compaction')) {
         return null;
     }
 
@@ -174,7 +176,7 @@ export const buildTurnWindowModel = (messages: ChatMessageEntry[]): TurnWindowMo
             openTurn(messages[noticeIndex].info.id, noticeIndex);
         }
 
-        if (opensTurn(message)) {
+        if (opensTurn(messages, index, currentTurnIndex >= 0)) {
             openTurn(messageId, index);
             return;
         }
