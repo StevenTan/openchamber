@@ -7,6 +7,7 @@ const aliases = new Map(Object.entries({
     bash: 'shell', exec_command: 'shell', commands_exec_command: 'shell',
     commands_write_stdin: 'write_stdin', commands_clock_sleep: 'wait', clock_sleep: 'wait',
     commands_store: 'store', commands_load: 'load',
+    commands_list_stores: 'list_stores', commands_delete_store: 'delete_store',
     file_write: 'write', file_edit: 'edit', file_patch: 'patch', file_read: 'read', file_view_image: 'view_image',
     read_file: 'read', view_file: 'read', edit_file: 'edit', write_to_file: 'write', apply_patch: 'patch',
     grep_search: 'grep', find_by_name: 'glob', search_web: 'websearch', read_url_content: 'webfetch',

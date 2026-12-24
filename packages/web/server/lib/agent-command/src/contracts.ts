@@ -101,21 +101,31 @@ export const commandTools = {
     output: z.object({ duration_ms: z.number(), wall_time_seconds: z.number(), interrupted: z.boolean() }),
   },
   store: {
-    description: "Save a JSON value under a key in the current session's memory. Overwrites the same key. Values remain available across tool calls and conversation turns until the session is deleted or the server restarts. Returns the saved key. Await store before loading a dependent value.",
-    input: z.object({ key: z.string().describe("Cache key within the current session."), value: z.json().describe("JSON value to save as a snapshot.") }).strict(),
+    description: "Save or replace a JSON snapshot in this session until deletion or server restart. Use a brief description without secrets. Await before loading.",
+    input: z.object({ key: z.string(), value: z.json(), description: z.string().optional() }).strict(),
     output: z.object({ key: z.string() }),
   },
   load: {
-    description: "Read a JSON value saved by store in the current session. Returns { value: savedValue } with a copy of the saved value; call store to save edits. Throws a catchable tool error when the key does not exist. Other sessions' values are private. Memory is cleared when the session is deleted or the server restarts.",
-    input: z.object({ key: z.string().describe("Cache key within the current session.") }).strict(),
-    output: z.object({ value: z.json() }),
+    description: "Read a copy from this session. Missing keys return {}. Call store to save edits.",
+    input: z.object({ key: z.string() }).strict(),
+    output: z.object({ value: z.json().optional() }),
+  },
+  list_stores: {
+    description: "List this session's keys, optional descriptions and JSON byte sizes, most recently saved or loaded first.",
+    input: z.object({}).strict(),
+    output: z.object({ stores: z.array(z.object({ key: z.string(), description: z.string().optional(), bytes: z.number().int() })) }),
+  },
+  delete_store: {
+    description: "Remove one key from this session. Returns deleted=false if absent.",
+    input: z.object({ key: z.string() }).strict(),
+    output: z.object({ deleted: z.boolean() }),
   },
 };
 
 export type CommandToolName = keyof typeof commandTools;
 export type CommandArguments = z.input<typeof commandTools[CommandToolName]["input"]>;
 export type CommandResult = z.infer<typeof scriptCommandOutput>;
-export type RuntimeResult = CommandResult | z.infer<typeof commandTools["clock_sleep" | "store" | "load"]["output"]>;
+export type RuntimeResult = CommandResult | z.infer<typeof commandTools[Exclude<CommandToolName, "exec_command" | "write_stdin">]["output"]>;
 export interface CommandToolContext {
   archive?: ToolOutput | undefined;
   sessionID: string;

@@ -76,11 +76,11 @@ export function createCodeModeMcpRuntime(
       const catalog = scriptCatalog(scriptEntries);
       const tool: Tool = { name: 'execute', inputSchema: { type: 'object', properties: { code: { type: 'string', description: catalog }, max_output_tokens: { type: 'integer', minimum: 0, default: MODEL_OUTPUT_TOKENS, description: `Final text budget only (default ${MODEL_OUTPUT_TOKENS}, maximum ${MAX_MODEL_OUTPUT_TOKENS} tokens, 4 UTF-8 bytes each). Shortened JSON in head marks omissions inline. Otherwise read head and tail. See output_file for the full result.` } }, required: ['code'], additionalProperties: false }, outputSchema: { type: 'object' },
         description: [
-          'Run JavaScript with { code }. See code for callable paths. Group related short shell checks in one command. Use Promise.allSettled for independent work. Await calls and return the results needed for reasoning. Pending calls stop when the script ends.',
+          'Run JavaScript with { code }. See code for callable paths. Default to one exec_command for related quick checks. Use Promise.allSettled for independent slow tasks or independent checks needing separate exit codes. Await calls and return the results needed for reasoning. Pending calls stop when the script ends.',
           'ALL_TOOLS lists available script tools with name (full tools.* path), description, inputSchema and outputSchema. Use find or filter to return only the definitions you need.',
           'In JavaScript, exec_command and write_stdin return the selected text in .output. Set max_output_tokens on the inner call only to limit it.',
           'Example code\nconst r = await tools.exec_command({cmd:"echo 42"}); return Number(r.output) + 1;\nThe outer execute result has head="43", tail="", omitted_bytes=0 and truncated=false. Read output_file for the full result when truncated.',
-          'Short forms: tools.exec_command(args), tools.write_stdin(args). Save session JSON with await store(key, value) and retrieve it with await load(key). fetch(url, init?) returns text(), json(), bytes(), status, ok, url and headers; it uses webfetch permissions.',
+          'Short forms: tools.exec_command(args), tools.write_stdin(args). Await session helpers: store(key, value, description?), load(key) (undefined if missing), listStores() (all keys, descriptions and byte sizes, newest use first), deleteStore(key) (boolean). fetch(url, init?) returns text(), json(), bytes(), status, ok, url and headers; it uses webfetch permissions.',
         ].join('\n\n'),
       };
       return { tools: [tool, ...entries.filter(entry => entry.namespace === 'openchamber' && entry.tool.name !== 'control').map(entry => entry.tool)] };

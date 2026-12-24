@@ -1,10 +1,11 @@
 import type { ConversationApi } from './conversation-contract.js';
 import type { ConversationStorage } from './conversation-storage.js';
 import { createRecentContext, historicalText } from './recent-context.js';
+import type { StoredKey } from '../agent-command/src/session-memory.js';
 
 export async function openCodeCheckpoint(api: Pick<ConversationApi, 'messages'>, files: ConversationStorage['outputs'],
-  sessionID: string, through: string, userCount: number) {
-  const recent = createRecentContext(sessionID, files, userCount);
+  sessionID: string, through: string, userCount: number, stores?: readonly StoredKey[]) {
+  const recent = createRecentContext(sessionID, files, userCount, stores);
   let cursor: string | undefined;
   let started = false;
   history: do {

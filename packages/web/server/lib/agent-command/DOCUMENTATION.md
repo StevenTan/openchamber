@@ -96,9 +96,12 @@ External OpenCode and VS Code lifecycles receive no plugin injection.
   failures surface as tool errors. Results contain `duration_ms`,
   `wall_time_seconds` and `interrupted`; the registered executor also records these
   fields as activity metadata.
-- `store({ key, value })` saves a JSON snapshot and returns `{ key }`.
-  `load({ key })` returns `{ value: savedValue }` containing a copy of the snapshot,
-  or a tool error for a missing key. Memory survives calls, turns, MCP reconnections,
+- `store({ key, value, description? })` replaces a JSON snapshot and its optional
+  note and returns `{ key }`. `load({ key })` returns a copy in `{ value }`,
+  or `{}` for a missing key. The script transport also offers `list_stores` and
+  `delete_store`. Saving or successfully reading a key moves it to the front of
+  the list. Each entry reports its key, optional description and UTF-8 byte size
+  of the serialized JSON value. Memory survives calls, turns, MCP reconnections,
   location eviction and plugin refresh. Session deletion and server shutdown clear
   it. Forked sessions start with separate empty memory.
 

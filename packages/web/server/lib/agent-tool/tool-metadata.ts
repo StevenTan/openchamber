@@ -32,7 +32,7 @@ export function toolResultMetadata(namespace: string, name: string, value: Schem
   if (namespace === 'openchamber_commands') {
     const output = object(value);
     if (name === 'clock_sleep') return output;
-    if (name === 'store' || name === 'load') return {};
+    if (name !== 'exec_command' && name !== 'write_stdin') return {};
     return object({ status: output.status, session_id: output.session_id, truncated: output.truncated,
       ...output.status === 'completed' && { exit_code: output.exit_code },
       ...output.signal !== undefined && { signal: output.signal },

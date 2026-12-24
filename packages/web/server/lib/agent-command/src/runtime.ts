@@ -110,6 +110,8 @@ export function createCommandToolRuntime({
     if (tool === "clock_sleep") return clock.sleep(commandTools.clock_sleep.input.parse(input), { sessionID, signal });
     if (tool === "store") return memory.store(commandTools.store.input.parse(input), sessionID);
     if (tool === "load") return memory.load(commandTools.load.input.parse(input), sessionID);
+    if (tool === "list_stores") return { stores: memory.list(sessionID) };
+    if (tool === "delete_store") return memory.delete(commandTools.delete_store.input.parse(input).key, sessionID);
     if (tool === "exec_command") {
       const args = commandInput.parse(input);
       let manager = managers.get(sessionID);
@@ -185,6 +187,7 @@ export function createCommandToolRuntime({
   return {
     mcp,
     scriptMcp,
+    recentStores: (sessionID: string) => memory.list(sessionID).slice(0, 20),
     wait: async (sessionID: string) => { await managers.get(sessionID)?.wait(); },
     registerRoutes,
     close: () => {

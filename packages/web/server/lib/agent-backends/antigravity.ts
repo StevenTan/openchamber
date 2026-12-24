@@ -35,11 +35,13 @@ import type { ConversationRuntime } from './conversation-runtime.js';
 import { antigravityChunk, nativeToolEvents } from './antigravity-events.js';
 import { recoverAntigravityTools } from './antigravity-tool-archive.js';
 import { createAntigravityTitles } from './antigravity-title.js';
+import type { StoredKey } from '../agent-command/src/session-memory.js';
 
 interface Options {
   dataDir: string;
   storage: ConversationStorage;
   runtime: ConversationRuntime;
+  recentStores?(sessionID: string): Promise<StoredKey[]>;
   turnDiffs: Pick<ReturnType<typeof createTurnDiffRuntime>, 'begin' | 'finish' | 'remove'>;
   environment(): NodeJS.ProcessEnv;
   configureMcp(configDirectory: string): Promise<void>;
@@ -306,7 +308,10 @@ export function createAntigravityBackend(options: Options) {
     const sessionId = session.nativeID;
     const nativePath = usagePath(session);
     const request = (await fs.readFile(new URL('./antigravity-compaction-prompt.txt', import.meta.url), 'utf8')).trim();
-    const finish = (summary: string) => finishAntigravityCheckpoint(options.storage, session.id, sessionId, nativePath, accepted.nativeIndex, request, summary, signal, completedReplyID);
+    const finish = async (summary: string) => {
+      const stores = summary && !signal.aborted ? await options.recentStores?.(session.id) : undefined;
+      return finishAntigravityCheckpoint(options.storage, session.id, sessionId, nativePath, accepted.nativeIndex, request, summary, signal, completedReplyID, stores);
+    };
     if (signal.aborted) return { stopReason: 'cancelled' as const };
     const chunks: string[] = [];
     const cancel = () => { void acp.cancel({ sessionId }).catch(() => {}); };

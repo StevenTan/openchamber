@@ -131,6 +131,7 @@ it('shows typed command and file signatures and keeps full schemas available ins
   expect(catalog.match(/Promise<CommandResult>/g)).toHaveLength(2);
   expect(catalog).toContain('exit_code?: number | null');
   expect(catalog).toContain('value: Json');
+  expect(catalog).toMatch(/stores: \{\s+key: string,\s+description\?: string,\s+bytes: number,[^}]+\}\[\]/);
   expect(catalog).not.toContain('"properties":');
   const command = await f.run('return ALL_TOOLS.find(t => t.name === "tools.openchamber_commands.exec_command");');
   expect(JSON.parse(command.output.head)).toMatchObject({
@@ -388,11 +389,62 @@ it('keeps memory scoped to the calling session and leaves the legacy search help
   const f = await fixture();
   expect((await f.run('return await tools.openchamber_commands.store({key:"saved",value:{number:7}});')).output.ok).toBe(true);
   expect(JSON.parse((await f.run('return await tools.openchamber_commands.load({key:"saved"});')).output.head)).toEqual({ value: { number: 7 } });
-  expect((await f.run('return await tools.openchamber_commands.load({key:"saved"});', 'other-session')).output.ok).toBe(false);
+  expect((await f.run('return (await load("saved")) === undefined;', 'other-session')).output).toMatchObject({ ok: true, head: 'true' });
+  const metadata = await f.run(`
+    await store("notes", "你好", "sample");
+    await store("empty", null);
+    const empty = await load("empty");
+    await load("notes");
+    return [empty, await listStores()];
+  `);
+  expect(JSON.parse(metadata.output.head)).toEqual([null, [
+    { key: 'notes', description: 'sample', bytes: 8 }, { key: 'empty', bytes: 4 }, { key: 'saved', bytes: 12 },
+  ]]);
+  expect((await f.run('return await listStores();', 'other-session')).output.head).toBe('[]');
+  expect((await f.run('return await deleteStore("notes");', 'other-session')).output.head).toBe('false');
+  expect((await f.run('return [await deleteStore("notes"), await deleteStore("notes"), (await load("notes")) === undefined];')).output.head).toBe('[true,false,true]');
   expect(JSON.parse((await f.run('return {global:typeof search,tool:typeof tools.search};')).output.head)).toEqual({ global: 'undefined', tool: 'undefined' });
   const unknown = await f.run('return await tools.openchamber_commands_exec_command({cmd:"pwd"});');
   expect(unknown.output.ok).toBe(false);
   expect(JSON.stringify(unknown)).not.toContain('Use search');
+});
+
+it('includes the 20 most recently used keys within both checkpoint budgets', async () => {
+  const f = await fixture();
+  const listed = await f.run(`
+    for (let i = 0; i < 21; i++) await store("item" + i, "payload".repeat(32), "note " + i);
+    await load("item0");
+    return await listStores();
+  `);
+  const all = JSON.parse(listed.output.head);
+  expect(all).toHaveLength(21);
+  const stores = await f.runtime.recentStores('session');
+  expect(stores).toEqual(all.slice(0, 20));
+  expect(stores.map(entry => entry.key)).toEqual(['item0', ...Array.from({ length: 19 }, (_, i) => 'item' + (20 - i))]);
+  const oc = await openCodeCheckpoint({ messages: async () => f.history.messages('session', {}) }, f.history.outputs, 'session', 'message', 0, stores);
+  const agy = f.history.session('session', db => recentAntigravityContext(db, 'session', f.history.outputs, undefined, stores));
+  for (const text of [oc, agy]) {
+    const block = text.split('<stored-values>\n')[1].split('\n</stored-values>')[0];
+    expect(block.split('\n').map(line => JSON.parse(line))).toEqual(stores);
+    expect(block).not.toContain('payload');
+  }
+  await f.run('await store("large", 1, "<".repeat(30000)); return true;');
+  const large = await f.runtime.recentStores('session');
+  expect(large[0].description).toHaveLength(30000);
+  const user = { sessionID: 'session', id: 'question', role: 'user', time: { created: 2 } };
+  f.history.saveMessages([{ info: user, parts: [{ id: 'text', sessionID: user.sessionID, messageID: user.id, type: 'text', text: 'keep this question' }] }]);
+  const page = await openCodeCheckpoint({ messages: async () => f.history.messages('session', {}) }, f.history.outputs, 'session', 'question', 1, large);
+  const history = f.history.session('session', db => recentAntigravityContext(db, 'session', f.history.outputs, undefined, large));
+  for (const text of [page, history]) {
+    expect(Buffer.byteLength(text)).toBeLessThan(160000);
+    expect(text).toContain('keep this question');
+    expect(text).toContain('"descriptionOmitted":true');
+  }
+  f.permissions.push({ action: 'openchamber_commands_load', resource: '*', effect: 'deny' });
+  expect(await f.runtime.recentStores('session')).toEqual([]);
+  expect((await f.run('return await listStores();')).output.ok).toBe(false);
+  f.permissions.push({ action: 'openchamber_commands_store', resource: '*', effect: 'deny' });
+  expect((await f.run('return await deleteStore("item0");')).output.ok).toBe(false);
 });
 
 it('enforces shared permissions and schema constraints and preserves fetch', async () => {

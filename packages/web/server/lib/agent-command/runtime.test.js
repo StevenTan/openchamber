@@ -526,12 +526,12 @@ describe('managed command tools', () => {
         const result = await mcpCall(client, 'load', { key: 'result' });
         expect(result.structuredContent).toEqual({ value });
         expect(JSON.parse(result.content[0].text)).toEqual({ value });
-        expect((await mcpCall(client, 'load', { key: 'result' }, { ...context, sessionID: 'session-b' })).isError).toBe(true);
+        expect((await mcpCall(client, 'load', { key: 'result' }, { ...context, sessionID: 'session-b' })).structuredContent).toEqual({});
       });
     }
     await run('store', { key: 'result', value: 'B' }, { ...context, sessionID: 'session-b' });
     runtime.observeCommandEvent({ type: 'session.deleted', properties: { sessionID: context.sessionID } });
-    await expect(run('load', { key: 'result' })).rejects.toThrow('No stored value');
+    expect(await run('load', { key: 'result' })).toEqual({});
     expect(await run('load', { key: 'result' }, { ...context, sessionID: 'session-b' })).toEqual({ value: 'B' });
   });
 

@@ -4,11 +4,22 @@ import type { Part } from '@openchamber/sdk/conversations/model';
 import type { ConversationStorage } from './conversation-storage.js';
 import { archivePath, excerpt, toolHistory } from './tool-history.js';
 import { isString } from '../shared/object-guards.js';
+import type { StoredKey } from '../agent-command/src/session-memory.js';
 
 const RECENT_BYTES = 30_000 * 4;
 const DIALOGUE_BYTES = 8_000 * 4;
 const REQUEST_BYTES = 2_000 * 4;
+const STORE_FIELD_BYTES = 512;
 type Archives = ConversationStorage['outputs'];
+
+function storedKeyLine({ key, bytes, description }: StoredKey) {
+  const fits = (value: string) => Buffer.byteLength(JSON.stringify(value).replaceAll('<', '\\u003c')) <= STORE_FIELD_BYTES;
+  return JSON.stringify({
+    ...fits(key) ? { key } : { keyOmitted: true },
+    bytes,
+    ...description !== undefined && (fits(description) ? { description } : { descriptionOmitted: true }),
+  }).replaceAll('<', '\\u003c');
+}
 
 function attachmentPath(url: string) {
   if (!url.startsWith('file:')) return url;
@@ -25,12 +36,18 @@ interface HistoryEntry {
   final(part: Part): boolean;
 }
 
-export function createRecentContext(sessionID: string, files: Archives, userCount: number) {
+export function createRecentContext(sessionID: string, files: Archives, userCount: number, stores: readonly StoredKey[] = []) {
   const header = [
     'Historical messages in chronological order. Earlier requests may be completed or superseded.',
     'For [user N], read the turn via Code Mode tools.openchamber.control with action session.messages and messageNumber N. turnLimit counts back from N.',
     `Resolve relative archive references under ${files.root}. Read images with tools.file.view_image and full arguments from input_file as needed. recorded_text may be incomplete.`,
     'Command names omit openchamber_commands_. Defaults omitted for exec_command (login=true, tty=false, yield_time_ms=10000) and write_stdin (chars="", close_stdin=false).',
+    ...stores.length ? [
+      'Recently used cache keys at compaction, newest first. Check await listStores() for the current list.',
+      '<stored-values>',
+      ...stores.map(storedKeyLine),
+      '</stored-values>',
+    ] : [],
   ].join('\n');
   let remaining = RECENT_BYTES - Buffer.byteLength(header) - 1;
   const lines: string[] = [];
@@ -104,7 +121,7 @@ export function createRecentContext(sessionID: string, files: Archives, userCoun
   return {
     add,
     get layer() { return layer; },
-    text: () => lines.length ? header + '\n' + lines.toReversed().join('\n') : '',
+    text: () => lines.length ? header + '\n' + lines.toReversed().join('\n') : stores.length ? header : '',
   };
 }
 

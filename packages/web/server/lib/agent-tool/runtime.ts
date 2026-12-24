@@ -671,6 +671,11 @@ export const createAgentToolRuntime = (dependencies: AgentToolDependencies) => {
     abortSession,
     closeCommands: () => Promise.all([mcpServices.close(), commandToolRuntime.close()]),
     observeCommandEvent: commandToolRuntime.observeEvent,
+    async recentStores(sessionID: string) {
+      const stores = commandToolRuntime.recentStores(sessionID);
+      if (stores.length && (await permissions.session(sessionID)).denied('openchamber_commands_load', '*')) return [];
+      return stores;
+    },
     waitCommands: commandToolRuntime.wait,
   };
 };

@@ -26,7 +26,7 @@ it('saves JSON snapshots across calls and overwrites existing keys', async () =>
 it('isolates keys by the native calling session', async () => {
   const { call } = fixture();
   await call('store', { key: 'result', value: 'A' });
-  await expect(call('load', { key: 'result' }, 'session-b')).rejects.toThrow('No stored value');
+  expect(await call('load', { key: 'result' }, 'session-b')).toBeUndefined();
   await call('store', { key: 'result', value: 'B' }, 'session-b');
   expect(await call('load', { key: 'result' })).toBe('A');
   expect(await call('load', { key: 'result' }, 'session-b')).toBe('B');
@@ -38,7 +38,7 @@ it('distinguishes saved null and false values from missing keys', async () => {
     await call('store', { key: 'result', value });
     expect(await call('load', { key: 'result' })).toBe(value);
   }
-  await expect(call('load', { key: 'missing' })).rejects.toThrow("No stored value for key 'missing'");
+  expect(await call('load', { key: 'missing' })).toBeUndefined();
   expect(await call('load', { key: 'result' })).toBe('');
 });
 
@@ -47,6 +47,6 @@ it('clears one session while retaining other sessions', async () => {
   await call('store', { key: 'result', value: 'A' });
   await call('store', { key: 'result', value: 'B' }, 'session-b');
   memory.clear('session-a');
-  await expect(call('load', { key: 'result' })).rejects.toThrow('No stored value');
+  expect(await call('load', { key: 'result' })).toBeUndefined();
   expect(await call('load', { key: 'result' }, 'session-b')).toBe('B');
 });

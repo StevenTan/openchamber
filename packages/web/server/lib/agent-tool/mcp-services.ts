@@ -17,7 +17,11 @@ interface Options {
 
 export function createAgentMcpServices(services: Services, options: Options) {
   const codeMode = createCodeModeMcpRuntime([
-    { namespace: 'openchamber_commands', runtime: services.openchamber_commands, permission: name => ['write_stdin', 'exec_command'].includes(name) ? 'shell' : `openchamber_commands_${name}` },
+    { namespace: 'openchamber_commands', runtime: services.openchamber_commands, permission: name => {
+      if (name === 'list_stores') return 'openchamber_commands_load';
+      if (name === 'delete_store') return 'openchamber_commands_store';
+      return ['write_stdin', 'exec_command'].includes(name) ? 'shell' : `openchamber_commands_${name}`;
+    } },
     { namespace: 'file', runtime: services.file, permission: name => name === 'view_image' ? 'read' : 'edit' },
     { namespace: 'browser', runtime: services.browser, permission: () => 'openchamber_web', enabled: options.browserEnabled },
     { namespace: 'request', runtime: services.request, permission: () => 'question' },

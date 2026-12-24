@@ -20,7 +20,8 @@ function createCommandMcpServer(
   target: "model" | "script",
 ) {
   const server = new McpServer({ name: "openchamber-commands", version: "1.0.0" });
-  for (const name of ["exec_command", "write_stdin", "clock_sleep", "store", "load"] as const) {
+  for (const name of ["exec_command", "write_stdin", "clock_sleep", "store", "load", "list_stores", "delete_store"] as const) {
+    if (target === "model" && (name === "list_stores" || name === "delete_store")) continue;
     const definition = commandTools[name];
     const scriptCommand = target === "script" && "scriptInput" in definition;
     server.registerTool(name, {

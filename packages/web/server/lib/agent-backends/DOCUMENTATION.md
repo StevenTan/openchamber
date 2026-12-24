@@ -60,6 +60,12 @@ and tool-call deadlines. New and restored sessions pass an empty ACP server
 list. Code Mode shows command and file signatures inline. Scripts can look
 up the full schemas for all available tools in `ALL_TOOLS`.
 
+The shared recent context includes a `stored-values` block for up to 20 keys
+most recently saved or read in the current session. It records keys, JSON byte
+sizes and optional descriptions. The checkpoint marks individual keys and
+descriptions over 512 encoded bytes as omitted. Values stay in memory.
+`await listStores()` returns the current list with complete keys and descriptions.
+
 Managed OpenCode keeps OpenAI native compaction. For manual and automatic
 compactions the bundled CLI requests the shared 30K/8K/2K history from the
 authenticated local `agent-tool/compaction-history` route. It sends the last

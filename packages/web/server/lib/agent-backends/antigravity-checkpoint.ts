@@ -1,4 +1,5 @@
 import { createRecentContext, historicalText } from './recent-context.js';
+import type { StoredKey } from '../agent-command/src/session-memory.js';
 import type { CompactionMessage, Part } from '@openchamber/sdk/conversations/model';
 import type { AcpTurn } from '@openchamber/sdk/agent-backends';
 import type { Usage } from '@agentclientprotocol/sdk';
@@ -31,10 +32,10 @@ export function finalReplyIDs(db: SqliteConnection, sessionID: string) {
   return ids;
 }
 
-export function recentAntigravityContext(db: SqliteConnection, sessionID: string, files: Archives, completedReplyID?: string) {
+export function recentAntigravityContext(db: SqliteConnection, sessionID: string, files: Archives, completedReplyID?: string, stores?: readonly StoredKey[]) {
   const count = db.get(`SELECT COUNT(*) AS count FROM messages
     WHERE session_id = ? AND json_extract(data, '$.info.role') = 'user'`, [sessionID]);
-  const recent = createRecentContext(sessionID, files, Number(count?.count));
+  const recent = createRecentContext(sessionID, files, Number(count?.count), stores);
   let replies: Set<string> | undefined;
   const isFinalReply = (id: string) => id === completedReplyID || (replies ??= finalReplyIDs(db, sessionID)).has(id);
   const messages = db.iterate(`SELECT id, json_extract(data, '$.info.role') AS role,
@@ -130,7 +131,7 @@ export function buildCompactionMessage(storage: ConversationStorage, sessionID: 
 }
 
 export function finishAntigravityCheckpoint(storage: ConversationStorage, sessionID: string, nativeID: string,
-  nativePath: string, inputIndex: number, request: string, summary: string, signal: AbortSignal, completedReplyID?: string) {
+  nativePath: string, inputIndex: number, request: string, summary: string, signal: AbortSignal, completedReplyID?: string, stores?: readonly StoredKey[]) {
   return withNativeHistoryLock(() => storage.session(sessionID, db => {
     db.run('ATTACH DATABASE ? AS native_history', [nativePath]);
     try {
@@ -144,7 +145,7 @@ export function finishAntigravityCheckpoint(storage: ConversationStorage, sessio
           truncateNativeHistory(db, inputIndex);
           return false;
         }
-        const recent = recentAntigravityContext(db, sessionID, storage.outputs, completedReplyID);
+        const recent = recentAntigravityContext(db, sessionID, storage.outputs, completedReplyID, stores);
         appendCheckpoint(db, nativeID, checkpointText(summary, recent));
         db.run(`INSERT INTO agy_instruction_state(input_index, hashes)
           SELECT ?, json_group_object(key, '') FROM json_each((SELECT hashes FROM agy_instruction_state ORDER BY input_index DESC LIMIT 1))`, [inputIndex]);

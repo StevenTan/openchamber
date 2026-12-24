@@ -65,8 +65,10 @@ export function scriptRuntime(tools: readonly ScriptTool[], progress: (update: {
     if (tools.some(tool => tool.path === `openchamber_commands.${name}`)) bindings.push(`${name}: tools.openchamber_commands.${name}`);
   }
   return { execute: (code: string) => runtime.execute(`return await (async (tools, search) => {
-    const store = (key, value) => tools.openchamber_commands.store({key, value});
+    const store = (key, value, description) => tools.openchamber_commands.store(description === undefined ? {key, value} : {key, value, description});
     const load = async key => (await tools.openchamber_commands.load({key})).value;
+    const listStores = async () => (await tools.openchamber_commands.list_stores({})).stores;
+    const deleteStore = async key => (await tools.openchamber_commands.delete_store({key})).deleted;
     return await (async () => {\n${code}\n})();
   })({${bindings.join(",")}}, undefined);`, { ALL_TOOLS: catalog }).pipe(Effect.map(result => ({
     result: !result.ok && result.error.kind === "UnknownTool" ? {

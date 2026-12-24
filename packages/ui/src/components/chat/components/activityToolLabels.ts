@@ -10,6 +10,7 @@ const activityLabels = {
     wait_command: 'chat.liveActivity.tool.waitCommand', send_command_input: 'chat.liveActivity.tool.sendInput',
     read_command_output: 'chat.liveActivity.tool.readCommandOutput',
     wait: 'chat.liveActivity.tool.wait', store: 'chat.liveActivity.tool.store', load: 'chat.liveActivity.tool.load',
+    list_stores: 'chat.liveActivity.tool.listStores', delete_store: 'chat.liveActivity.tool.deleteStore',
     view_image: 'chat.liveActivity.tool.viewImage', question: 'chat.liveActivity.tool.question',
     subagent: 'chat.liveActivity.tool.subagent', send_message: 'chat.liveActivity.tool.sendMessage',
     followup_task: 'chat.liveActivity.tool.followup', list_agents: 'chat.liveActivity.tool.listAgents',

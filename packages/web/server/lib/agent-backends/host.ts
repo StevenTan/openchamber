@@ -80,6 +80,7 @@ export function createAgentBackendHost(options: Options) {
     onUserInput,
     storage,
     runtime: history,
+    recentStores: sessionID => options.tools().recentStores(sessionID),
     readInstructions: async sessionID => {
       const session = await backend.get(sessionID);
       const managed = options.managedSkills?.();
@@ -152,7 +153,8 @@ export function createAgentBackendHost(options: Options) {
         if (!options.tools().authorizeRequest(req)) return res.status(401).json({ error: 'Unauthorized' });
         const input = z.object({ sessionID: z.string().min(1), through: z.string().min(1), userCount: z.number().int().nonnegative() }).parse(req.body);
         const api = catalog.adapters.opencode.conversations({ fetch: conversationFetch });
-        const text = await openCodeCheckpoint(api, storage.outputs, input.sessionID, input.through, input.userCount);
+        const stores = await options.tools().recentStores(input.sessionID);
+        const text = await openCodeCheckpoint(api, storage.outputs, input.sessionID, input.through, input.userCount, stores);
         return res.json({ text });
       });
     },

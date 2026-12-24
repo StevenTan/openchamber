@@ -36,10 +36,15 @@ script is cancelled, including while reading a response body. Skill filtering us
   browser actions and all `tools.openchamber.control` actions. Questions,
   schedules and terminal reads also have direct entries.
 - `tools.exec_command` and `tools.write_stdin` alias their
-  `tools.openchamber_commands` counterparts. `await store(key, value)` and
-  `await load(key)` share JSON across scripts in a session. Return the data
-  needed by the model. Use one shell for related short checks, concurrent
-  calls for independent work and sequential awaits for dependencies.
+  `tools.openchamber_commands` counterparts. `await store(key, value, description?)`
+  and `await load(key)` share JSON across scripts in a session. A missing key
+  yields `undefined`, distinct from a saved `null`. `await listStores()` returns
+  all key metadata in most-recent-use order. `await deleteStore(key)` returns
+  whether the key existed. The two helpers use the load and store permissions
+  respectively and add no direct model tools. Return the data
+  needed by the model. Prefer one shell for related quick checks. Run independent
+  tasks concurrently when slow or when each exit code matters. Await dependencies
+  in order.
 - Script calls accept Antigravity's top-level `toolSummary` wrapper field. The
   MCP bridge forwards only business arguments for service validation and execution.
 - Whole-tool permission denies filter the script inventory on every invocation.
