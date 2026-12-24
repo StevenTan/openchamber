@@ -415,14 +415,10 @@ directory that already exists. OpenCode's system line that points agents at
 
 ### Why a rule about when to act lives only in the session context
 
-When to link an issue, save a memory or draw a page is stated once, in every
-session's context (`../session-knowledge/`), and no tool description repeats
-it. A trigger has to reach an agent that has not thought of the tool yet: told
-only in the `session.link` action, an agent investigating an issue never linked
-it, and with the rule in the session context the next agent linked the issue
-first thing (2026-10-02). The tool descriptions carried a second copy of each
-trigger, which cost about 2,000 characters per request and pushed two of them
-past the 2048-character cut.
+Session context (`../session-knowledge/`) tells the agent when to save a
+memory or draw a page. Repeating those rules in tool descriptions costs
+context and can push descriptions past the 2048-character limit.
+The action catalog keeps `session.link` available for explicit linking.
 
 ### Why the terminal is its own tool, off by default
 

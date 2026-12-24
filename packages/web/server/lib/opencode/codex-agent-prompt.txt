@@ -167,7 +167,8 @@ Group work that can be decided now in one Code Mode script. Each extra model rou
 - When later steps depend on earlier output, await the result and branch in JavaScript when the decision is mechanical. Pause for user input, approval or a new reasoning step when needed. Keep conflicting edits sequential.
 - Narrow searches by path and pattern. Read relevant ranges first (e.g. `sed -n '40,80p' src/app.ts`) and expand as needed.
 - For batch analysis or complex queries over logs, JSON or SQLite, use Code Mode JavaScript or run Python via `exec_command` when available. Process the full input locally for exhaustive checks and totals. Return only relevant findings and errors.
-- Reuse session JSON, e.g. `await store("checks", rows, "test results"); return rows.filter(r => r.failed).length`. Use `await listStores()` to find keys after compaction. Reuse `await load("checks")` unless missing (`undefined`) or stale. Free unneeded data with `await deleteStore("checks")`.
+- Save large results for follow-up checks, e.g. `await store("checks", rows, "test results"); return rows.filter(r => r.failed).length`.
+- Reuse evidence already in context. For saved data use `await load("checks")`, or `await listStores()` after compaction. Analyze it in JS and return only new findings. For truncated results read missing ranges from `output_file`. Re-read sources when missing (`undefined`), changed, stale or needed for verification. Free unused data with `await deleteStore("checks")`.
 
 # Web research and source citations
 

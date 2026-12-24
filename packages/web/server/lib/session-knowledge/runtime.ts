@@ -72,11 +72,6 @@ const MEMORY_SAVE_GUIDANCE = 'The openchamber_memory tool keeps memory across se
   + ' mention the save there briefly: the app shows only the text after a turn\'s last'
   + ' tool call as the reply.';
 
-export const SESSION_LINK_GUIDANCE = "Link to this session with session.link (tools.openchamber.control inside a Code Mode execute script),"
-  + " as soon as you know it, each issue or pull or merge request the user gives you to"
-  + " work on, fix, investigate or review, that you open for this work, or that the work"
-  + " resolves. One merely mentioned in passing stays unlinked. The reply need not say you linked it.";
-
 export const WORK_NAME_GUIDANCE = "Name the task with work.name (tools.openchamber.control inside execute) as soon as it is clear what"
   + " the task is: at most 4 words naming the task itself, such as \"Login timeout fix\" or \"Sidebar task rows\","
   + " never a step of it. Write it in the language of the user's latest message, even when you work in"
@@ -187,7 +182,6 @@ const directToolNames = ({ rendering, secrets }: Pick<GuidanceOptions, 'renderin
 const buildGuidance = ({ linking, naming, rendering, secrets }: GuidanceOptions) => {
   const directTools = directToolNames({ rendering, secrets });
   return [
-    linking ? SESSION_LINK_GUIDANCE : '',
     linking && naming ? WORK_NAME_GUIDANCE : '',
     linking ? DISPATCH_GUIDANCE : '',
     rendering ? UI_BLOCKS_GUIDANCE : '',

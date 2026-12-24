@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { DISPATCH_GUIDANCE, KNOWLEDGE_ENTRY_KEYS, RENDER_PAGE_GUIDANCE, REPLY_COMMAND_GUIDANCE, SECRET_REQUEST_GUIDANCE, SESSION_LINK_GUIDANCE, WORK_NAME_GUIDANCE,  buildKnowledgeEntries, createSessionKnowledgeRuntime, directToolsGuidance } from './runtime.js';
+import { DISPATCH_GUIDANCE, KNOWLEDGE_ENTRY_KEYS, RENDER_PAGE_GUIDANCE, REPLY_COMMAND_GUIDANCE, SECRET_REQUEST_GUIDANCE, WORK_NAME_GUIDANCE, buildKnowledgeEntries, createSessionKnowledgeRuntime, directToolsGuidance } from './runtime.js';
 import { UI_BLOCKS_GUIDANCE } from './ui-blocks-guidance.js';
 
 const DIRECTORY = '/work/project';
@@ -161,8 +161,8 @@ describe('writing the knowledge into a session', () => {
   });
 });
 
-describe('when to link', () => {
-  test('is told in a session whose agent has the tool, even with nothing else to tell', async () => {
+describe('session control guidance', () => {
+  test('keeps dispatch instructions without asking the agent to link issues or changes', async () => {
     const runtime = createRuntime({
       isSessionLinkingAvailable: async () => true,
       isMemoryToolAvailable: async () => false,
@@ -170,16 +170,16 @@ describe('when to link', () => {
     });
     const entries = await entriesFor(runtime, NO_PINS);
 
-    expect(entries[GUIDANCE]).toBe(`${SESSION_LINK_GUIDANCE}\n\n${DISPATCH_GUIDANCE}`);
+    expect(entries[GUIDANCE]).toBe(DISPATCH_GUIDANCE);
+    expect(entries[GUIDANCE]).not.toContain('session.link');
     expect(entries[PINNED]).toBe('');
     expect(entries[MEMORY]).toBe('');
   });
 
   test('dispatch names the Code Mode call path and leaves subagent work alone', () => {
     expect(DISPATCH_GUIDANCE).toContain('tools.openchamber.control inside execute');
-    expect(SESSION_LINK_GUIDANCE).toContain('tools.openchamber.control inside a Code Mode execute script');
     expect(WORK_NAME_GUIDANCE).toContain('tools.openchamber.control inside execute');
-    for (const guidance of [SESSION_LINK_GUIDANCE, WORK_NAME_GUIDANCE, DISPATCH_GUIDANCE]) {
+    for (const guidance of [WORK_NAME_GUIDANCE, DISPATCH_GUIDANCE]) {
       expect(guidance).not.toContain('openchamber_control');
     }
     expect(DISPATCH_GUIDANCE).toContain('session.send');

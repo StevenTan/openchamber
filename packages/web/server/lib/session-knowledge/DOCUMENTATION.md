@@ -42,7 +42,7 @@ them as text content ahead of the user's input.
 |---|---|
 | `openchamber.pinned` | pinned notes and plan bodies |
 | `openchamber.memory` | the memory index and when to save |
-| `openchamber.guidance` | when to link, when to draw a page, where the tools are called |
+| `openchamber.guidance` | how to dispatch work, when to draw a page, where the tools are called |
 | `openchamber.checkout` | the directory and branch the session works on |
 | `openchamber.response-style` | the user's current response style |
 | `openchamber.extensions` | what active extensions add: their UI block components and their instructions (`../guests/agent-context.js`) |
@@ -140,16 +140,11 @@ removes only `openchamber.response-style` through the directory-scoped OpenCode
 SDK before sending. An omitted style still preserves the entry. Web, desktop,
 hosted mobile and Capacitor use the server sync above.
 
-## When to link
+## Session control
 
-A session whose agent has the managed `openchamber_control` tool (the setting is on and
-OpenChamber launched OpenCode) is also told when to link an issue or change to
-it with `session.link` (`SESSION_LINK_GUIDANCE`), and only here: the tool's
-description does not repeat it. Stated only in the action's description it went unread: an
-agent handed an issue to investigate saw no reason to open a session-control
-tool, so it never linked anything. It goes into `openchamber.guidance`.
-
-The same sessions are told how to hand work to another session
+The managed control tool exposes `session.link` on demand. Session guidance
+leaves linking optional so routine reviews can skip the lookup and call.
+Sessions with the tool get instructions for handing work to another session
 (`DISPATCH_GUIDANCE`). Guidance for control actions names
 `tools.openchamber.control` inside `openchamber_execute`.
 Told only "the openchamber tool", an agent looked for a direct tool

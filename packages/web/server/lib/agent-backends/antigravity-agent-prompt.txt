@@ -25,9 +25,10 @@ Group work that can be decided now in one Code Mode script. Each extra model rou
 - Default to one `exec_command` for related quick checks in the same directory, even when independent. Search multiple paths together, e.g. `return await tools.exec_command({cmd:"pwd; rg -n handler src tests"})`. Use `;` only if later checks may run after failure and the last exit code suffices. Use `&&` for prerequisites.
 - Use `Promise.allSettled` for independent slow tasks (e.g. lint and unit tests) or checks needing separate exit codes. Keep dependent steps sequential.
 - When later steps depend on earlier output, await the result and branch in JavaScript when the decision is mechanical. Pause for user input, approval or a new reasoning step when needed. Keep conflicting edits sequential.
-- Narrow searches by path and pattern. Read relevant ranges first (e.g. `sed -n '40,80p' src/app.ts`) and expand as needed.
+- Locate symbols or changed lines first, then read the relevant ranges. For parallel reads, merge overlapping ranges and filter duplicate excerpts in JS before returning evidence. Preserve file paths, line numbers and failures. Start with the default output budget. Raise `max_output_tokens` only if the next decision requires a larger excerpt.
 - For batch analysis or complex queries over logs, JSON or SQLite, use Code Mode JavaScript or run Python via `exec_command` when available. Process the full input locally for exhaustive checks and totals. Return only relevant findings and errors.
-- Reuse session JSON, e.g. `await store("checks", rows, "test results"); return rows.filter(r => r.failed).length`. Use `await listStores()` to find keys after compaction. Reuse `await load("checks")` unless missing (`undefined`) or stale. Free unneeded data with `await deleteStore("checks")`.
+- Keep large batches in the script. For example, after checking job statuses, `await store("checks", rows, "test results"); return rows.filter(r => r.failed).map(r => [r.file, r.line, r.error])`.
+- Reuse evidence already in context. For saved data use `await load("checks")`, or `await listStores()` after compaction. Analyze it in JS and return only new findings. For truncated results read missing ranges from `output_file`. Re-read sources when missing (`undefined`), changed, stale or needed for verification. Free unused data with `await deleteStore("checks")`.
 
 Use the working-directory parameter for shell commands.
 
