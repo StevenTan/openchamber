@@ -64,6 +64,10 @@ export function createConversationIndex(db: SqliteConnection) {
   const save = (session: Session, backendID: BackendID, nativeID?: string, draft = false): Session => {
     const fields = draft ? owned(session.id) : creationFields(session.id);
     const info = overlay({ ...session, backendID }, fields);
+    if (backendID === 'opencode' && info.outcome === 'interrupted' && info.time.idle !== undefined
+      && info.time.userStopped === undefined && get(info.id)?.time.userStopped === info.time.idle) {
+      info.time.userStopped = info.time.idle;
+    }
     db.run(`INSERT INTO conversations(id, backend_id, native_id, data, draft, owned) VALUES (?, ?, ?, ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET native_id = COALESCE(?, conversations.native_id), data = excluded.data, draft = excluded.draft, owned = excluded.owned`,
     [info.id, backendID, nativeID ?? info.id, JSON.stringify(info), Number(draft), JSON.stringify(fields), nativeID ?? null]);

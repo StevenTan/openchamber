@@ -1,10 +1,29 @@
-import type { Message, StructuredError } from '@/lib/opencode/model';
+import type { Message, Session, StructuredError } from '@/lib/opencode/model';
 
 export type LastMessageState = {
   role: Message['role'];
   timestamp: number;
   hasError: boolean;
 } | null;
+
+export type StoredFailure = {
+  outcome: Session['outcome'];
+  idle: number | undefined;
+  userStopped: number | undefined;
+  recordedError: StructuredError | null;
+  parentToolError: string | null;
+} | null;
+
+export function storedTurnNotice(failure: StoredFailure, last: LastMessageState): 'error' | 'stopped' | null {
+  if (!failure || !last) return null;
+  if (last.role === 'assistant' && !last.hasError && failure.recordedError) return 'error';
+  if (last.role !== 'user') return null;
+  if (failure.outcome === 'interrupted' && failure.idle !== undefined) {
+    if (failure.idle < last.timestamp) return null;
+    if (failure.userStopped === failure.idle && !failure.recordedError && !failure.parentToolError) return 'stopped';
+  }
+  return 'error';
+}
 
 export const readLastMessageState = (last: Message | null | undefined): LastMessageState => {
   if (!last) return null;

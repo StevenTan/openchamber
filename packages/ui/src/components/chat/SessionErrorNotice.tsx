@@ -5,13 +5,13 @@ import { ErrorResponseDetails } from '@/components/chat/ErrorResponseDetails';
 import { useI18n } from '@/lib/i18n';
 import { showOpenCodeStatus } from '@/lib/openCodeStatus';
 import { DiagnosticDialogAvailableContext } from '@/lib/diagnostics/dialog-availability';
-import { getLastConversationMessage, type Message, type Part, type Session, type StructuredError } from '@/lib/opencode/model';
+import { getLastConversationMessage, type Message, type Part, type Session } from '@/lib/opencode/model';
 import { useLatestSessionError } from '@/sync/notification-store';
 import { responseBodyOf, summarizeOpenCodeError } from '@/sync/session-error-log';
 import { useDirectoryStore, useSessionStatus, useSessionStatusSnapshotReady } from '@/sync/sync-context';
 import { refetchSessionMessages } from '@/sync/session-actions';
 import { LongErrorText } from './LongErrorText';
-import { findRecordedTurnError, readLastMessageState, scheduleUnansweredRechecks, type LastMessageState } from './sessionErrorNoticeState';
+import { findRecordedTurnError, readLastMessageState, scheduleUnansweredRechecks, storedTurnNotice, type LastMessageState, type StoredFailure } from './sessionErrorNoticeState';
 
 interface SessionErrorNoticeProps {
   sessionId: string;
@@ -19,12 +19,6 @@ interface SessionErrorNoticeProps {
 }
 
 const UNANSWERED_AFTER_MS = 5_000;
-
-type StoredFailure = {
-  outcome: Session['outcome'];
-  recordedError: StructuredError | null;
-  parentToolError: string | null;
-} | null;
 
 const isFailedOutcome = (outcome: Session['outcome']): boolean => outcome === 'failed' || outcome === 'interrupted';
 
@@ -62,6 +56,8 @@ const useStoredFailure = (sessionId: string, directory?: string): StoredFailure 
       : undefined;
     const next: StoredFailure = {
       outcome: session.outcome,
+      idle: session.time.idle,
+      userStopped: session.time.userStopped,
       recordedError: findRecordedTurnError(state.message[sessionId]),
       parentToolError: findParentToolError(parent, state.message, state.part, sessionId),
     };
@@ -69,6 +65,8 @@ const useStoredFailure = (sessionId: string, directory?: string): StoredFailure 
     if (
       cached
       && cached.outcome === next.outcome
+      && cached.idle === next.idle
+      && cached.userStopped === next.userStopped
       && cached.recordedError === next.recordedError
       && cached.parentToolError === next.parentToolError
     ) return cached;
@@ -121,11 +119,9 @@ export const SessionErrorNotice: React.FC<SessionErrorNoticeProps> = ({ sessionI
     && !(lastMessage?.role === 'assistant' && lastMessage.hasError)
     ? latestError
     : null;
-  const storedFailureApplies = !reportedError && isIdle && storedFailure !== null && (
-    lastMessage?.role === 'user'
-    || (lastMessage?.role === 'assistant' && !lastMessage.hasError && storedFailure.recordedError !== null)
-  );
-  const unansweredSince = !reportedError && !storedFailureApplies && isIdle
+  const notice = storedTurnNotice(storedFailure, lastMessage);
+  const storedFailureApplies = !reportedError && isIdle && storedFailure !== null && notice === 'error';
+  const unansweredSince = !reportedError && notice === null && isIdle
     && lastMessage?.role === 'user' && lastMessage.timestamp > 0
     ? lastMessage.timestamp
     : null;

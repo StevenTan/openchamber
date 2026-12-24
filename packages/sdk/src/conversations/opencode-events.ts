@@ -172,7 +172,10 @@ export function translateWireEvent(event: OpenCodeEvent): SyncEvent[] {
       // external: https://github.com/anomalyco/opencode/tree/v2.3.0/packages/core/src/session Shutdown retains the execution claim for restart; reconnect status remains authoritative.
       if (event.data.reason === "shutdown") return []
       return [
-        sessionEvent(event.data.sessionID, { outcome: "interrupted", time: { idle: event.created, updated: event.created } }),
+        sessionEvent(event.data.sessionID, {
+          outcome: "interrupted",
+          time: { idle: event.created, updated: event.created, ...event.data.reason === "user" && { userStopped: event.created } },
+        }),
         { type: "session.idle", properties: { sessionID: event.data.sessionID, outcome: "interrupted" } },
       ]
     case "session.execution.failed":

@@ -219,6 +219,11 @@ test('the shared index persists owned metadata, native identities and filtered s
   assert.equal(storage.catalog.get(info.id)?.title, 'Host title');
   assert.deepEqual(storage.catalog.get(info.id)?.metadata, { pinned: true });
   assert.equal(storage.catalog.get(info.id)?.time.archived, 20);
+  storage.catalog.record({ type: 'session.patched', properties: { sessionID: info.id, patch: { outcome: 'interrupted', time: { idle: 4, userStopped: 4 } } } });
+  const stopped = storage.catalog.save({ ...info, outcome: 'interrupted', time: { ...info.time, idle: 4, updated: 3 } }, 'opencode');
+  assert.equal(stopped.time.userStopped, 4);
+  const later = storage.catalog.save({ ...info, outcome: 'interrupted', time: { ...info.time, idle: 5, updated: 3 } }, 'opencode');
+  assert.equal(later.time.userStopped, undefined);
   assert.equal(storage.index.get('SELECT native_id FROM conversations WHERE id = ?', ['native'])?.native_id, 'native-id');
   assert.deepEqual(storage.catalog.list({ search: 'HOST', archived: true }).sessions.map(session => session.id), [info.id]);
   assert.deepEqual(storage.catalog.list({ archived: false }).sessions.map(session => session.id), ['native']);

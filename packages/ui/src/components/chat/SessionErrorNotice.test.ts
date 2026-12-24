@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { Message } from '@/lib/opencode/model';
-import { findRecordedTurnError, readLastMessageState, scheduleUnansweredRechecks } from './sessionErrorNoticeState';
+import { findRecordedTurnError, readLastMessageState, scheduleUnansweredRechecks, storedTurnNotice } from './sessionErrorNoticeState';
 
 // A user message never finishes a turn, so a stray `completed` on one — older
 // optimistic sends stamped `completed: 0` — must be ignored.
@@ -10,6 +10,17 @@ const optimisticUserMessage = {
   role: 'user',
   time: { created: 1_000, completed: 0 },
 } as Message;
+
+test('a stop covers pending input but never hides a later unanswered message or a failure', () => {
+  const user = readLastMessageState(optimisticUserMessage);
+  const stop = { outcome: 'interrupted' as const, idle: 1100, userStopped: 1100, recordedError: null, parentToolError: null };
+  expect(storedTurnNotice(stop, user)).toBe('stopped');
+  expect(storedTurnNotice({ ...stop, userStopped: undefined }, user)).toBe('error');
+  expect(storedTurnNotice({ ...stop, idle: 1200 }, user)).toBe('error');
+  expect(storedTurnNotice({ ...stop, idle: 900 }, user)).toBeNull();
+  expect(storedTurnNotice({ ...stop, parentToolError: 'tool failed' }, user)).toBe('error');
+  expect(storedTurnNotice({ ...stop, outcome: 'failed' }, user)).toBe('error');
+});
 
 const assistantMessage = (time: { created: number; completed?: number }): Message => ({
   id: 'msg_2',

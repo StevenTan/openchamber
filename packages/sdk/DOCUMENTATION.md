@@ -9,6 +9,8 @@ shared history-truncation event with the conversation's existing identity.
 The `@openchamber/sdk/conversations/*` entries own shared conversation, message,
 catalog and interaction types. The Antigravity projection supplies identical
 message identities and parts for stored history and live UI updates.
+An OpenCode user interruption sets `time.userStopped` to the idle timestamp.
+It identifies only that stop, so later interruptions can still report errors.
 Assistant messages keep the reported `context.used` and `context.limit`.
 When present, `context.compactionLimit` is the token count at which the host
 triggers compaction. Usage meters use it in place of the raw context window.

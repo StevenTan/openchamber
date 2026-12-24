@@ -87,9 +87,10 @@ describe("translateWireEvent", () => {
   test("an interruption settles the session unless OpenCode is shutting down", () => {
     const user = translateWireEvent({ ...base, type: "session.execution.interrupted", durable, data: { sessionID: "ses_1", reason: "user" } })
     expect(user.map((e) => e.type)).toEqual(["session.patched", "session.idle"])
-    expect(user[0]).toMatchObject({ properties: { patch: { outcome: "interrupted", time: { idle: 1000 } } } })
+    expect(user[0]).toMatchObject({ properties: { patch: { outcome: "interrupted", time: { idle: 1000, userStopped: 1000 } } } })
     const inactivity = translateWireEvent({ ...base, type: "session.execution.interrupted", durable, data: { sessionID: "ses_1", reason: "inactivity" } })
     expect(inactivity.map((e) => e.type)).toEqual(["session.patched", "session.idle"])
+    expect(inactivity[0]).not.toHaveProperty("properties.patch.time.userStopped")
     // A shutdown keeps the turn resumable: no outcome, no idle, no local
     // interruption mark; the reconnect status snapshot decides.
     const shutdown = translateWireEvent({ ...base, type: "session.execution.interrupted", durable, data: { sessionID: "ses_1", reason: "shutdown" } })

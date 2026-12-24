@@ -34,6 +34,7 @@ export type Session = {
     created: number
     updated: number
     idle?: number
+    userStopped?: number
     viewed?: number
     archived?: number
   }
