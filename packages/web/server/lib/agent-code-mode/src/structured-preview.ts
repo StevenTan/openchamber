@@ -1,8 +1,9 @@
-import { Predicate, type Schema } from 'effect';
-import { modelOutput, outputPreview } from '../../agent-command/src/output.js';
+import { Predicate, Schema } from 'effect';
+import { modelOutput, modelOutputBudget, outputPreview } from '../../agent-command/src/output.js';
+import type { scriptOutput } from './execution.js';
 
 // Adapted from MiniMax Code's structured-return strategy.
-const min = { string: 48, items: 2, keys: 2, depth: 1 };
+const min = { string: 16, items: 2, keys: 2, depth: 1 };
 const marker = '…[cut]…';
 
 class NumberLiteral {
@@ -30,11 +31,7 @@ function parseContainer(text: string): PreviewValue | undefined {
   }
 }
 
-function shorten(text: string, value: Schema.Json | undefined, budget: number, fits: (head: string) => boolean) {
-  const split = text.search(/\n\n(?:Warnings|Logs):\n/);
-  const root = Predicate.isObjectKeyword(value) ? value : parseContainer(split < 0 ? text : text.slice(0, split));
-  if (!root) return;
-  const notes = split < 0 ? '' : text.slice(split);
+function shorten(root: PreviewValue, notes: string, budget: number, fits: (head: string, notes: string) => boolean) {
   const limits = { string: budget, items: budget, keys: budget, depth: 512 };
   const strings = new Map<string, { bytes: Buffer; nested: PreviewValue | undefined }>();
   const keys = new WeakMap<object, string[]>();
@@ -104,13 +101,14 @@ function shorten(text: string, value: Schema.Json | undefined, budget: number, f
     return array ? '[' + parts.join(',') + ']' : '{' + parts.join(',') + '}';
   }
 
-  let best: string | undefined;
+  let best: { head: string; notes: string } | undefined;
   const tryLimits = () => {
     remaining = budget;
     try {
-      const head = render(root, 0, 0) + clip(notes, 0, 0);
-      if (Buffer.byteLength(head) > budget || !fits(head)) return false;
-      best = head;
+      const head = render(root, 0, 0);
+      const clipped = clip(notes, 0, 0);
+      if (Buffer.byteLength(head) + noteBytes(clipped) > budget || !fits(head, clipped)) return false;
+      best = { head, notes: clipped };
       return true;
     } catch (error) {
       if (error !== overBudget) throw error;
@@ -139,17 +137,29 @@ function shorten(text: string, value: Schema.Json | undefined, budget: number, f
   return best;
 }
 
+const noteBytes = (notes: string) => notes ? Buffer.byteLength(notes) + 2 : 0;
+const parseJson = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Json));
+
 export function scriptModelOutput<Fields extends Parameters<typeof modelOutput>[0]>(
-  fields: Fields, text: string, maxTokens?: number, maxResultBytes?: number, value?: Schema.Json,
+  fields: Fields, { text, value, notes }: ReturnType<typeof scriptOutput>, maxTokens?: number, maxResultBytes?: number,
 ) {
-  const plain = modelOutput(fields, text, maxTokens, maxResultBytes);
-  const removed = plain.omitted_bytes - (fields.omitted_bytes ?? 0);
-  if (!removed || !plain.head) return plain;
-  const budget = Buffer.byteLength(plain.head) + Buffer.byteLength(plain.tail);
-  const preview = (head: string) => ({
-    ...plain, head, tail: '', omitted_bytes: plain.omitted_bytes + budget - Buffer.byteLength(head),
-  });
-  const head = shorten(text, value, budget, candidate =>
-    !maxResultBytes || Buffer.byteLength(JSON.stringify(preview(candidate))) <= maxResultBytes);
-  return head ? preview(head) : plain;
+  if (value === undefined) return modelOutput(fields, text, maxTokens, maxResultBytes);
+  const budget = modelOutputBudget(maxTokens, maxResultBytes);
+  const bytes = Buffer.byteLength(text);
+  if (bytes <= budget.maxBytes) {
+    const full = { ...fields, value, ...notes && { notes }, omitted_bytes: 0 };
+    if (budget.fits(JSON.stringify(full))) return full;
+  }
+
+  const root = Predicate.isObjectKeyword(value) ? value : Predicate.isString(value) && parseContainer(value);
+  if (root && budget.maxBytes > 0) {
+    const preview = (head: string, clipped: string) => ({
+      ...fields, truncated: true, value: Predicate.isString(value) ? head : parseJson(head),
+      ...clipped && { notes: clipped }, omitted_bytes: bytes - Buffer.byteLength(head) - noteBytes(clipped),
+    });
+    const result = shorten(root, notes, Math.min(bytes, budget.maxBytes), (head, clipped) =>
+      budget.fits(JSON.stringify(preview(head, clipped))));
+    if (result) return preview(result.head, result.notes);
+  }
+  return modelOutput(fields, text, maxTokens, maxResultBytes);
 }

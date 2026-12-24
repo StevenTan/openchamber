@@ -44,8 +44,10 @@ External OpenCode and VS Code lifecycles receive no plugin injection.
 - Output uses Desktop Commander's line buffer and pagination. The buffer retains
   up to 50 Mi characters per command, with lines split at 1 Mi characters.
   Output text reassembles split lines without adding newline characters.
-- Model previews default to 4096 approximate tokens (16 KiB of UTF-8 text).
-  Larger requests are capped at 8192 (32 KiB). Smaller budgets, including zero, apply as requested.
+- Model previews default to 4096 estimated tokens and cap requests at 8192.
+  The payload also has a ceiling of four UTF-8 bytes per requested token.
+  The serialized estimate includes the JSON envelope, with a 128-token floor
+  for small requests so metadata can accompany even a zero-byte excerpt.
   `head` holds a complete read when it fits. Otherwise `head` and `tail`
   retain both ends on character boundaries. `omitted_bytes` measures the gap
   within this read. `truncated` also covers pagination and buffer eviction.
@@ -117,6 +119,14 @@ activity.
 The server already packages the native PTY dependencies. OpenCode invokes the
 authenticated MCP service with its native client, so its policy plugin needs no
 native dependency or MCP client bundle.
+
+### Why estimate the serialized result
+
+Code, numeric lists and JSON escapes can consume more tokens than a fixed
+byte ratio predicts. Direct command previews and Code Mode share a local
+estimate calibrated against o200k_base on archived tool results. The estimate
+counts runs of letters, digits, spaces and punctuation plus non-ASCII text.
+The separate transport limit applies to actual serialized bytes.
 
 ### Source ownership
 

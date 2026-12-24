@@ -11,7 +11,7 @@ const waitTime = (value: number) =>
   z.number().int().min(0).default(value);
 const outputLimit = z.number().int().min(0).optional();
 const modelOutputLimit = outputLimit.describe(
-  `Default ${MODEL_OUTPUT_TOKENS}, maximum ${MAX_MODEL_OUTPUT_TOKENS} tokens (4 UTF-8 bytes each). Read head and tail, omitted_bytes counts the gap. See output_file for the full log.`,
+  `Estimated result tokens including JSON (default ${MODEL_OUTPUT_TOKENS}, maximum ${MAX_MODEL_OUTPUT_TOKENS}). Read head and tail, omitted_bytes counts the gap. See output_file for the full log.`,
 );
 const scriptOutputLimit = outputLimit.describe("Optional .output cap (4 UTF-8 bytes/token). Default unlimited, no separate log.");
 export const commandInput = z

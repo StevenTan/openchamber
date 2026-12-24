@@ -2,6 +2,18 @@ import { describe, expect, it } from 'vitest';
 import { modelOutput, truncateOutput } from './src/output.ts';
 
 describe('command output token budget', () => {
+  it('budgets the serialized preview including dense code and the archive path', () => {
+    const code = 'rows[123] = "中文";\n'.repeat(38);
+    const fields = { truncated: false, output_file: null };
+    const plain = modelOutput(fields, 'x'.repeat(Buffer.byteLength(code)), 256);
+    const dense = modelOutput(fields, code, 256);
+    const archived = modelOutput({ ...fields, output_file: '/repo/'.repeat(10) + '1.output.txt' }, code, 256);
+    expect(plain.truncated).toBe(false);
+    expect(dense.truncated).toBe(true);
+    expect(archived.omitted_bytes).toBeGreaterThan(dense.omitted_bytes);
+    expect(archived.omitted_bytes + Buffer.byteLength(archived.head + archived.tail)).toBe(Buffer.byteLength(code));
+  });
+
   it('keeps escaped JSON within the backend budget and counts omitted source bytes', () => {
     const text = '中😀"\n\\'.repeat(5000);
     const result = modelOutput({ truncated: false, output_file: '/logs/command.txt' }, text, 10000, 10000);

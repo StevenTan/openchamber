@@ -30,10 +30,11 @@ export function modelMcpResponse(context: McpCallContext, result: CallToolResult
   const value = result.structuredContent;
   if (!context.maxResultBytes || !context.record || !context.messageID || !value ||
       first?.type !== 'text' || Buffer.byteLength(first.text) <= context.maxResultBytes) return result;
-  const { head, tail, ...fields } = modelPreview.parse(value);
-  const openchamberPreview = { messageID: context.messageID, callID: context.callID };
-  const preview = render ? render(openchamberPreview, context.maxResultBytes)
-    : modelOutput({ ...fields, truncated: true, openchamberPreview }, head + tail, MAX_MODEL_OUTPUT_TOKENS, context.maxResultBytes);
+  const commandPreview: TransportPreview = (openchamberPreview, bytes) => {
+    const { head, tail, ...fields } = modelPreview.parse(value);
+    return modelOutput({ ...fields, truncated: true, openchamberPreview }, head + tail, MAX_MODEL_OUTPUT_TOKENS, bytes);
+  };
+  const preview = (render ?? commandPreview)({ messageID: context.messageID, callID: context.callID }, context.maxResultBytes);
   return { ...result, structuredContent: preview, content: [{ type: 'text', text: JSON.stringify(preview) }, ...result.content.slice(1)] };
 }
 

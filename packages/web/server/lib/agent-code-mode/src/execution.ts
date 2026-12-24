@@ -83,5 +83,6 @@ export function scriptOutput(result: CodeMode.Result) {
     : [result.error.message, ...result.error.suggestions ?? []].join("\n");
   const warnings = result.ok && result.warnings?.length ? `Warnings:\n${result.warnings.map(item => `- [${item.kind}] ${item.message}`).join("\n")}` : undefined;
   const logs = result.logs?.length ? `Logs:\n${result.logs.join("\n")}` : undefined;
-  return [output, warnings, logs].filter(part => part !== undefined && part !== "").join("\n\n");
+  const notes = [warnings, logs].filter(Boolean).join("\n\n");
+  return { text: [output, notes].filter(Boolean).join("\n\n"), value: result.ok ? result.value : undefined, notes };
 }

@@ -57,13 +57,15 @@ script is cancelled, including while reading a response body. Skill filtering us
   support `Promise.allSettled`.
 - Inside the script, commands return their selected text in `output`.
   Only an explicit inner `max_output_tokens` clips it to a token budget.
-  The outer `execute` result sends `ok`, `head`, `tail`, `omitted_bytes`,
-  `truncated` and `output_file` to the model. The text budget defaults to
-  4096 approximate tokens and caps at 8192 (four UTF-8 bytes per token).
-  Oversized JSON previews put the shortened value in `head` with inline
-  omission markers and an empty `tail`. `omitted_bytes` is the net byte
-  reduction including markers. Plain text and values whose structure cannot
-  fit keep the UTF-8 head and tail. The host archives the complete JSON result.
+  The outer `execute` result includes `ok`, `omitted_bytes`, `truncated` and
+  `output_file`. The model receives a successful return in `value` with its
+  JSON type intact. Optional `notes` carry warnings and logs. The shared
+  [model preview budget](../agent-command/DOCUMENTATION.md) includes the
+  serialized fields, notes and escape sequences. Shortened JSON keeps inline
+  omission markers in `value`.
+  `omitted_bytes` is the net byte reduction including markers. Errors, clipped
+  plain text and structures too large for even a shortened preview use UTF-8
+  `head` and `tail` instead. The host archives the complete JSON result.
   Without a host archive the service saves oversized results under the workspace's
   `.openchamber/tool-output/`. Images are independent of the text budget.
 - MCP progress notifications and final metadata carry `completedTools`. Each
@@ -91,6 +93,13 @@ commands. The native skill tool stays outside the model tool list. Explicit user
 skill attachments remain user-provided context.
 
 ## Decisions
+
+### Why the model receives typed values
+
+Putting serialized objects in a text field escapes every quote and backslash
+again. The MCP text block serializes the typed envelope once. A script that
+returns JSON text still gets a string, preserving its formatting and number
+literals. Only oversized strings are inspected for structure when shortening.
 
 ### Why shorten JSON fields before dropping items
 

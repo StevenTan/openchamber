@@ -135,7 +135,7 @@ it('shows typed command and file signatures and keeps full schemas available ins
   expect(catalog).toMatch(/stores: \{\s+key: string,\s+description\?: string,\s+bytes: number,[^}]+\}\[\]/);
   expect(catalog).not.toContain('"properties":');
   const command = await f.run('return ALL_TOOLS.find(t => t.name === "tools.openchamber_commands.exec_command");');
-  expect(JSON.parse(command.output.head)).toMatchObject({
+  expect(command.output.value).toMatchObject({
     inputSchema: { required: ['cmd'], properties: { tty: { default: false } } },
     outputSchema: { properties: { status: { enum: ['running', 'completed'] } } },
   });
@@ -144,13 +144,13 @@ it('shows typed command and file signatures and keeps full schemas available ins
   expect(catalog).not.toContain('"required":["target"]');
   const click = await f.run('return ALL_TOOLS.find(t => t.name === "tools.browser.click");');
   expect(click.metadata).toEqual({ completedTools: 0, truncated: false });
-  expect(JSON.parse(click.output.head)).toMatchObject({
+  expect(click.output.value).toMatchObject({
     description: expect.stringContaining('tools.browser.panel'),
     inputSchema: { required: ['target'] },
     outputSchema: expect.any(Object),
   });
   const index = await f.run('return ALL_TOOLS.find(t => t.name === "tools.browser.network_request").inputSchema.properties.index;');
-  expect(JSON.parse(index.output.head).description).toContain('tools.browser.network_requests');
+  expect(index.output.value.description).toContain('tools.browser.network_requests');
   const patch = fileTools.find(tool => tool.name === 'patch');
   expect(catalog).toContain(patch.description);
   expect(catalog).toContain('patchText: string');
@@ -170,7 +170,7 @@ it('shows typed command and file signatures and keeps full schemas available ins
   expect(contexts.at(-1)).toMatchObject({ messageID: 'message', partID: undefined });
   expect(await fs.readFile(path.join(f.directory, 'direct.txt'), 'utf8')).toBe('nested');
   f.runtime.configureTools({ includeWeb: false });
-  expect((await f.run('return ALL_TOOLS.filter(t => t.name.startsWith("tools.browser."));')).output.head).toBe('[]');
+  expect((await f.run('return ALL_TOOLS.filter(t => t.name.startsWith("tools.browser."));')).output.value).toEqual([]);
   expect((await f.client.listTools()).tools.find(tool => tool.name === 'execute').inputSchema.properties.code.description).not.toContain('tools.browser.');
   expect((await f.run('return await tools.browser.snapshot({});')).output.ok).toBe(false);
 });
@@ -182,16 +182,16 @@ it('batches shell checks and keeps JSON across scripts without exposing intermed
     await store("checks", checks.map(item => item.value.output));
     return checks.map(item => item.value.exit_code);
   `);
-  expect(result.output).toMatchObject({ ok: true, head: '[0,0]' });
+  expect(result.output).toMatchObject({ ok: true, value: [0, 0] });
   expect(result.metadata.completedTools).toBe(3);
-  expect((await f.run('return await load("checks");')).output.head).toBe('["ab","c"]');
+  expect((await f.run('return await load("checks");')).output.value).toEqual(['ab', 'c']);
 });
 
 it('runs shared MCP files and commands concurrently with structured output, progress and image attachments', async () => {
   const f = await fixture();
   const result = await f.run('return await Promise.all([tools.file.write({path:"probe.txt",content:"MCP_BODY",toolSummary:"Write probe"}), tools.openchamber_commands.exec_command({cmd:"printf command-proof",yield_time_ms:1000,toolSummary:"Run probe"})]);');
   expect(result.output.ok).toBe(true);
-  expect(JSON.parse(result.output.head)[1]).toMatchObject({ status: 'completed', output: 'command-proof', exit_code: 0 });
+  expect(result.output.value[1]).toMatchObject({ status: 'completed', output: 'command-proof', exit_code: 0 });
   expect(await fs.readFile(path.join(f.directory, 'probe.txt'), 'utf8')).toBe('MCP_BODY');
   expect(result.metadata).toEqual({ completedTools: 2, truncated: false });
   expect([...f.recorded.values()].filter(call => call.name === 'write' || call.name === 'exec_command').map(call => call.completed)).toEqual([expect.any(Number), expect.any(Number)]);
@@ -207,12 +207,12 @@ it('runs shared MCP files and commands concurrently with structured output, prog
 it('keeps command waits and pagination in memory without archiving script children', async () => {
   const f = await fixture();
   const command = 'printf "开始"; read line; printf "%s" "$line"; printf "结束"';
-  const start = JSON.parse((await f.run(`return await tools.openchamber_commands.exec_command({cmd:${JSON.stringify(command)},yield_time_ms:250,login:false});`)).output.head);
+  const start = (await f.run(`return await tools.openchamber_commands.exec_command({cmd:${JSON.stringify(command)},yield_time_ms:250,login:false});`)).output.value;
   expect(start.status).toBe('running');
   expect(start.output).toBe('开始');
   expect(start).not.toHaveProperty('output_file');
   const middle = '中😀'.repeat(1200);
-  const read = async args => JSON.parse((await f.run(`return await tools.write_stdin(${JSON.stringify({ session_id: start.session_id, ...args })});`)).output.head);
+  const read = async args => (await f.run(`return await tools.write_stdin(${JSON.stringify({ session_id: start.session_id, ...args })});`)).output.value;
   const waits = vi.spyOn(TerminalManager.prototype, 'waitForOutput');
   try {
     const pending = read({ chars: '', yield_time_ms: 116000 });
@@ -245,11 +245,24 @@ it('keeps command waits and pagination in memory without archiving script childr
   expect(await fs.readFile(wait.structuredContent.output_file, 'utf8')).toBe(reread.output);
 });
 
+it('keeps the return type in MCP text and structured content, including JSON-looking strings', async () => {
+  const f = await fixture();
+  const data = { text: 'a\n"b"', items: [false, 0, null] };
+  for (const value of [data, JSON.stringify(data), null, '']) {
+    const result = await f.run(`console.log("done"); return ${JSON.stringify(value)};`);
+    expect(result.output).toMatchObject({ ok: true, value, notes: 'Logs:\ndone', truncated: false });
+    expect(result.output).not.toHaveProperty('head');
+    expect(JSON.parse(result.content[0].text)).toEqual(result.output);
+  }
+  const small = await f.invoke('openchamber_execute', { code: 'return {name:"example"};', max_output_tokens: 1 });
+  expect(small.output).toMatchObject({ truncated: true, head: '{"', tail: '"}' });
+});
+
 it('lets JS parse long single-line JSON before applying the model preview budget', async () => {
   const f = await fixture();
   await fs.writeFile(path.join(f.directory, 'large.json'), JSON.stringify({ value: '中'.repeat(1100000) }));
   const result = await f.run('const r = await tools.openchamber_commands.exec_command({cmd:"cat large.json"}); return [r.truncated, JSON.parse(r.output).value.length];');
-  expect(result.output).toMatchObject({ ok: true, head: '[false,1100000]', tail: '', omitted_bytes: 0, truncated: false, output_file: expect.any(String) });
+  expect(result.output).toMatchObject({ ok: true, value: [false, 1100000], omitted_bytes: 0, truncated: false, output_file: expect.any(String) });
   const child = parts => parts.find(part => part.tool === 'openchamber_commands_exec_command');
   const full = child(f.history.message('session', 'message').parts);
   expect(full.state.input.cmd).toBe('cat large.json');
@@ -278,7 +291,7 @@ it('lets JS parse long single-line JSON before applying the model preview budget
   const nested = await f.run(`return Array.from({length: 100}, (_, i) => ({
     output: JSON.stringify({ a: "A ".repeat(40), failed: i === 50, b: "B ".repeat(40) })
   }));`);
-  const rows = JSON.parse(nested.output.head);
+  const rows = nested.output.value;
   expect(rows).toHaveLength(100);
   expect(JSON.parse(rows[50].output).failed).toBe(true);
 });
@@ -291,7 +304,11 @@ it('caps the outer preview while allowing larger command budgets inside JS', asy
     code: 'const r = await tools.openchamber_commands.exec_command({cmd:"cat large.txt",max_output_tokens:10000}); return r.output;',
     max_output_tokens: 10000,
   });
-  expect(result.output).toMatchObject({ ok: true, truncated: true, omitted_bytes: text.length - 32768 });
+  expect(result.output).toMatchObject({ ok: true, truncated: true });
+  const retained = result.output.head + result.output.tail;
+  expect(retained.length).toBeLessThan(8192);
+  expect(retained.length).toBeGreaterThan(7500);
+  expect(result.output.omitted_bytes).toBe(text.length - retained.length);
   expect(result.metadata.truncated).toBe(true);
   expect(JSON.parse(result.content[0].text)).toEqual(result.output);
   expect(JSON.parse(await fs.readFile(result.output.output_file, 'utf8')).value).toBe(text);
@@ -307,24 +324,31 @@ it('keeps the recorded preview intact when AGY needs a shorter MCP response', as
   expect(call.result.structuredContent).toMatchObject({ omitted_bytes: 40000 - 16384, output_file: output.output_file });
   expect(call.result.structuredContent).not.toHaveProperty('openchamberPreview');
 
+  const complete = await f.run('return {text:"中".repeat(4000)};');
+  const original = [...f.recorded.values()].find(item => item.callID === complete.output.openchamberPreview.callID);
+  expect(original.result.structuredContent).toMatchObject({ value: { text: '中'.repeat(4000) }, truncated: false });
+  expect(complete.output.value.text).toContain('…[cut]…');
+  expect(Buffer.byteLength(complete.content[0].text)).toBeLessThanOrEqual(10000);
+
   const batch = await f.run(`return [0, 1, 0, 0].map((exit_code, i) => ({
-    name: "job_" + i, output: "start" + '日志"\\n'.repeat(4100) + "end", exit_code
+    name: "job_" + i, output: "start" + '日志"compilation succeeded"\\n'.repeat(4100) + "end", exit_code
   }));`);
   const stored = [...f.recorded.values()].find(item => item.callID === batch.output.openchamberPreview.callID);
   const full = JSON.parse(await fs.readFile(batch.output.output_file, 'utf8')).value;
-  expect(full[1].output).toBe('start' + '日志"\n'.repeat(4100) + 'end');
+  expect(full[1].output).toBe('start' + '日志"compilation succeeded"\n'.repeat(4100) + 'end');
+  expect(Buffer.byteLength(JSON.stringify(stored.result.structuredContent))).toBeGreaterThan(10000);
   expect(Buffer.byteLength(batch.content[0].text)).toBeLessThanOrEqual(10000);
   for (const preview of [stored.result.structuredContent, batch.output]) {
     expect(preview.truncated).toBe(true);
-    expect(preview.tail).toBe('');
-    expect(Buffer.byteLength(preview.head)).toBeLessThanOrEqual(16384);
-    expect(preview.omitted_bytes + Buffer.byteLength(preview.head)).toBe(Buffer.byteLength(JSON.stringify(full)));
-    const jobs = JSON.parse(preview.head);
+    expect(preview).not.toHaveProperty('head');
+    expect(Buffer.byteLength(JSON.stringify(preview.value))).toBeLessThanOrEqual(16384);
+    expect(preview.omitted_bytes + Buffer.byteLength(JSON.stringify(preview.value))).toBe(Buffer.byteLength(JSON.stringify(full)));
+    const jobs = preview.value;
     expect(jobs.map(job => job.exit_code)).toEqual([0, 1, 0, 0]);
     expect(jobs.every(job => job.output.startsWith('start') && job.output.endsWith('end'))).toBe(true);
   }
   const large = await f.run('return Array.from({length: 30000}, (_, i) => i);');
-  const items = JSON.parse(large.output.head);
+  const items = large.output.value;
   const gap = items.find(Predicate.isString);
   expect(gap).toBe(`[${30000 - (items.length - 1)} items omitted]`);
 });
@@ -354,7 +378,7 @@ it('reports constant-size progress while nested services record their own result
   for (const count of [20, 40]) {
     f.progress.length = 0;
     const result = await f.run(`for (let i = 0; i < ${count}; i++) await tools.openchamber_commands.load({key:"sample"}); return 1;`);
-    expect(result.output.head).toBe('1');
+    expect(result.output.value).toBe(1);
     expect(result.metadata).toEqual({ completedTools: count, truncated: false });
     expect(f.progress).toHaveLength(count);
     sizes.push(f.progress.reduce((sum, value) => sum + Buffer.byteLength(JSON.stringify(value)), 0));
@@ -377,10 +401,10 @@ it('keeps control script-only and preserves session identity and permissions', a
   expect(catalog).not.toContain('maxOutputCharsPerItem');
   const control = await f.run('return ALL_TOOLS.find(t => t.name === "tools.openchamber.control").inputSchema;');
   expect(control.output.truncated).toBe(false);
-  expect(JSON.parse(control.output.head).properties.action.enum).toContain('session.search');
-  expect(control.output.head).toContain('maxOutputCharsPerItem');
+  expect(control.output.value.properties.action.enum).toContain('session.search');
+  expect(control.output.value.properties.parameters.properties).toHaveProperty('maxOutputCharsPerItem');
   const result = await f.run('return await Promise.allSettled([tools.openchamber.control({action:"session.list"}), tools.openchamber.schedule({action:"list"}), tools.openchamber.terminal({action:"list"})]);');
-  expect(JSON.parse(result.output.head).map(value => value.value.action)).toEqual(['session.list', 'schedule.list', 'terminal.list']);
+  expect(result.output.value.map(value => value.value.action)).toEqual(['session.list', 'schedule.list', 'terminal.list']);
   for (const [, , directory, options] of executeAction.mock.calls) {
     expect(directory).toBe(f.directory);
     expect(options).toMatchObject({ contextSessionId: 'session', contextCallId: expect.any(String), signal: expect.any(AbortSignal) });
@@ -388,7 +412,7 @@ it('keeps control script-only and preserves session identity and permissions', a
   expect(result.metadata).toEqual({ completedTools: 3, truncated: false });
   expect([...f.recorded.values()].filter(call => ['control', 'schedule', 'terminal'].includes(call.name)).map(call => call.metadata.openchamber.action)).toEqual(['session.list', 'schedule.list', 'terminal.list']);
   f.permissions.push({ action: 'openchamber', resource: '*', effect: 'deny' });
-  expect((await f.run('return ALL_TOOLS.some(t => t.name === "tools.openchamber.control");')).output.head).toBe('false');
+  expect((await f.run('return ALL_TOOLS.some(t => t.name === "tools.openchamber.control");')).output.value).toBe(false);
   const count = executeAction.mock.calls.length;
   expect((await f.run('return await tools.openchamber.control({action:"session.list"});')).output.ok).toBe(false);
   await expect(f.client.callTool({ name: 'control', arguments: { action: 'session.list' }, _meta: { 'ai.opencode/sessionID': 'session' } })).rejects.toThrow('tools.openchamber.control');
@@ -398,8 +422,8 @@ it('keeps control script-only and preserves session identity and permissions', a
 it('keeps memory scoped to the calling session and leaves the legacy search helper unavailable', async () => {
   const f = await fixture();
   expect((await f.run('return await tools.openchamber_commands.store({key:"saved",value:{number:7}});')).output.ok).toBe(true);
-  expect(JSON.parse((await f.run('return await tools.openchamber_commands.load({key:"saved"});')).output.head)).toEqual({ value: { number: 7 } });
-  expect((await f.run('return (await load("saved")) === undefined;', 'other-session')).output).toMatchObject({ ok: true, head: 'true' });
+  expect((await f.run('return await tools.openchamber_commands.load({key:"saved"});')).output.value).toEqual({ value: { number: 7 } });
+  expect((await f.run('return (await load("saved")) === undefined;', 'other-session')).output).toMatchObject({ ok: true, value: true });
   const metadata = await f.run(`
     await store("notes", "你好", "sample");
     await store("empty", null);
@@ -407,13 +431,13 @@ it('keeps memory scoped to the calling session and leaves the legacy search help
     await load("notes");
     return [empty, await listStores()];
   `);
-  expect(JSON.parse(metadata.output.head)).toEqual([null, [
+  expect(metadata.output.value).toEqual([null, [
     { key: 'notes', description: 'sample', bytes: 8 }, { key: 'empty', bytes: 4 }, { key: 'saved', bytes: 12 },
   ]]);
-  expect((await f.run('return await listStores();', 'other-session')).output.head).toBe('[]');
-  expect((await f.run('return await deleteStore("notes");', 'other-session')).output.head).toBe('false');
-  expect((await f.run('return [await deleteStore("notes"), await deleteStore("notes"), (await load("notes")) === undefined];')).output.head).toBe('[true,false,true]');
-  expect(JSON.parse((await f.run('return {global:typeof search,tool:typeof tools.search};')).output.head)).toEqual({ global: 'undefined', tool: 'undefined' });
+  expect((await f.run('return await listStores();', 'other-session')).output.value).toEqual([]);
+  expect((await f.run('return await deleteStore("notes");', 'other-session')).output.value).toBe(false);
+  expect((await f.run('return [await deleteStore("notes"), await deleteStore("notes"), (await load("notes")) === undefined];')).output.value).toEqual([true, false, true]);
+  expect((await f.run('return {global:typeof search,tool:typeof tools.search};')).output.value).toEqual({ global: 'undefined', tool: 'undefined' });
   const unknown = await f.run('return await tools.openchamber_commands_exec_command({cmd:"pwd"});');
   expect(unknown.output.ok).toBe(false);
   expect(JSON.stringify(unknown)).not.toContain('Use search');
@@ -426,7 +450,7 @@ it('includes the 20 most recently used keys within both checkpoint budgets', asy
     await load("item0");
     return await listStores();
   `);
-  const all = JSON.parse(listed.output.head);
+  const all = listed.output.value;
   expect(all).toHaveLength(21);
   const stores = await f.runtime.recentStores('session');
   expect(stores).toEqual(all.slice(0, 20));
@@ -459,8 +483,8 @@ it('includes the 20 most recently used keys within both checkpoint budgets', asy
 
 it('enforces shared permissions and schema constraints and preserves fetch', async () => {
   const f = await fixture();
-  expect((await f.run(`return await (await fetch(${JSON.stringify(f.url)})).text();`)).output.head).toBe('FETCH_BODY');
-  expect((await f.run(`return (await fetch(${JSON.stringify(f.url)})).status;`)).output.head).toBe('200');
+  expect((await f.run(`return await (await fetch(${JSON.stringify(f.url)})).text();`)).output.value).toBe('FETCH_BODY');
+  expect((await f.run(`return (await fetch(${JSON.stringify(f.url)})).status;`)).output.value).toBe(200);
   const requests = [...f.recorded.values()].filter(call => call.tool === 'fetch');
   expect(requests).toHaveLength(2);
   const fetchParts = f.history.message('session', 'message').parts.filter(part => part.tool === 'webfetch');
@@ -482,7 +506,7 @@ it('enforces shared permissions and schema constraints and preserves fetch', asy
   expect((await f.run('return await tools.file.write({path:"allowed",content:"x"});')).output.ok).toBe(true);
   expect((await f.run('return await tools.file.write({path:"denied",content:"x"});')).output.ok).toBe(false);
   f.permissions.push({ action: 'shell', resource: '*', effect: 'deny' }, { action: 'shell', resource: 'pwd', effect: 'allow' });
-  expect((await f.run('return (await tools.exec_command({cmd:"pwd"})).exit_code;')).output.head).toBe('0');
+  expect((await f.run('return (await tools.exec_command({cmd:"pwd"})).exit_code;')).output.value).toBe(0);
   expect((await f.run('return await tools.exec_command({cmd:"ls"});')).output.ok).toBe(false);
   f.permissions.push({ action: 'webfetch', resource: '*', effect: 'deny' });
   expect((await f.run(`return await fetch(${JSON.stringify(f.url)});`)).output.ok).toBe(false);
