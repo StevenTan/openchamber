@@ -427,6 +427,12 @@ workspace folder.
 
 ## Committing a revert
 
+Undo checks the session inbox before refreshing history. A pending user
+message can be withdrawn while the current turn continues. Cancellation
+restores its draft without staging a revert or changing descendant sessions.
+OpenCode stores pending comments separately, while the application queue
+removes the attached context with its prompt.
+
 A staged revert is a marker (`session.revert.messageID`); the transcript
 keeps the reverted messages and hides them. Reverting or forking from a user
 message cuts at the first of the synthetic context carriers right before it,

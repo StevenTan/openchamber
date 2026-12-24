@@ -25,6 +25,7 @@ import {
 } from "./recoverable-questions"
 import { resolveCheckedSendSelection, resolveSendSelection } from "./session-selection"
 import { useInputStore } from "./input-store"
+import { withdrawPendingInput } from "./pending-input"
 import type { ChildStoreManager } from "./child-store"
 import { computeSubtreeIds } from "./scoped-blocking-requests"
 import { withUserWorkTitle } from "@/lib/sessionWorkTitle"
@@ -2605,9 +2606,18 @@ function runRevertOperation(sessionId: string, action: () => Promise<void>, incl
   return tracked
 }
 
+function restoreUserDraft(sessionId: string, directory: string | null | undefined, parts: readonly Part[], context: readonly ContextCarrierPart[]) {
+  const text = parts.filter((part): part is TextPart => part.type === "text").map(part => part.text).join("\n").trim()
+  if (text) useInputStore.getState().setPendingSessionRestore(sessionId, text)
+  restoreFilePartsToInput(parts.filter((part): part is FilePart => part.type === "file"), createChatDraftIdentity(getRuntimeKey(), directory, sessionId))
+  if (directory) restoreContextPartsToInput(context, { directory, sessionKey: sessionId })
+}
+
 export function revertToMessage(sessionId: string, messageId: string, options?: { refresh?: boolean }): Promise<void> {
   return runRevertOperation(sessionId, async () => {
     const isCurrentRuntime = captureRuntimeInstance()
+    if (await withdrawPendingInput(sessionId, messageId, dirStoreForSession(sessionId), restoreUserDraft)) return
+    if (!isCurrentRuntime()) throw new Error("Runtime changed while waiting for the revert.")
     if (options?.refresh) await refetchSessionMessages(sessionId)
     if (!isCurrentRuntime()) throw new Error("Runtime changed while waiting for the revert.")
     await stageRevertToMessage(sessionId, messageId)
@@ -2640,19 +2650,6 @@ async function stageRevertToMessage(sessionId: string, messageId: string): Promi
 
   const messages = state.message[sessionId] ?? []
   const targetMsg = messages.find((m) => m.id === messageId)
-  let messageText = ""
-  let submittedFileParts: FilePart[] = []
-  let submittedContextParts: readonly ContextCarrierPart[] = []
-  if (targetMsg && targetMsg.role === "user") {
-    const parts = state.part[messageId] ?? []
-    messageText = parts
-      .filter((part): part is TextPart => part.type === "text")
-      .map((part) => part.text)
-      .join("\n")
-      .trim()
-    submittedFileParts = parts.filter((part): part is FilePart => part.type === "file")
-    submittedContextParts = contextCarriersForMessage(messages, messageId)
-  }
   const revertMessageID = transcriptCutForMessage(messages, messageId)
 
   const prevRevert = state.session.find((candidate) => candidate.id === sessionId)?.revert
@@ -2672,14 +2669,8 @@ async function stageRevertToMessage(sessionId: string, messageId: string): Promi
   const prevTargetAttachments = useInputStore.getState().getAttachedFiles(restoreIdentity)
   const prevDrafts = draftTarget ? useInlineCommentDraftStore.getState().getDrafts(draftTarget) : []
 
-  // Restore reverted message text and file attachments to input
-  if (messageText) {
-    useInputStore.getState().setPendingSessionRestore(sessionId, messageText)
-  }
-
   if (targetMsg?.role === "user") {
-    restoreFilePartsToInput(submittedFileParts, restoreIdentity)
-    if (draftTarget) restoreContextPartsToInput(submittedContextParts, draftTarget)
+    restoreUserDraft(sessionId, directory, state.part[messageId] ?? [], contextCarriersForMessage(messages, messageId))
   }
 
   try {

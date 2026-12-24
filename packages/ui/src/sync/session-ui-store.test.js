@@ -2,6 +2,7 @@ import { ensureChatsRootDirectory } from '@/lib/chatDirectories';
 import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import * as gitHttp from '@/lib/gitApiHttp';
 import { opencodeClient } from '@/lib/opencode/client';
+import { getSessionBackend } from '@/lib/agent/registry';
 import { useProjectsStore } from '@/stores/useProjectsStore';
 import { useDirectoryStore } from '@/stores/useDirectoryStore';
 import { useSessionWorktreeStore } from './session-worktree-store';
@@ -2299,6 +2300,10 @@ describe('routeMessage skill invocation', () => {
       const stageGate = new Promise((resolve) => { releaseStage = resolve; });
       let started = () => {};
       const stageStarted = new Promise((resolve) => { started = resolve; });
+      const backend = getSessionBackend('session-command');
+      const previousClient = backend.client;
+      backend.client = opencodeClient;
+      const inbox = spyOn(opencodeClient, 'getSessionInbox').mockResolvedValue([]);
       const stage = spyOn(opencodeClient, 'stageRevert').mockImplementation(async () => {
         started();
         await stageGate;
@@ -2318,6 +2323,8 @@ describe('routeMessage skill invocation', () => {
       } finally {
         releaseStage();
         stage.mockRestore();
+        inbox.mockRestore();
+        backend.client = previousClient;
         setActionRefs(new ChildStoreManager(), () => '');
       }
     });

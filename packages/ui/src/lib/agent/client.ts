@@ -19,7 +19,7 @@ export type SessionListOptions = {
   parentID?: string | null;
 };
 
-export type PendingInboxMessage = { info: UserMessage | SyntheticMessage; parts: Part[] | null };
+export type PendingInboxMessage = { info: UserMessage | SyntheticMessage; parts: Part[] | null; delivery?: 'steer' | 'queue' };
 export type { MessagePage, ProviderCatalog } from '@openchamber/sdk/conversations/http';
 export type SkillMentions = { names: readonly string[]; instructionFor: (names: readonly string[]) => string | null };
 export type SyntheticContextInput = { id?: string; text: string; metadata?: ContextPartMetadata; description?: string };
@@ -57,6 +57,7 @@ export interface ConversationClient {
   getSessionMessage(id: string, messageID: string, directory?: string | null): Promise<{ info: Message; parts: Part[] }>;
   getToolContentMessage(id: string, messageID: string, directory: string): Promise<{ info: Message; parts: Part[] }>;
   getSessionInbox(id: string, directory?: string | null): Promise<readonly PendingInboxMessage[]>;
+  cancelSessionInbox(id: string, messageID: string, directory?: string | null): Promise<void>;
   switchSessionModel(id: string, model: ModelSelection, directory?: string | null): Promise<void>;
   switchSessionAgent(id: string, agent: string, directory?: string | null): Promise<void>;
   applySendSelection(id: string, selection: { model?: ModelSelection; agent?: string }, directory: string | null | undefined, runtimeKey: string | undefined): Promise<void>;

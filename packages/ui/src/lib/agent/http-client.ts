@@ -99,6 +99,7 @@ export function createConversationHttpClient(backendID: string, runtime: Pick<Ag
       return { info: { ...result.info, sessionID: id }, parts: result.parts.map(part => ({ ...part, sessionID: id })) }
     },
     getSessionInbox: (id, directory) => request(sessionPath(id, '/inbox'), directoryOf(directory)),
+    cancelSessionInbox: async (id, messageID, directory) => { await request(sessionPath(id, `/inbox/${encodeURIComponent(messageID)}`), directoryOf(directory), 'DELETE') },
     switchSessionModel: async (id, model, directory) => { await request(sessionPath(id, '/model'), directoryOf(directory), 'POST', model) },
     switchSessionAgent: async (id, agent, directory) => { await request(sessionPath(id, '/agent'), directoryOf(directory), 'POST', { agent }) },
     async applySendSelection(id, selection, directory, key) {

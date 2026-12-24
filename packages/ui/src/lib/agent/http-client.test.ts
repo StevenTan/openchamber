@@ -46,6 +46,8 @@ test('managed requests share directory-scoped transport and recover pending card
     expect(calls.pop()).toEqual({ path: '/api/conversations/ses_ag_native/view', directory: '/repo', method: 'POST', body: { idle: 42 } });
     expect(await standard.listPendingForms()).toEqual({ data: [], unavailableBackends: [] });
     expect(calls).toHaveLength(0);
+    await standard.cancelSessionInbox('ses_standard', 'msg_pending', '/repo');
+    expect(calls.pop()).toEqual({ path: '/api/conversations/ses_standard/inbox/msg_pending', directory: '/repo', method: 'DELETE', body: undefined });
     expect(await native.runtime.listPendingForms({ directories: ['/repo/', '/repo'] })).toEqual({ data: [form], unavailableBackends: [] });
     expect(calls).toHaveLength(1);
     expect(await standard.listPendingPermissions({ directories: ['/repo'] })).toEqual({ data: [permission], unavailableBackends: [] });

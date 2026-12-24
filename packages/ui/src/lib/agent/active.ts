@@ -38,6 +38,7 @@ export const conversationClient: ConversationClient = {
   getSessionMessage: (id, messageID, directory) => getSessionBackend(id).client.getSessionMessage(id, messageID, directory),
   getToolContentMessage: (id, messageID, directory) => getSessionBackend(id).client.getToolContentMessage(id, messageID, directory),
   getSessionInbox: (id, directory) => getSessionBackend(id).client.getSessionInbox(id, directory),
+  cancelSessionInbox: (id, messageID, directory) => getSessionBackend(id).client.cancelSessionInbox(id, messageID, directory),
   switchSessionModel: (id, model, directory) => getSessionBackend(id).client.switchSessionModel(id, model, directory),
   switchSessionAgent: (id, agent, directory) => getSessionBackend(id).client.switchSessionAgent(id, agent, directory),
   applySendSelection: (id, selection, directory, runtimeKey) => getSessionBackend(id).client.applySendSelection(id, selection, directory, runtimeKey),

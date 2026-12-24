@@ -18,6 +18,7 @@ let agentUnavailableForSelection = false
 let formCancelError: unknown | null = null
 let permissionReplyError: unknown | null = null
 const sessionMessageRecords = new Map<string, Array<{ info: Message; parts: Part[] }>>()
+const pendingInputs: Array<{ info: Message; parts: Part[]; delivery?: "steer" | "queue" }> = []
 // The single-message read; null answers not-found.
 let sessionMessageRead: ((sessionID: string, messageID: string) => { info: Message; parts: Part[] } | Promise<{ info: Message; parts: Part[] }>) | null = null
 // Optional cursor pages for getSessionMessages: the request's cursor selects
@@ -166,6 +167,10 @@ const mockedOpenCodeModule = {
       const error = sessionMoveErrorsById.get(sessionId)
       if (error) throw error
     }),
+    getSessionInbox: async () => pendingInputs,
+    cancelSessionInbox: async (sessionID: string, messageID: string, directory: string) => {
+      replyCalls.push({ method: "session.inbox.cancel", params: { sessionID, messageID, directory } })
+    },
     abortSession: mock(async (sessionId: string, directory?: string | null) => {
       replyCalls.push({ method: "session.abort", params: { sessionID: sessionId, directory } })
       return true
@@ -3413,6 +3418,7 @@ describe("forkFromLastCompletedTurn", () => {
 
 describe("revertToMessage passes session directory", () => {
   beforeEach(() => {
+    pendingInputs.length = 0
     replyCalls.length = 0
     sessionMessageRecords.clear()
     sessionRecords.clear()
@@ -3435,6 +3441,32 @@ describe("revertToMessage passes session directory", () => {
       pendingSessionRestores: new Map(),
       attachedFiles: [],
     })
+  })
+
+  for (const [type, delivery] of [["busy", "steer"], ["idle", "steer"], ["busy", undefined]] as const) test(`withdraws a pending ${delivery ?? "host prompt"} while ${type} without aborting or staging a revert`, async () => {
+    const session = sessionFixture("session-a")
+    const message: Message = { id: "msg_2", sessionID: session.id, role: "user", time: { created: 2 } }
+    const parts: Part[] = [
+      { id: "prt_2", sessionID: session.id, messageID: message.id, type: "text", text: "compare throughput" },
+      { id: "prt_3", sessionID: session.id, messageID: message.id, type: "file", mime: "text/plain", filename: "log.txt", url: "data:text/plain,log" },
+    ]
+    const context: Message = { id: "msg_1", role: "synthetic", sessionID: session.id, time: { created: 1 }, text: "context", metadata: { openchamberPromptID: message.id } }
+    pendingInputs.push({ info: context, parts: [], delivery }, { info: message, parts, delivery })
+    const store = createStore({}, {
+      session: [session], session_status: { [session.id]: { type } },
+      message: { [session.id]: [context, message] }, part: { [message.id]: parts },
+    })
+    const { setActionRefs, revertToMessage } = await import("./session-actions")
+    setActionRefs(createChildStores([["/test/project", store]]), () => "/test/project")
+    await revertToMessage(session.id, message.id, { refresh: true })
+    expect(replyCalls.find(call => call.method === "session.inbox.cancel")?.params).toEqual({ sessionID: session.id, messageID: message.id, directory: "/test/project" })
+    expect(replyCalls.filter(call => call.method === "session.inbox.cancel").map(call => call.params.messageID)).toEqual(delivery ? [message.id, context.id] : [message.id])
+    expect(inputState.attachedFiles.map(file => file.filename)).toEqual(["log.txt"])
+    expect(replyCalls.some(call => call.method === "session.abort" || call.method === "session.revert.stage")).toBe(false)
+    expect(store.getState().session[0].revert).toBeUndefined()
+    expect(store.getState().message[session.id]).toEqual([])
+    expect(store.getState().part[message.id]).toBeUndefined()
+    expect(inputState.pendingSessionRestores.get(session.id)).toBe("compare throughput")
   })
 
   test("waits for the pending revert before sending a new prompt", async () => {

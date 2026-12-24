@@ -30,6 +30,7 @@ export function createConversationInput(options: {
 }) {
   const runtime = {
     async prompt(api: ConversationApi, sessionID: string, input: ConversationPrompt) {
+      input = { ...input, context: input.context.map(item => ({ ...item, metadata: { ...item.metadata, openchamberPromptID: input.id } })) };
       if (input.delivery !== 'queue') { await dispatch(api, sessionID, { type: 'prompt', prompt: input }); return input.id; }
       const session = await api.get(sessionID);
       const prompt = { ...input, context: input.context.map(entry => ({ ...entry, id: entry.id ?? createMessageId(Date.now()) })) };

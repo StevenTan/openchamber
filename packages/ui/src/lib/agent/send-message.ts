@@ -10,7 +10,7 @@ import { assertProviderCircuitClosed, recordProviderError, recordProviderSuccess
 type SendTransport = {
   assertCurrent(): void
   select(): Promise<void>
-  context(input: ConversationContext): Promise<ConversationContext[]>
+  context(input: ConversationContext, messageId: string): Promise<ConversationContext[]>
   skills(names: readonly string[]): Promise<ConversationSkills>
   prompt(input: ConversationPrompt): Promise<void>
 }
@@ -45,7 +45,7 @@ export async function sendConversationMessage(params: SendMessageInput, transpor
       commitRevert = undefined
       transport.assertCurrent()
     }
-    deferred.push(...await transport.context({ ...item, metadata: item.metadata ? toJsonRecord(item.metadata) : undefined }))
+    deferred.push(...await transport.context({ ...item, metadata: item.metadata ? toJsonRecord(item.metadata) : undefined }, messageId))
   }
   const prompt = (skills: readonly { id: string }[]) => {
     transport.assertCurrent()

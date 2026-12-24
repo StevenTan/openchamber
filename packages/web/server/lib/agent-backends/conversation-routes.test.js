@@ -166,6 +166,7 @@ test('conversation HTTP normalizes both backends and adopts the prepared native 
   await request(`${root}/${standard.id}/prompt`, 'POST', { id: 'msg_skill', text: 'Use the skill', files: [], context: [], agents: [], skills: [{ id: 'http-skill' }] });
   const standardSkill = calls.findLast(call => call.path.endsWith('/synthetic'));
   assert.ok(standardSkill.body.text.includes('HTTP_SKILL_BODY'));
+  assert.equal(standardSkill.body.metadata.openchamberPromptID, 'msg_skill');
   assert.ok(standardSkill.body.text.includes(skillFile));
   assert.equal(calls.findLast(call => call.path.endsWith('/prompt')).body.skills, undefined);
   const runtime = '/api/conversation-runtime';

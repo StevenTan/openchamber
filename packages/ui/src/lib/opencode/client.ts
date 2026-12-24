@@ -67,7 +67,7 @@ import {
   deniesAnyProvider,
   mergeConfigDocuments,
   projectAgent,
-  projectInboxMessage,
+  projectSessionInbox,
   projectMessages,
   projectProject,
   projectSession,
@@ -692,17 +692,17 @@ class OpencodeService implements ConversationClient {
     }
   }
 
-  async getSessionInbox(
-    id: string,
-    directory?: string | null,
-  ): Promise<readonly PendingInboxMessage[]> {
+  async getSessionInbox(id: string, directory?: string | null): Promise<readonly PendingInboxMessage[]> {
     const items = await call("session.inbox.list", () =>
       this.clientFor(directory).session.inbox.list({ sessionID: id }),
     )
-    return items.flatMap((item) => {
-      const projected = projectInboxMessage(item, { sessionID: id, messageID: item.id, created: item.time.created })
-      return projected ? [projected] : []
-    })
+    return projectSessionInbox(id, items)
+  }
+
+  async cancelSessionInbox(id: string, messageID: string, directory?: string | null): Promise<void> {
+    await call("session.inbox.cancel", () =>
+      this.clientFor(directory).session.inbox.cancel({ sessionID: id, inboxID: messageID }),
+    )
   }
 
   learnMessagePageShellsSupport(): void {
@@ -798,8 +798,8 @@ class OpencodeService implements ConversationClient {
       assertCurrent: () => this.assertRuntimeUnchanged(params.runtimeKey),
       select: () => this.applySendSelection(params.id, { model: params.model, agent: params.agent }, params.directory, params.runtimeKey),
       skills: names => this.resolveSkillMentions(names, params.directory),
-      context: async item => {
-        await call("session.synthetic", () => this.clientFor(params.directory).session.synthetic({ sessionID: params.id, ...item, metadata: item.metadata, delivery: params.delivery, resume: false }))
+      context: async (item, messageId) => {
+        await call("session.synthetic", () => this.clientFor(params.directory).session.synthetic({ sessionID: params.id, ...item, metadata: { ...item.metadata, openchamberPromptID: messageId }, delivery: params.delivery, resume: false }))
         return []
       },
       prompt: async input => { await call("session.prompt", () => this.clientFor(params.directory).session.prompt({

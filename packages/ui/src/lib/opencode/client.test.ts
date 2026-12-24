@@ -362,6 +362,14 @@ describe("error normalisation", () => {
     expect(requests[0].url.pathname).toBe("/api/session/ses_child/message/msg_parent")
   })
 
+  test("cancels pending input by inbox id in its session directory", async () => {
+    responses.push(noContent())
+    await opencodeClient.cancelSessionInbox("ses_1", "msg_pending", "/repo/app")
+    expect(requests[0].method).toBe("DELETE")
+    expect(requests[0].url.pathname).toBe("/api/session/ses_1/inbox/msg_pending")
+    expect(requests[0].headers.get("x-opencode-directory")).toBe(encodeURIComponent("/repo/app"))
+  })
+
   test("fetchPermission maps 404 to resolved and everything else to unknown", async () => {
     responses.push(json({ _tag: "PermissionNotFoundError", message: "gone" }, 404))
     expect(await opencodeClient.fetchPermission("ses_1", "per_1")).toEqual({ state: "resolved" })
@@ -399,7 +407,7 @@ describe("sendMessage", () => {
       "POST /api/session/ses_1/prompt",
     ])
     expect(requests[1].body).toEqual({ model: { id: "gpt-5.6-luna", providerID: "openai" } })
-    expect(requests[3].body).toMatchObject({ text: "selected code", resume: false, metadata: { openchamberContext: { kind: "file-quote" } } })
+    expect(requests[3].body).toMatchObject({ text: "selected code", resume: false, metadata: { openchamberPromptID: "msg_1", openchamberContext: { kind: "file-quote" } } })
     expect(requests[4].body).toEqual({
       id: "msg_1",
       metadata: { openchamberOrigin: "user" },
