@@ -9,7 +9,7 @@ import { createAgentToolRuntime } from '../agent-tool/runtime.js';
 import { materializeCommandPlugin } from '../opencode/agent-tool-plugin.js';
 import { resolveOpenCodeMcpContext } from '../opencode/mcp-context.js';
 import { setImmediate } from 'node:timers/promises';
-import { TerminalManager } from './dist/terminal-manager.js';
+import { TerminalManager } from './src/terminal-manager.js';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 
@@ -135,6 +135,30 @@ describe('managed command tools', () => {
       const retained = await run('write_stdin', { session_id: started.session_id, offset: -1 });
       expect(retained.head).toBe(result.structuredContent.head);
     });
+  });
+
+  it('yields both command waits on session input without stopping the process', async () => {
+    const waits = vi.spyOn(TerminalManager.prototype, 'waitForOutput');
+    const steer = (sessionID) => runtime.observeCommandEvent({ type: 'openchamber.session.input', properties: { sessionID } });
+    try {
+      const launch = run('exec_command', { cmd: nodeCommand('process.stdin.pipe(process.stdout)'), yield_time_ms: 30000 });
+      await expect.poll(() => waits.mock.calls.length).toBe(1);
+      steer('session-b');
+      runtime.observeCommandEvent({ type: 'message.updated', properties: { info: { sessionID: context.sessionID, role: 'user', origin: 'user' } } });
+      await setImmediate();
+      expect(waits.mock.settledResults[0].type).toBe('incomplete');
+      steer(context.sessionID);
+      await expect.poll(() => waits.mock.settledResults[0].type).toBe('fulfilled');
+      const started = await launch;
+      expect(started.status).toBe('running');
+      const pending = run('write_stdin', { session_id: started.session_id, chars: '', yield_time_ms: 116000 });
+      await expect.poll(() => waits.mock.calls.length).toBe(2);
+      steer(context.sessionID);
+      expect(await pending).toMatchObject({ status: 'running', session_id: started.session_id });
+      expect(await run('write_stdin', { session_id: started.session_id, chars: 'alive', close_stdin: true, yield_time_ms: 5000 })).toMatchObject({ status: 'completed', head: 'alive', exit_code: 0 });
+    } finally {
+      waits.mockRestore();
+    }
   });
 
   it('keeps shared commands and memory when preparing another OpenCode process', async () => {
@@ -326,6 +350,9 @@ describe('managed command tools', () => {
       expect(settled).toBe(false);
       controller.abort(new Error('Input wait cancelled'));
       await failed;
+      const steered = manager.sendInputToProcess(started.pid, 'y'.repeat(512 * 1024), false);
+      manager.wakeWaits();
+      expect(await steered).toBe(true);
       expect(manager.getSession(started.pid)).not.toBeNull();
     } finally { await manager.close(); }
   });

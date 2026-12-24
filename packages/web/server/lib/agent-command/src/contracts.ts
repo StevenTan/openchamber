@@ -19,7 +19,7 @@ export const commandInput = z
     cmd: z.string().min(1),
     workdir: z.string().optional().describe("Defaults to the session directory."),
     yield_time_ms: waitTime(10000).describe(
-      "Wait for exit (250-30000 ms, Windows minimum 10000). A running process continues after the wait.",
+      "Wait for exit (250-30000 ms, Windows minimum 10000). New user input ends the wait early without stopping the process.",
     ),
     max_output_tokens: modelOutputLimit,
     login: z.boolean().default(true).describe("Use a login shell when supported."),
@@ -41,7 +41,7 @@ export const stdinInput = z
       ),
     close_stdin: z.boolean().default(false).describe("Pipes only. Send EOF after chars or alone. Use terminal controls for PTY."),
     yield_time_ms: z.number().int().min(0).optional().describe(
-      `Wait for exit, ignoring output chunks. Writes/EOF 250-30000 ms, empty waits 5000-${MAX_EMPTY_WAIT_MS} ms. Defaults to each minimum. Nonzero offsets read immediately.`,
+      `Wait for exit or new user input, ignoring output chunks. Writes/EOF 250-30000 ms, empty waits 5000-${MAX_EMPTY_WAIT_MS} ms. Defaults to each minimum. Nonzero offsets read immediately.`,
     ),
     max_output_tokens: modelOutputLimit,
     offset: z

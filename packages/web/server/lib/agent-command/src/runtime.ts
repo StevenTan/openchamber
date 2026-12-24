@@ -119,6 +119,7 @@ export function createCommandToolRuntime({
         manager = new TerminalManager({ getEnvironment });
         managers.set(sessionID, manager);
       }
+      const nextInput = manager.nextInput;
       const directory = await resolveSessionDirectory(sessionID);
       if (!directory)
         throw new Error("Session directory is unavailable");
@@ -130,7 +131,7 @@ export function createCommandToolRuntime({
       const started = await manager.executeCommand(
         args.cmd,
         commandWait(args.yield_time_ms),
-        { workdir: args.workdir, login: args.login, tty: args.tty, shell: args.shell, signal, archive },
+        { workdir: args.workdir, login: args.login, tty: args.tty, shell: args.shell, signal, archive, input: nextInput },
       );
       signal?.throwIfAborted();
       return readResult(manager, started.pid, {}, archive);
@@ -139,10 +140,11 @@ export function createCommandToolRuntime({
     if (!manager) throw new Error("Command session not found");
     const args = stdinInput.parse(input);
     const pid = Number(args.session_id);
+    const nextInput = manager.nextInput;
     if ((args.chars || args.close_stdin) && manager.getSession(pid))
       await manager.sendInputToProcess(pid, args.chars, args.close_stdin, signal);
     if (args.offset === undefined || args.offset === 0)
-      await manager.waitForOutput(pid, continuationWait(args.chars, args.yield_time_ms, args.close_stdin), signal);
+      await manager.waitForOutput(pid, continuationWait(args.chars, args.yield_time_ms, args.close_stdin), signal, nextInput);
     signal?.throwIfAborted();
     return readResult(manager, pid, args, archive);
   };
@@ -200,6 +202,7 @@ export function createCommandToolRuntime({
       const parsed = streamEvent.safeParse(payload);
       if (!parsed.success) return;
       const event = parsed.data;
+      if (event.type === "openchamber.session.input") managers.get(event.properties.sessionID)?.wakeWaits();
       if (event.type === "openchamber.session.input" || (event.type === "message.updated" && event.properties.info && isUserInput(event.properties.info))) clock.interrupt(event.properties.sessionID);
       if (event.type === "session.deleted") return releaseSession(event.properties.sessionID)
         .catch(error => console.error("[agent-command] session cleanup failed:", error.message));

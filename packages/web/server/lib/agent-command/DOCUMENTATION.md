@@ -132,6 +132,11 @@ scanner and permission parser with its license in `vendor/LICENSE`.
 
 ### Authoritative pending input
 
+Admitted user input wakes active `exec_command` and `write_stdin` waits in
+that session. The caller receives the available output and can resume a
+running process by its session ID. A queued message does not wake a wait
+when it appears in the transcript.
+
 The server queries OpenCode's session inbox for each sleep and consumes durable
 normalized user-message events from the shared event hub for active waits.
 Native conversation deletion uses this same hub to release commands and memory.

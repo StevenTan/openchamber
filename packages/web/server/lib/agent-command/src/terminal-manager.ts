@@ -17,6 +17,7 @@ interface CommandOptions {
   tty?: boolean;
   shell?: string | undefined;
   signal?: AbortSignal;
+  input?: AbortSignal;
 }
 interface ProcessStartResult {
   pid: number;
@@ -96,6 +97,17 @@ const MAX_BUFFERED_OUTPUT_CHARS = 50 * 1024 * 1024;
 const MAX_LINE_CHARS = 1024 * 1024;
 
 export class TerminalManager {
+  private input = new AbortController();
+
+  get nextInput(): AbortSignal {
+    return this.input.signal;
+  }
+
+  wakeWaits(): void {
+    this.input.abort();
+    this.input = new AbortController();
+  }
+
   private sessions = new Map<number, ManagedSession>();
   private launches = new Set<Promise<ManagedSession>>();
   private completedSessions = new Map<number, CompletedSession>();
@@ -114,7 +126,13 @@ export class TerminalManager {
   async sendInputToProcess(pid: number, input: string, closeStdin: boolean, signal?: AbortSignal): Promise<boolean> {
     const session = this.sessions.get(pid);
     if (!session) return false;
-    await session.sendInput(input, closeStdin, signal);
+    const wake = this.nextInput;
+    try {
+      await session.sendInput(input, closeStdin, signal ? AbortSignal.any([signal, wake]) : wake);
+    } catch (error) {
+      if (!wake.aborted || error !== wake.reason) throw error;
+      signal?.throwIfAborted();
+    }
     return true;
   }
   async executeCommand(
@@ -127,7 +145,7 @@ export class TerminalManager {
     const session = await starting.finally(() => this.launches.delete(starting));
     const { signal } = options;
     try {
-      await this.waitForOutput(session.pid, timeoutMs, signal);
+      await this.waitForOutput(session.pid, timeoutMs, signal, options.input);
       signal?.throwIfAborted();
     } catch (error) {
       if (signal?.aborted) await this.forceTerminate(session.pid);
@@ -471,18 +489,20 @@ export class TerminalManager {
     pid: number,
     waitMs: number,
     signal?: AbortSignal,
+    input = this.nextInput,
   ): Promise<void> {
     signal?.throwIfAborted();
     if (!this.getProcessState(pid))
       throw new Error("Command session not found");
     const session = this.getSession(pid);
-    if (!session) return;
+    if (!session || input.aborted) return;
     await new Promise<void>((resolve, reject) => {
       let resolved = false;
       let timeout: ReturnType<typeof setTimeout> | null = null;
       const cleanup = () => {
         if (timeout) clearTimeout(timeout);
         session.completion.removeEventListener("abort", resolveOnce);
+        input.removeEventListener("abort", resolveOnce);
         signal?.removeEventListener("abort", abort);
       };
       const resolveOnce = () => {
@@ -498,6 +518,7 @@ export class TerminalManager {
       };
       timeout = setTimeout(resolveOnce, waitMs);
       session.completion.addEventListener("abort", resolveOnce, { once: true });
+      input.addEventListener("abort", resolveOnce, { once: true });
       signal?.addEventListener("abort", abort, { once: true });
     });
   }

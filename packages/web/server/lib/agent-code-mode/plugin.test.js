@@ -15,6 +15,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { Effect, Exit, Predicate, Schema, Scope, Stream } from 'effect';
 import { materializeCodeModePlugin } from './runtime.js';
 import { createAgentToolRuntime } from '../agent-tool/runtime.js';
+import { TerminalManager } from '../agent-command/src/terminal-manager.js';
 import { createTurnDiffRuntime } from '../turn-diffs/runtime.js';
 import { createConversationStorage } from '../agent-backends/conversation-storage.js';
 import { createConversationRuntime } from '../agent-backends/conversation-runtime.js';
@@ -212,6 +213,15 @@ it('keeps command waits and pagination in memory without archiving script childr
   expect(start).not.toHaveProperty('output_file');
   const middle = '中😀'.repeat(1200);
   const read = async args => JSON.parse((await f.run(`return await tools.write_stdin(${JSON.stringify({ session_id: start.session_id, ...args })});`)).output.head);
+  const waits = vi.spyOn(TerminalManager.prototype, 'waitForOutput');
+  try {
+    const pending = read({ chars: '', yield_time_ms: 116000 });
+    await expect.poll(() => waits.mock.calls.length).toBe(1);
+    f.runtime.observeCommandEvent({ type: 'openchamber.session.input', properties: { sessionID: 'session' } });
+    expect(await pending).toMatchObject({ status: 'running', session_id: start.session_id });
+  } finally {
+    waits.mockRestore();
+  }
   const end = await read({ chars: middle + '\n', max_output_tokens: 4, yield_time_ms: 5000 });
   expect(end).toMatchObject({ status: 'completed', truncated: true });
   expect(end).not.toHaveProperty('output_file');
