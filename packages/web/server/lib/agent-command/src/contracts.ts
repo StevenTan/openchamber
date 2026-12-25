@@ -101,7 +101,7 @@ export const commandTools = {
     output: z.object({ duration_ms: z.number(), wall_time_seconds: z.number(), interrupted: z.boolean() }),
   },
   store: {
-    description: "Save or replace a JSON snapshot in this session until deletion or server restart. Use a brief description without secrets. Await before loading.",
+    description: "Save or replace local JSON (1 MiB max, UTF-8). Above 16 MiB per session, least recently used keys are evicted. Omit secrets. Await before loading.",
     input: z.object({ key: z.string(), value: z.json(), description: z.string().optional() }).strict(),
     output: z.object({ key: z.string() }),
   },

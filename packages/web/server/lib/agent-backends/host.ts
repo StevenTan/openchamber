@@ -186,6 +186,7 @@ export function createAgentBackendHost(options: Options) {
         deliver: async ({ sessionID, ...context }, requestOptions) => { await input.deliver(sessionID, undefined, { type: 'context', context: { ...context, origin: 'tool-response' } }, requestOptions); },
       });
       const agentToolRuntime = createManagedAgentTools({
+        sessionMemory: storage.memory,
         instanceDir: toolInput.instanceDir, control: toolInput.control, client: toolInput.client,
         server: options.server, getCommandEnvironment: options.environment,
         ...toolOptions, questionRuntime,

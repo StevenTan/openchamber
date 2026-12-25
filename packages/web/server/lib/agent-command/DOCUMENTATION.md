@@ -103,9 +103,14 @@ External OpenCode and VS Code lifecycles receive no plugin injection.
   or `{}` for a missing key. The script transport also offers `list_stores` and
   `delete_store`. Saving or successfully reading a key moves it to the front of
   the list. Each entry reports its key, optional description and UTF-8 byte size
-  of the serialized JSON value. Memory survives calls, turns, MCP reconnections,
-  location eviction and plugin refresh. Session deletion and server shutdown clear
-  it. Forked sessions start with separate empty memory.
+  of the serialized JSON value. Values over 1 MiB are rejected without
+  replacing the previous value or changing its position. Each session holds
+  up to 16 MiB of values with no key count limit. A write that exceeds this
+  budget evicts the least recently used keys in the same transaction until
+  the remaining values fit. Listing keys leaves their order unchanged.
+  The conversation index stores the JSON, key
+  metadata and access order across server restarts. Deleting a key or its
+  session removes the corresponding entries. Forks start with an empty store.
 
 Command tools expose their result object in MCP `structuredContent` alongside
 display text. OpenCode's native MCP tool executor preserves that object in tool

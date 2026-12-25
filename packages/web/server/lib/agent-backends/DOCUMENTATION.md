@@ -63,7 +63,8 @@ up the full schemas for all available tools in `ALL_TOOLS`.
 The shared recent context includes a `stored-values` block for up to 20 keys
 most recently saved or read in the current session. It records keys, JSON byte
 sizes and optional descriptions. The checkpoint marks individual keys and
-descriptions over 512 encoded bytes as omitted. Values stay in memory.
+descriptions over 512 encoded bytes as omitted. Values live in the local
+`session_store` table of the conversation index and survive restarts.
 `await listStores()` returns the current list with complete keys and descriptions.
 
 Managed OpenCode keeps OpenAI native compaction. For manual and automatic

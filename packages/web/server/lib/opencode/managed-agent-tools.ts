@@ -10,7 +10,7 @@ import { isString } from '../event-stream/guards.js';
 import type { createOpenChamberControlService } from '../openchamber-control/service.js';
 import type { SessionClient } from '../openchamber-sessions/opencode-client-contract.js';
 
-type Options = Pick<AgentToolDependencies, 'getCommandEnvironment' | 'questionRuntime' | 'turnDiffs' | 'collaborate'> & {
+type Options = Pick<AgentToolDependencies, 'getCommandEnvironment' | 'sessionMemory' | 'questionRuntime' | 'turnDiffs' | 'collaborate'> & {
   instanceDir: string;
   control: Pick<ReturnType<typeof createOpenChamberControlService>, 'execute' | 'resolveSessionDirectory'>;
   client(): SessionClient;

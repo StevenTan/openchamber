@@ -118,6 +118,7 @@ export interface AgentToolDependencies {
   executeAction?: ReturnType<typeof createOpenChamberControlService>['execute'];
   resolveSessionDirectory: ReturnType<typeof createOpenChamberControlService>['resolveSessionDirectory'];
   getCommandEnvironment?: Parameters<typeof createCommandToolRuntime>[0]['getEnvironment'];
+  sessionMemory?: Parameters<typeof createCommandToolRuntime>[0]['sessionMemory'];
   hasPendingInput: Parameters<typeof createCommandToolRuntime>[0]['hasPendingInput'];
   questionRuntime: ReturnType<typeof createQuestionRuntime>;
   resolveMcpContext: ResolveMcpContext;
@@ -642,7 +643,7 @@ export const createAgentToolRuntime = (dependencies: AgentToolDependencies) => {
   };
 
   const authorizeMcp = (request: Pick<Request, 'socket' | 'headers'>) => authorize(request) || dependencies.authorizeMcpRequest?.(request) === true;
-  const commandToolRuntime = createCommandToolRuntime({ resolveSessionDirectory, getEnvironment: getCommandEnvironment, hasPendingInput, authorize: authorizeMcp, trackInflight, abortSession, resolveMcpContext, permissions });
+  const commandToolRuntime = createCommandToolRuntime({ sessionMemory: dependencies.sessionMemory, resolveSessionDirectory, getEnvironment: getCommandEnvironment, hasPendingInput, authorize: authorizeMcp, trackInflight, abortSession, resolveMcpContext, permissions });
   const browserMcp = createBrowserMcpRuntime({
     name: 'panel',
     description: WEB_TOOL_DESCRIPTION,

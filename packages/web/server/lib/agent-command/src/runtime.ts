@@ -21,6 +21,7 @@ const streamEvent = z.discriminatedUnion("type", [
 ]);
 
 interface CommandRuntimeOptions extends CallbackAuthorization {
+  sessionMemory?: ReturnType<typeof createSessionMemory> | undefined;
   resolveSessionDirectory: (sessionID: string) => Promise<string | null>;
   getEnvironment?: (() => NodeJS.ProcessEnv) | undefined;
   hasPendingInput: (sessionID: string, signal: AbortSignal) => Promise<boolean>;
@@ -53,6 +54,7 @@ interface CallbackAuthorization {
 }
 
 export function createCommandToolRuntime({
+  sessionMemory: memory = createSessionMemory(),
   resolveSessionDirectory,
   getEnvironment,
   hasPendingInput,
@@ -65,7 +67,6 @@ export function createCommandToolRuntime({
   let managers = new Map<string, TerminalManager>();
   let closed = false;
   let clock = createSleepClock({ hasPendingInput });
-  const memory = createSessionMemory();
   const closeResources = async () => {
     const previous = managers;
     managers = new Map();
@@ -189,13 +190,13 @@ export function createCommandToolRuntime({
   return {
     mcp,
     scriptMcp,
-    recentStores: (sessionID: string) => memory.list(sessionID).slice(0, 20),
+    recentStores: (sessionID: string) => memory.list(sessionID, 20),
     wait: async (sessionID: string) => { await managers.get(sessionID)?.wait(); },
     registerRoutes,
     close: () => {
       closed = true;
       clock.close();
-      memory.clearAll();
+      memory.close();
       return closeResources();
     },
     observeEvent: (payload: JsonValue) => {

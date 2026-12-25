@@ -62,7 +62,7 @@ async function fixture({ pluginOptions, events = Stream.never, maxResultBytes, .
     return { ...context, maxResultBytes, messageID: 'message', record: activity.record(context.sessionID, context.callID, { messageID: 'message' }, extra) };
   }, crypto,
     resolveSessionDirectory: async () => directory, getActivePort: () => listener.address().port, permissions: policy,
-    turnDiffs,
+    turnDiffs, sessionMemory: history.memory,
     ...dependencies,
   });
   const app = express();

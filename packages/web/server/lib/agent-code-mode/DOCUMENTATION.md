@@ -37,7 +37,11 @@ script is cancelled, including while reading a response body. Skill filtering us
   schedules and terminal reads also have direct entries.
 - `tools.exec_command` and `tools.write_stdin` alias their
   `tools.openchamber_commands` counterparts. `await store(key, value, description?)`
-  and `await load(key)` share JSON across scripts in a session. A missing key
+  and `await load(key)` share JSON across scripts in a session, including
+  after a server restart. Each value can occupy up to 1 MiB of UTF-8 JSON.
+  Writes above the 16 MiB session budget evict least recently used keys.
+  Keep secrets out of stored values. The sandbox
+  disables `eval`. A missing key
   yields `undefined`, distinct from a saved `null`. `await listStores()` returns
   all key metadata in most-recent-use order. `await deleteStore(key)` returns
   whether the key existed. The two helpers use the load and store permissions

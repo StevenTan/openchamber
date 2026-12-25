@@ -154,7 +154,7 @@ test('conversation databases isolate history and diffs while only five remain op
   storage.saveDiff(diff);
   const session: StoredConversation = { id: 'session-0', nativeID: 'native', directory, title: 'Saved', created: 1, updated: 2, draft: false, config: [], forms: [], turns: [] };
   createAntigravityStorage(storage).save(session);
-  assert.deepEqual(storage.index.all("SELECT name FROM sqlite_master WHERE type = 'table'").map(row => row.name), ['sessions', 'conversations', 'tool_outputs', 'archive_sequence']);
+  assert.deepEqual(storage.index.all("SELECT name FROM sqlite_master WHERE type = 'table'").map(row => row.name), ['sessions', 'conversations', 'tool_outputs', 'archive_sequence', 'session_store']);
   storage.close();
   storage = createConversationStorage(directory);
   assert.deepEqual(storage.message('session-0', 'message'), records[0]);
