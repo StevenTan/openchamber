@@ -38,6 +38,7 @@ function patchSession(session: Session, patch: SessionPatch): Session {
 }
 
 export function createConversationIndex(db: SqliteConnection) {
+  const preparingTransfers = new Set<string>();
   const pendingDelegations = new Map<string, NonNullable<Owned['delegation']>>();
   db.exec(`CREATE TABLE IF NOT EXISTS conversations (
     id TEXT PRIMARY KEY, backend_id TEXT NOT NULL, native_id TEXT NOT NULL,
@@ -86,7 +87,10 @@ export function createConversationIndex(db: SqliteConnection) {
     } } };
   };
   return {
-    get, save, project,
+    get, save, project, preparingTransfers,
+    visible(event: SyncEvent) {
+      return event.type !== 'session.created' || !preparingTransfers.has(event.properties.info.id);
+    },
     hasOwnedTitle: (id: string) => owned(id).title !== undefined,
     async createDelegated(id: string, delegation: NonNullable<Owned['delegation']>, create: () => Promise<Session>) {
       pendingDelegations.set(id, delegation);
@@ -110,6 +114,7 @@ export function createConversationIndex(db: SqliteConnection) {
       const direction = order === 'asc' ? 'ASC' : 'DESC';
       const where = ["draft = 0", "COALESCE(json_extract(data, '$.metadata.hidden'), 0) = 0"];
       const params: SQLInputValue[] = [];
+      for (const id of preparingTransfers) { where.push('id != ?'); params.push(id); }
       for (const [column, value] of [['backend_id', input.backendID], ['directory', input.global ? undefined : input.directory], ["json_extract(data, '$.projectID')", input.project], ["json_extract(data, '$.subpath')", input.subpath]]) {
         if (value != null) { where.push(`${column} = ?`); params.push(value); }
       }

@@ -32,6 +32,7 @@ import { listConversationSkills, conversationSkillGuidance, registerSkillCatalog
 import { readProjectRules } from './project-rules.js';
 import { createConversationStorage } from './conversation-storage.js';
 import { createConversationRuntime } from './conversation-runtime.js';
+import { createConversationTransfer } from './conversation-transfer.js';
 import { createConversationCatalog } from './conversation-catalog.js';
 import { createConversationInput } from './conversation-input.js';
 import type { createMessageQueueRuntime } from '../message-queue/runtime.js';
@@ -64,6 +65,7 @@ export function createAgentBackendHost(options: Options) {
     const recorded = storage.catalog.record(event);
     history.record(recorded);
   }, (event, phase) => {
+    if (!storage.catalog.visible(event)) return;
     const visible = catalog.project(event, phase);
     return visible && history.project(storage.catalog.project(visible));
   });
@@ -94,7 +96,7 @@ export function createAgentBackendHost(options: Options) {
       if (event.type === 'turn' || event.type === 'update') return;
       const events: SyncEvent[] = event.type === 'deleted'
         ? [{ type: 'session.deleted', properties: { sessionID: event.sessionID } }]
-        : antigravityEvents(event).map(storage.catalog.record);
+        : antigravityEvents(event).map(storage.catalog.record).filter(storage.catalog.visible);
       stream.publish(events, event.type === 'deleted' ? event.directory : event.session.directory);
       for (const item of events) options.onSessionEvent?.(item);
     },
@@ -141,7 +143,14 @@ export function createAgentBackendHost(options: Options) {
     const directory = applicationDirectory(sessionID);
     return directory ? { directory, projectDirectory: directory, rules: [] } : undefined;
   };
-  const conversations = { registry, abortTools: (id: string) => options.tools().abortSession(id), permissions: { list: (directory?: string) => options.tools().permissions.list(directory) }, skillDirectories, input };
+  const transfer = createConversationTransfer({
+    registry, storage, history,
+    inheritFolder: async (from, to) => options.inheritForkFolder?.(from, to),
+    summarize: async (source, prompt) => source.backendID === 'antigravity'
+      ? backend.summarizeTransfer(source.id, prompt)
+      : (await options.openCodeClient(source.directory, conversationFetch).session.generate({ sessionID: source.id, prompt })).text,
+  });
+  const conversations = { registry, transfer, abortTools: (id: string) => options.tools().abortSession(id), permissions: { list: (directory?: string) => options.tools().permissions.list(directory) }, skillDirectories, input };
   return {
     backend, registry, stream, input,
     antigravitySearch: createAntigravitySearchSource(storage, backend),
@@ -154,7 +163,7 @@ export function createAgentBackendHost(options: Options) {
         const input = z.object({ sessionID: z.string().min(1), through: z.string().min(1), userCount: z.number().int().nonnegative() }).parse(req.body);
         const api = catalog.adapters.opencode.conversations({ fetch: conversationFetch });
         const stores = await options.tools().recentStores(input.sessionID);
-        const text = await openCodeCheckpoint(api, storage.outputs, input.sessionID, input.through, input.userCount, stores);
+        const text = await openCodeCheckpoint(api, storage.outputs, input.sessionID, input.through, input.userCount + storage.importedUsers(input.sessionID), stores);
         return res.json({ text });
       });
     },

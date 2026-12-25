@@ -2,6 +2,8 @@
 import React from 'react';
 
 import { Icon } from '@/components/icon/Icon';
+import { getSessionBackend } from '@/lib/agent/active';
+import { toast } from '@/components/ui';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { ReasoningTimelineBlock } from './parts/ReasoningPart';
@@ -42,13 +44,31 @@ const CompactionNotice: React.FC<{ message: Extract<Message, { role: 'compaction
     const running = message.status === 'running';
     const failed = message.status === 'failed';
     const summary = message.summary.trim();
-    const model = message.status === 'completed' ? message.model : undefined;
+    const source = message.metadata?.transferredFrom;
+    const model = source || message.status === 'completed' ? message.model : undefined;
+    const [retrying, setRetrying] = React.useState(false);
+    const retry = failed && source && !message.metadata?.openchamberImported
+        ? getSessionBackend(message.sessionID).client.retryTransferSession : undefined;
+    const retrySummary = async () => {
+        if (!retry || retrying) return;
+        setRetrying(true);
+        try {
+            await retry(message.sessionID, useSessionUIStore.getState().getDirectoryForSession(message.sessionID) ?? undefined);
+        } catch (error) {
+            toast.error(t('sessions.transfer.failed'), { description: error instanceof Error ? error.message : undefined });
+        } finally {
+            setRetrying(false);
+        }
+    };
     const tokens = message.status === 'completed' ? message.tokens : undefined;
     const total = sumTokenBreakdown(tokens);
     const count = (value: number) => value.toLocaleString(getCurrentIntlLocale());
     const title = (
         <>
-            {running ? t('chat.compaction.running') : failed ? t('chat.compaction.failed') : t('chat.compaction.completed')}
+            {source
+                ? running ? t('sessions.transfer.pending') : failed ? t('sessions.transfer.failed')
+                    : t('sessions.transfer.completed', { source: source === 'antigravity' ? 'Antigravity' : 'OpenCode' })
+                : running ? t('chat.compaction.running') : failed ? t('chat.compaction.failed') : t('chat.compaction.completed')}
             {model ? (
                 <bdi className="font-normal [overflow-wrap:anywhere]" style={{ color: 'var(--tools-description)' }} title={`${model.providerID}/${model.id}`}>
                     {' · '}{model.providerID}/<span className="inline-block max-w-full align-bottom">{model.id}</span>
@@ -96,6 +116,11 @@ const CompactionNotice: React.FC<{ message: Extract<Message, { role: 'compaction
                         style={failed ? undefined : { color: 'var(--tools-icon)' }}
                     />
                     <span>{title}</span>
+                    {retry ? (
+                        <Button type="button" size="sm" variant="outline" disabled={retrying} onClick={retrySummary}>
+                            {t('sessions.transfer.retry')}
+                        </Button>
+                    ) : null}
                 </div>
             ) : null}
             {message.error ? (
@@ -243,7 +268,7 @@ const SubagentRunNotice: React.FC<{ message: SyntheticMessage; run: SubagentRun 
     const startedAt = child?.time.created ?? message.time.created;
     const part = React.useMemo(() => toSubagentToolPart(message, run, startedAt), [message, run, startedAt]);
     const toggle = React.useCallback(() => setExpanded((value) => !value), []);
-    const canCut = !isRunningSubagentRunMessage(message.id) && chatSurfaceMode !== 'peek';
+    const canCut = !message.metadata?.openchamberImported && !isRunningSubagentRunMessage(message.id) && chatSurfaceMode !== 'peek';
 
     return (
         <NoticeRow>

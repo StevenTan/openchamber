@@ -72,6 +72,8 @@ export function createConversationHttpClient(backendID: string, runtime: Pick<Ag
     createSession: (params, directory) => request(root, directoryOf(directory), 'POST', { ...params, backendID: params?.backendID ?? backendID, model: params?.model && !isAutoModel(params.model.providerID, params.model.id) ? params.model : undefined }),
     getSession: (id, directory, signal) => request(sessionPath(id), directoryOf(directory), 'GET', undefined, undefined, signal),
     getSessionUnscoped: id => request(sessionPath(id), undefined),
+    transferSession: (id, directory) => request(sessionPath(id, '/transfer'), directoryOf(directory), 'POST'),
+    retryTransferSession: (id, directory) => request(sessionPath(id, '/transfer/retry'), directoryOf(directory), 'POST'),
     forkSession: (id, options) => request(sessionPath(id, '/fork'), directoryOf(options?.directory), 'POST', { before: options?.before, metadata: options?.metadata }),
     async captureSessionCleanup(directory, key) {
       const cleanup = await captureRuntimeCleanup(key)

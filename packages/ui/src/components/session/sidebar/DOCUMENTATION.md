@@ -16,6 +16,11 @@ kept at this root in `types.ts` and `utils.tsx`.
 - `recent/` owns the In work and timeline row projections and session
   locations (the name predates the removal of Recent).
 - `folders/` owns folder DnD, bulk actions, archived folders, and folder UI.
+- The session context and More menus offer transfer to the other managed
+  backend for active, unarchived local sessions outside VS Code. The action
+  opens the copy in its inherited folder with the destination defaults while
+  the source model generates a summary. A running turn or pending revert
+  disables transfer.
 - Full-sidebar folder header context menus and More menus share New session, Rename, New
   folder and Delete. New sessions target that folder; new folders retain its
   scope and parent identity, expand the parent and enter inline rename. Header

@@ -53,6 +53,7 @@ import { normalizePath } from '../utils';
 import { getWorkFolderScope } from './sessionFolderIdentity';
 import { canShowSessionWorktreeMenu, getSessionWorktreeMenuDisabled } from './sessionNodeItemUtils';
 import { collectSessionMoveDescendants } from './sessionSubtreeActions';
+import { SessionTransferMenu } from './SessionTransferMenu';
 import { HandToLeadMenu } from './HandToLeadMenu';
 
 type SessionMenuWork = {
@@ -494,6 +495,9 @@ export function SessionActionsMenuItems({
           {isCurrentSession && renameShortcut ? <span className="ms-auto ps-3 typography-meta text-muted-foreground">{renameShortcut}</span> : null}
         </Item>
       </SessionMenuItemHint>
+      {open && !archived && !isVSCode && directory && !isSpaceDirectory(directory) ? (
+        <SessionTransferMenu session={session} slots={slots} disabled={isStreaming || isMovingToWorktree || Boolean(session.revert)} />
+      ) : null}
       <SessionAiRenameMenuItem sessionID={session.id} directory={directory} open={open} Item={Item} />
       <Separator />
 

@@ -20,7 +20,7 @@ This module owns attached-context encoding and read-back, message-derived model 
 - Attachment citation lookup uses the same case-insensitive basename matching as citation detection, so a rendered citation resolves the attachment it names.
 - Recognized errors come only from assistant messages. Decoding accepts live `name`, stored `type`, and older `data.message` shapes; unrecognized payload fields do not become guessed errors.
 - Latest-reply selection uses a completed textual answer ending with `stop` in the latest prompt. Streaming messages, tool-call steps, and aborted turns do not count as an answer to read.
-- Turn model choices come from assistant replies because OpenCode user messages carry no model. Replies with unloaded or empty parts cannot establish the latest choice. Session-record model choices leave agent selection separate, and field-equal choices retain their previous reference.
+- Turn model choices come from assistant replies because OpenCode user messages carry no model. Imported replies and replies with unloaded or empty parts cannot establish the latest choice. Session-record model choices leave agent selection separate, and field-equal choices retain their previous reference.
 
 ## Decisions
 

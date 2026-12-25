@@ -72,5 +72,7 @@ export interface ConversationClient {
   stageRevert(id: string, messageID: string, options?: { directory?: string | null }): Promise<NonNullable<Session['revert']>>;
   clearRevert(id: string, directory?: string | null): Promise<void>;
   commitRevert(id: string, directory?: string | null): Promise<void>;
+  transferSession?(id: string, directory: string): Promise<Session>;
+  retryTransferSession?(id: string, directory?: string): Promise<void>;
   forkSession(id: string, options?: { before?: string; directory?: string | null; metadata?: Metadata }): Promise<Session>;
 }

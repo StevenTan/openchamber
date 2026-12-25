@@ -101,7 +101,10 @@ probe and its existing batching window.
 
 ### Conversation and backend extensions
 
-The common client exposes conversation operations. OpenCode-specific filesystem,
+The common client exposes conversation operations. Managed clients offer
+`transferSession` on the source session and return the new session with its
+destination defaults. The target client retries failed summaries with
+`retryTransferSession`. OpenCode-specific filesystem,
 configuration and advanced session operations remain with the OpenCode adapter,
 alongside the native projections used by those operations.
 

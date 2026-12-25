@@ -67,6 +67,28 @@ descriptions over 512 encoded bytes as omitted. Values live in the local
 `session_store` table of the conversation index and survive restarts.
 `await listStores()` returns the current list with complete keys and descriptions.
 
+A cross-backend transfer creates a session with the other backend's defaults.
+The catalog publishes it after copying the transcript and inheriting the folder.
+The source model generates the seven-section summary in the background, even
+for short histories. The target can change models immediately. Sending, queuing,
+compacting, forking and further transfers wait for the summary. A failed or
+interrupted summary leaves the copy intact. Retry updates the same notice and
+requires the original conversation to still end at the copied message.
+
+OpenCode uses
+session generation. Antigravity uses a disposable copy of its native conversation.
+The transfer notice and a pending checkpoint with that summary and the 40K
+layered history commit together. The next input consumes it. Transfer itself starts no target turn.
+Another transfer before that input includes the pending checkpoint in the
+summary request.
+
+Sequence zero holds the read-only transcript and the transfer notice before
+the target's native turns. Each copy owns its message IDs, diffs and Code Mode
+store. Archive references keep shared files alive until their last owner is
+deleted. OpenCode pages across the two histories in either direction and
+counts imported user messages when resolving a turn number. Native operations
+such as revert can only target the new turns.
+
 Managed OpenCode keeps OpenAI native compaction. For manual and automatic
 compactions the bundled CLI requests the shared 30K/8K/2K history from the
 authenticated local `agent-tool/compaction-history` route. It sends the last

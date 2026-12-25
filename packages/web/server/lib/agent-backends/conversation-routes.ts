@@ -29,6 +29,7 @@ type ConversationRequest = Request<unknown, { id: string; messageID: string; req
 type ConversationResponse = Exclude<Awaited<ReturnType<ConversationApi[Exclude<keyof ConversationApi, 'form' | 'finalReplyIDs' | 'toolFiles' | 'attachment'>]>>, void> | boolean | null | { id: string } | ConversationSkills | ConversationContext[];
 
 interface Options {
+  transfer: ReturnType<typeof import('./conversation-transfer.js').createConversationTransfer>;
   registry: BackendRegistry;
   abortTools(sessionID: string): void;
   phase: 'native' | 'opencode';
@@ -98,12 +99,18 @@ export function registerConversationRoutes(app: Application, express: Pick<Expre
     return { id: await options.input.prompt(api, req.params.id, { ...input, skills: [] }) };
   }));
   router.post(`${sessionRoot}/:id/interrupt`, handle(async (api, req) => { options.abortTools(req.params.id); await api.interrupt(req.params.id); return true; }));
-  router.post(`${sessionRoot}/:id/compact`, handle(async (api, req) => { await api.compact(req.params.id); return null; }));
+  router.post(`${sessionRoot}/:id/compact`, handle(async (api, req) => { options.transfer.assertReady(req.params.id); await api.compact(req.params.id); return null; }));
   router.post(`${sessionRoot}/:id/revert/stage`, express.json({ limit: '1mb' }), handle((api, req) => api.stageRevert(req.params.id, z.object({ messageID: z.string() }).parse(req.body).messageID)));
   router.post(`${sessionRoot}/:id/revert/clear`, handle(async (api, req) => { await api.clearRevert(req.params.id); return null; }));
   router.post(`${sessionRoot}/:id/revert/commit`, handle(async (api, req) => { await api.commitRevert(req.params.id); return null; }));
+  router.post(`${sessionRoot}/:id/transfer`, handle((_api, req) => options.transfer.start(req.params.id)));
+  router.post(`${sessionRoot}/:id/transfer/retry`, handle(async (api, req) => {
+    options.transfer.retry(await api.get(req.params.id));
+    return null;
+  }));
   router.post(`${sessionRoot}/:id/fork`, express.json({ limit: '1mb' }), handle((api, req) => {
     const input = z.object({ before: z.string().optional(), metadata: z.record(z.string(), z.json()).optional() }).parse(req.body);
+    options.transfer.assertReady(req.params.id);
     return api.fork(req.params.id, input.before, input.metadata);
   }));
   router.post(`${sessionRoot}/:id/skills`, express.json({ limit: '1mb' }), handle(async (api, req) => {

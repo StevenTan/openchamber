@@ -30,6 +30,7 @@ import { instructionUpdateForInput } from './antigravity-instructions.js';
 import { commitAntigravityHistory } from './antigravity-history.js';
 import { buildCompactionMessage, finalReplyIDs, finishAntigravityCheckpoint } from './antigravity-checkpoint.js';
 import { OpenChamberControlError } from '../openchamber-control/error.js';
+import { configureSelection, summarizeTransfer } from './antigravity-transfer.js';
 import { copyAntigravityDatabase, copyAntigravityHistory, FORK_NOTICE } from './antigravity-fork.js';
 import type { ConversationRuntime } from './conversation-runtime.js';
 import { antigravityChunk, nativeToolEvents } from './antigravity-events.js';
@@ -235,13 +236,8 @@ export function createAntigravityBackend(options: Options) {
     }
   };
   const loadSession = async (session: AcpConversation, acp: ClientSideConnection) => {
-    const selected = session.config.filter(option => option.category === 'model' || option.category === 'thought_level');
     const state = await acp.loadSession({ sessionId: session.nativeID, cwd: session.directory, mcpServers: [] });
-    session.config = state.configOptions ?? [];
-    for (const category of ['model', 'thought_level']) {
-      const option = selected.find(item => item.category === category);
-      if (option?.type === 'select') session.config = (await acp.setSessionConfigOption({ sessionId: session.nativeID, configId: option.id, value: option.currentValue })).configOptions;
-    }
+    session.config = await configureSelection(session, session.nativeID, acp, state.configOptions ?? []);
     loaded.set(session.id, session.nativeID);
   };
   const withSession = async <T>(session: AcpConversation, operation: (acp: ClientSideConnection) => Promise<T>): Promise<T> => {
@@ -301,7 +297,6 @@ export function createAntigravityBackend(options: Options) {
     await save(session);
     options.publish({ type: 'reverted', session, ...reverted });
     options.publish({ type: 'session', session });
-    return notice;
   };
   const compactSession = async (session: StoredConversation, acp: ClientSideConnection, accepted: AcpTurn['inputs'][number], { signal }: AbortController, completedReplyID?: string) => {
     accepted.nativeInput = false;
@@ -345,9 +340,10 @@ export function createAntigravityBackend(options: Options) {
     const stage = () => { options.runtime.stageContext(sessionID, { ...input, origin: source }); return input.id; };
     if (steerOnly && !active.has(sessionID)) return stage();
     input = { ...input, origin: source };
-    const restoredNotice = await commitRevert(sessionID);
-    if (restoredNotice) input = { ...input, context: [restoredNotice, ...input.context] };
     const session = await get(sessionID);
+    const restored = session.revert ? await commitRevert(sessionID).then(() =>
+      options.runtime.pendingContext(sessionID).filter(item => !input.context.some(entry => entry.id === item.id))) : [];
+    if (restored.length) input = { ...input, context: [...restored, ...input.context] };
     const dispatch = async (acp: ClientSideConnection, resumedInstructions?: ReturnType<typeof instructionUpdateForInput>) => {
       if (steerOnly && !active.has(sessionID)) return stage();
       const readInstructions = async () => {
@@ -377,7 +373,7 @@ export function createAntigravityBackend(options: Options) {
       const compaction = compact ? new AbortController() : undefined;
       if (compaction) compactions.set(sessionID, { controller: compaction });
       options.runtime.admit(sessionID, { ...input, context: inputContext }, input.role ?? 'user', session.directory, created);
-      if (restoredNotice) options.runtime.consumedContext(sessionID, [restoredNotice]);
+      if (restored.length) options.runtime.consumedContext(sessionID, restored);
       options.runtime.startReply(compact
         ? { id: accepted.assistantID, sessionID, role: 'compaction', time: { created }, reason: 'manual', summary: '', status: 'running' }
         : { id: accepted.assistantID, sessionID, role: 'assistant', agent: 'antigravity', providerID: 'antigravity', ...selection, time: { created } }, turn.id, turn.created, session.directory);
@@ -570,6 +566,10 @@ export function createAntigravityBackend(options: Options) {
   }
   return {
     get, prepare, send, ready,
+    async summarizeTransfer(id: string, request: string) {
+      const source = await get(id);
+      return summarizeTransfer(source, usagePath(source), await connect(), summaries, request);
+    },
     async fork(id: string, before?: string, metadata?: AcpConversation['metadata'], register?: (child: ReturnType<typeof acpSession>) => void) {
       if (compactions.has(id)) await prompts.get(id);
       const source = await get(id);
@@ -703,6 +703,7 @@ export function createAntigravityBackend(options: Options) {
     async stageRevert(id: string, messageID: string) {
       const session = await get(id);
       await prompts.get(id);
+      if (options.storage.isImported(id, messageID)) throw new OpenChamberControlError('Transferred history is read-only', 409);
       const message = history().message(id, messageID);
       if (message?.info.role !== 'user' && !options.storage.readSession(id, db => db.get(`SELECT 1 FROM turns,
         json_each(turns.data, '$.inputs') AS input, json_each(input.value, '$.contextIDs') AS context

@@ -6,6 +6,8 @@ import type { useComposerInlineContext } from './useComposerInlineContext';
 import type { useComposerEditorState } from './useComposerEditorState';
 import type { useComposerDraftText } from './useComposerDraftText';
 import React from 'react';
+import type { Message } from '@/lib/agent/model';
+import { useSessionMessagesSelector } from '@/sync/sync-context';
 import { useSessionUIStore } from '@/sync/session-ui-store';
 import { useBtwStore } from '@/stores/useBtwStore';
 import { useIsPageWaiting } from '@/sync/global-blocking-requests';
@@ -16,11 +18,22 @@ type Dependencies = {
     language: Pick<ReturnType<typeof useComposerLanguage>, 'linkedReferences'>;
     draftText: Pick<ReturnType<typeof useComposerDraftText>, 'hasText' | 'composerText'>;
     editorState: Pick<ReturnType<typeof useComposerEditorState>, 'composerRef'>;
-    sessionScope: Pick<ReturnType<typeof useComposerSessionScope>, 'attachedFiles' | 'draftStarter' | 'isBtwActive' | 'currentSessionId' | 'btwPanel'>;
+    sessionScope: Pick<ReturnType<typeof useComposerSessionScope>, 'attachedFiles' | 'draftStarter' | 'isBtwActive' | 'currentSessionId' | 'currentSessionDirectoryForSync' | 'btwPanel'>;
     inlineContext: Pick<ReturnType<typeof useComposerInlineContext>, 'hasDrafts'>;
     queueState: Pick<ReturnType<typeof useComposerQueueState>, 'queuedMessages'>;
     sessionLifecycle: Pick<ReturnType<typeof useComposerSessionLifecycle>, 'sessionPhase'>;
 };
+
+function hasUnfinishedTransfer(messages: Message[]) {
+    for (let i = messages.length - 1; i >= 0; i--) {
+        const message = messages[i];
+        if (message.role === 'user' || message.role === 'assistant') return false;
+        if (message.role === 'compaction' && message.metadata?.transferredFrom) {
+            return !message.metadata.openchamberImported && message.status !== 'completed';
+        }
+    }
+    return false;
+}
 
 export function useComposerSendAvailability({
     draftText, editorState, sessionScope, inlineContext, queueState, sessionLifecycle,
@@ -51,7 +64,9 @@ export function useComposerSendAvailability({
 
     const pendingFirstSend = useSessionUIStore((s) => (currentSessionId ? s.pendingDraftSends.get(currentSessionId) ?? null : null));
 
-    const canSend = (hasContent || hasQueuedMessages) && !(isBtwActive && (btwPanel.creating || preparingBtwSend)) && !pendingFirstSend && !sideChatDraft?.preparing;
+    const transferPending = useSessionMessagesSelector(currentSessionId ?? '', sessionScope.currentSessionDirectoryForSync ?? undefined, hasUnfinishedTransfer);
+    const sendBlocked = Boolean(pendingFirstSend) || transferPending;
+    const canSend = (hasContent || hasQueuedMessages) && !(isBtwActive && (btwPanel.creating || preparingBtwSend)) && !sendBlocked && !sideChatDraft?.preparing;
 
     const canAbort = sessionPhase !== 'idle' && !pendingFirstSend;
 
@@ -66,7 +81,7 @@ export function useComposerSendAvailability({
     }, [composerText, composerRef, hasAttachments]);
 
     return {
-        getCurrentInputSnapshot, pendingFirstSend,
+        getCurrentInputSnapshot, pendingFirstSend, sendBlocked,
         composerQueuedMessages, hasQueuedMessages, isPageWaiting, hasContent, hasLinkedReferences, canAbort, canSend,
     };
 }

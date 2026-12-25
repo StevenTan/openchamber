@@ -152,6 +152,9 @@ const connection = new AgentSideConnection(client => ({
       const db = new DatabaseSync(usagePath);
       db.exec(`CREATE TABLE IF NOT EXISTS gen_metadata (idx INTEGER PRIMARY KEY, data BLOB);
         CREATE TABLE IF NOT EXISTS executor_metadata (idx INTEGER PRIMARY KEY, data BLOB);
+        CREATE TABLE IF NOT EXISTS parent_references (data BLOB);
+        CREATE TABLE IF NOT EXISTS trajectory_metadata_blob (data BLOB);
+        CREATE TABLE IF NOT EXISTS battle_mode_infos (data BLOB);
         CREATE TABLE IF NOT EXISTS trajectory_meta (trajectory_id TEXT, cascade_id TEXT PRIMARY KEY);
         CREATE TABLE IF NOT EXISTS steps (idx INTEGER PRIMARY KEY, step_type INTEGER, metadata BLOB, step_payload BLOB, status INTEGER)`);
       db.prepare('INSERT OR IGNORE INTO trajectory_meta VALUES (?, ?)').run('test-trajectory', input.sessionId);
@@ -184,9 +187,6 @@ const connection = new AgentSideConnection(client => ({
             .run(metadata, proto({ 5: metadata, 140: proto({ 2: result }) }));
         }
         if (command === 'native active') {
-          db.exec(`CREATE TABLE parent_references (data BLOB);
-            CREATE TABLE trajectory_metadata_blob (data BLOB);
-            CREATE TABLE battle_mode_infos (data BLOB)`);
           db.close();
           const waiting = new Promise(resolve => pending.set(input.sessionId, resolve));
           await client.sessionUpdate({ sessionId: input.sessionId, update: {

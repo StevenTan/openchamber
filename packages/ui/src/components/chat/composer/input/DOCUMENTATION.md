@@ -19,6 +19,9 @@ preferences are inputs to these owners.
   composer lifetime. Moving state into a hook adds no subscription.
 - Render helpers return the existing JSX without introducing component or DOM
   layers. The file picker stays mounted outside the pill/full-editor branch.
+- Send availability follows the destination's transfer notice. Running and
+  failed summaries block sending and queuing while drafts and model choices
+  remain editable.
 - Submission captures its target and recovery state before asynchronous work.
   Extracted action and failure handlers receive that same captured state.
 - Dependency types select the fields a module consumes. Type-only imports do

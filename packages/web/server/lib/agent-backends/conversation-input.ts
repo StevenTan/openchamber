@@ -32,6 +32,7 @@ export function createConversationInput(options: {
     async prompt(api: ConversationApi, sessionID: string, input: ConversationPrompt) {
       input = { ...input, context: input.context.map(item => ({ ...item, metadata: { ...item.metadata, openchamberPromptID: input.id } })) };
       if (input.delivery !== 'queue') { await dispatch(api, sessionID, { type: 'prompt', prompt: input }); return input.id; }
+      options.runtime.assertTransferReady(sessionID);
       const session = await api.get(sessionID);
       const prompt = { ...input, context: input.context.map(entry => ({ ...entry, id: entry.id ?? createMessageId(Date.now()) })) };
       await options.queue.enqueue(sessionID, session.directory, {
@@ -67,6 +68,7 @@ export function createConversationInput(options: {
   };
   async function dispatch(api: ConversationApi, sessionID: string, delivery: ConversationDelivery, requestOptions?: { signal: AbortSignal }): Promise<string | undefined> {
     requestOptions?.signal.throwIfAborted();
+    options.runtime.assertTransferReady(sessionID);
     delivery = delivery.type === 'context'
       ? { ...delivery, context: { ...delivery.context, id: delivery.context.id ?? createMessageId(Date.now()) } }
       : { ...delivery, prompt: { ...delivery.prompt, context: delivery.prompt.context.map(entry => ({ ...entry, id: entry.id ?? createMessageId(Date.now()) })) } };

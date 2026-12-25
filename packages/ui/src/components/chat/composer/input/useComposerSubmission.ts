@@ -72,7 +72,7 @@ type Dependencies = {
     column: Pick<ReturnType<typeof useComposerColumn>, 'openTimelineDialog'>;
     sending: Pick<ReturnType<typeof useSessionUIStore.getState>, 'sendMessage'>;
     inlineContext: Pick<ReturnType<typeof useComposerInlineContext>, 'isMobileCommentOpen' | 'hasDrafts' | 'inlineDraftTarget' | 'consumeDrafts'>;
-    sendAvailability: Pick<ReturnType<typeof useComposerSendAvailability>, 'pendingFirstSend' | 'composerQueuedMessages' | 'getCurrentInputSnapshot' | 'hasQueuedMessages' | 'hasLinkedReferences'>;
+    sendAvailability: Pick<ReturnType<typeof useComposerSendAvailability>, 'sendBlocked' | 'composerQueuedMessages' | 'getCurrentInputSnapshot' | 'hasQueuedMessages' | 'hasLinkedReferences'>;
     sessionScope: Pick<ReturnType<typeof useComposerSessionScope>, 'isBtwActive' | 'currentSessionId' | 'btwPanel' | 'newSessionDraftOpen' | 'newSessionDraft' | 'btwDirectory' | 'currentSessionDirectoryForSync' | 'currentDirectory' | 'attachedFiles' | 'draftStarter' | 'inputMode' | 'btwSessionId' | 'activeRuntimeKey' | 'chatDraftIdentity' | 'immediateBtwSubmitRef' | 'sendHeldByMissingFolder' | 'setReviewDialogOpen' | 'consumePendingSyntheticParts' | 'isPromotedBtwSession' | 'projectActionsRef' | 'clearAttachedFiles' | 'btwComposerSessionId' | 'sessionFolder' | 'isSideChat'>;
     parallelRun: Pick<ReturnType<typeof useComposerParallelRun>, 'parallel'>;
     sessionLifecycle: Pick<ReturnType<typeof useComposerSessionLifecycle>, 'sessionPhase' | 'autoReviewRunning'>;
@@ -104,7 +104,7 @@ export function useComposerSubmission({
     const { openTimelineDialog } = column;
     const { sendMessage } = sending;
     const { isMobileCommentOpen, hasDrafts, inlineDraftTarget, consumeDrafts } = inlineContext;
-    const { pendingFirstSend, composerQueuedMessages, getCurrentInputSnapshot, hasQueuedMessages, hasLinkedReferences } = sendAvailability;
+    const { sendBlocked, composerQueuedMessages, getCurrentInputSnapshot, hasQueuedMessages, hasLinkedReferences } = sendAvailability;
     const {
         isBtwActive, currentSessionId, btwPanel, newSessionDraftOpen, newSessionDraft, btwDirectory,
         currentSessionDirectoryForSync, currentDirectory, attachedFiles, draftStarter, inputMode, btwSessionId,
@@ -142,7 +142,7 @@ export function useComposerSubmission({
         if (sideChatDraft?.preparing) return;
         if (isMobileCommentOpen()) return;
         if (isBtwActive && currentSessionId && (btwPanel.creating || useBtwStore.getState().byParent[currentSessionId]?.pendingSend)) return;
-        if (pendingFirstSend) return;
+        if (sendBlocked) return;
         if (parallel.isActive && !options?.queuedOnly) {
             if (parallel.runCount >= 2) void parallel.launch();
             return;

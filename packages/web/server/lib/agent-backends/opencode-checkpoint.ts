@@ -14,6 +14,7 @@ export async function openCodeCheckpoint(api: Pick<ConversationApi, 'messages'>,
       if (!started && info.id !== through) continue;
       started = true;
       if (info.role !== 'user' && info.role !== 'assistant' && info.role !== 'synthetic') continue;
+      if (info.role === 'synthetic' && info.metadata?.transferCheckpoint) continue;
       if (info.role === 'assistant' && recent.layer === 'dialogue' && info.finish !== 'stop') continue;
       if (!recent.add({
         id: info.id, role: info.role,

@@ -20,6 +20,7 @@ import { createQuestionRuntime, createConversationQuestionSession } from '../age
 import { registerQuestionFormRoutes } from '../agent-question/src/mcp.js';
 import { createConversationStorage } from './conversation-storage.js';
 import { createConversationRuntime } from './conversation-runtime.js';
+import { createConversationTransfer } from './conversation-transfer.js';
 import { createConversationCatalog } from './conversation-catalog.js';
 import { createApplicationSessions } from './sessions.js';
 import { createOpenChamberControlService } from '../openchamber-control/service.js';
@@ -77,6 +78,7 @@ test('conversation HTTP normalizes both backends and adopts the prepared native 
   let pendingFailure = false;
   let statusFailure = false;
   let standardBusy = true;
+  let importedID;
   let nativeInbox = [];
   const upstream = express();
   upstream.use(express.json());
@@ -92,6 +94,13 @@ test('conversation HTTP normalizes both backends and adopts the prepared native 
       return res.json({ location: { directory }, data: req.path === '/api/form' ? [upstreamForm] : [upstreamPermission] });
     }
     if (req.path.includes('/form/') || req.path.includes('/permission/')) return res.status(204).end();
+    if (req.path.endsWith('/generate')) return res.json({ data: { text: 'OpenCode summary', tokens: wire.tokens, cost: 0 } });
+    if (req.path === '/api/session' && req.body?.title?.startsWith('Transfer test')) {
+      importedID = req.body.id;
+      return res.json({ data: { ...wire, id: importedID } });
+    }
+    if (req.path === `/api/session/${importedID}` && req.method === 'GET') return res.json({ data: { ...wire, id: importedID } });
+    if (req.path === `/api/session/${importedID}/message`) return res.json({ data: [], cursor: {} });
     if (req.path.endsWith('/compact')) return res.json({ data: { type: 'compaction', id: 'msg_compaction', sessionID: wire.id, time: { created: 1 } } });
     if (req.path.endsWith('/missing')) return res.status(404).json({ _tag: 'SessionNotFoundError', message: 'Missing' });
     if (req.path === '/api/session' && req.method === 'GET') return res.json(req.query.cursor ? { data: [{ ...wire, id: 'ses_standard_next' }], cursor: {} } : { data: [wire], cursor: { next: 'next-page' } });
@@ -103,7 +112,18 @@ test('conversation HTTP normalizes both backends and adopts the prepared native 
   const upstreamServer = upstream.listen(0, '127.0.0.1');
   await new Promise(resolve => upstreamServer.once('listening', resolve));
   t.after(() => new Promise(resolve => upstreamServer.close(resolve)));
-  const openCodeHistory = createConversationRuntime(storage);
+  const announcedTransfers = [];
+  let summaryGate;
+  let summaryFinished = Promise.withResolvers();
+  const openCodeHistory = createConversationRuntime(storage, changes => {
+    for (const event of changes) {
+      const info = event.properties.info;
+      if (event.type === 'session.created') {
+        announcedTransfers.push({ id: info.id, status: storage.messages(info.id, { limit: 1 }).items[0]?.info.status });
+      }
+      if (info?.metadata?.transferredFrom && info.status !== 'running') summaryFinished.resolve(info);
+    }
+  });
   t.after(() => openCodeHistory.close());
   const app = express();
   const client = folder => createOpenCodeClient({ baseUrl: `http://127.0.0.1:${upstreamServer.address().port}`, directory: folder });
@@ -133,7 +153,20 @@ test('conversation HTTP normalizes both backends and adopts the prepared native 
   t.after(() => questions.stop());
   registerQuestionFormRoutes(questions, app, express);
   registerToolPermissionRoutes(app, express, { permissions, directory: async req => req.query.directory, listNative: async () => ({ location: { directory }, data: [upstreamPermission] }) });
-  for (const phase of ['native', 'opencode']) registerConversationRoutes(app, express, { registry, phase, abortTools: () => {}, permissions, input: { prompt: (...args) => input.prompt(...args), inbox: (...args) => input.inbox(...args), cancel: (...args) => input.cancel(...args), deliver: (...args) => input.deliver(...args), cancelled: (...args) => input.cancelled(...args) } });
+  const transfer = createConversationTransfer({
+    registry, storage, history: openCodeHistory,
+    inheritFolder: async (_from, to) => {
+      assert.ok(!storage.catalog.list({ global: true }).sessions.some(session => session.id === to));
+      assert.throws(() => openCodeHistory.assertTransferReady(to), /transfer summary/);
+    },
+    summarize: async (source, prompt) => {
+      if (summaryGate) { await summaryGate.promise; throw new Error('Summary unavailable'); }
+      return source.backendID === 'antigravity'
+        ? native.summarizeTransfer(source.id, prompt)
+        : (await client(directory).session.generate({ sessionID: source.id, prompt })).text;
+    },
+  });
+  for (const phase of ['native', 'opencode']) registerConversationRoutes(app, express, { registry, transfer, phase, abortTools: () => {}, permissions, input: { prompt: (...args) => input.prompt(...args), inbox: (...args) => input.inbox(...args), cancel: (...args) => input.cancel(...args), deliver: (...args) => input.deliver(...args), cancelled: (...args) => input.cancelled(...args) } });
   const listener = app.listen(0, '127.0.0.1');
   await new Promise(resolve => listener.once('listening', resolve));
   t.after(() => new Promise(resolve => listener.close(resolve)));
@@ -504,6 +537,96 @@ test('conversation HTTP normalizes both backends and adopts the prepared native 
   assert.equal(compactionEvents[4].id, compactionEvents[5].id);
   assert.equal(compactionEvents[5].error.type, 'MessageAbortedError');
   assert.equal((await native.statuses())[created.id], undefined);
+  await t.test('both transfer directions summarize short histories, copy records and wait for input', async () => {
+    standardBusy = false;
+    summaryGate = Promise.withResolvers();
+    storage.memory.store({ key: 'example', value: 42 }, standard.id);
+    const image = { type: 'file', id: 'file_a', messageID: user.id, sessionID: standard.id, mime: 'image/png', url: 'data:image/png;base64,YWJj' };
+    const saved = storage.outputs.attachment(standard.id, user.id, image);
+    const copy = await request(`${root}/${standard.id}/transfer${folder}`, 'POST');
+    assert.equal(copy.backendID, 'antigravity');
+    assert.equal(copy.model.id, 'fixture');
+    assert.deepEqual(announcedTransfers, [{ id: copy.id, status: 'running' }]);
+    const initial = storage.messages(copy.id, { order: 'asc' }).items;
+    assert.deepEqual(initial.map(m => m.info.role), ['user', 'assistant', 'compaction']);
+    const notice = initial.at(-1).info;
+    assert.equal(notice.status, 'running');
+    assert.equal(notice.model.id, wire.model.id);
+    await request(`${root}/${copy.id}/model${folder}`, 'POST', { providerID: 'antigravity', id: 'second' });
+    const send = delivery => fetch(`${base}${root}/${copy.id}/prompt${folder}`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: 'msg_early', text: 'early', delivery, context: [], files: [], agents: [], skills: [] }) });
+    assert.equal((await send()).status, 409);
+    assert.equal((await send('queue')).status, 409);
+    summaryGate.resolve();
+    const failure = await summaryFinished.promise;
+    assert.equal(failure.status, 'failed');
+    assert.equal(failure.error.message, 'Summary unavailable');
+    assert.equal((await send()).status, 409);
+    assert.equal(openCodeHistory.pendingContext(copy.id).length, 0);
+    summaryFinished = Promise.withResolvers();
+    summaryGate = undefined;
+    await request(`${root}/${copy.id}/transfer/retry${folder}`, 'POST');
+    assert.equal((await summaryFinished.promise).id, notice.id);
+    assert.equal((await inputApi(copy.id, directory).get(copy.id)).model.id, 'second');
+    assert.match(calls.findLast(c => c.path.endsWith('/generate')).body.prompt, /openchamber_compaction/);
+    assert.equal((await native.get(copy.id)).turns.length, 0);
+    const first = storage.messages(copy.id, { order: 'asc' }).items;
+    assert.deepEqual(first.map(m => m.info.role), ['user', 'assistant', 'compaction']);
+    assert.equal(first.at(-1).info.summary, 'OpenCode summary');
+    assert.ok(native.finalReplyIDs(copy.id).has(first[1].info.id));
+    assert.match(openCodeHistory.pendingContext(copy.id)[0].text, /OpenCode summary[\s\S]*Hello/);
+    assert.equal(storage.memory.list(copy.id, 20)[0].key, 'example');
+    storage.outputs.remove(standard.id);
+    assert.equal(await fs.readFile(saved, 'utf8'), 'abc');
+    await native.rename(copy.id, 'Transfer test');
+    summaryFinished = Promise.withResolvers();
+    const immediate = await request(`${root}/${copy.id}/transfer${folder}`, 'POST');
+    assert.equal((await summaryFinished.promise).status, 'completed');
+    const prompts = await fs.readFile(path.join(directory, 'agent-backends/antigravity/profile/prompts.jsonl'), 'utf8');
+    assert.match(JSON.parse(prompts.trim().split('\n').at(-1)).prompt.at(-1).text, /OpenCode summary/);
+    await request(`${root}/${immediate.id}`, 'DELETE');
+    await request(`${root}/${copy.id}/prompt${folder}`, 'POST', { id: 'msg_next', text: 'usage', files: [], context: [], agents: [], skills: [] });
+    await native.wait(copy.id, new AbortController().signal);
+    assert.equal(openCodeHistory.pendingContext(copy.id).length, 0);
+    const delivered = await fs.readFile(path.join(directory, 'agent-backends/antigravity/profile/prompts.jsonl'), 'utf8');
+    assert.match(delivered.slice(prompts.length), /OpenCode summary/);
+    await assert.rejects(native.stageRevert(copy.id, first[0].info.id), /read-only/);
+    const before = storage.messages(copy.id, { order: 'asc' }).items;
+    summaryFinished = Promise.withResolvers();
+    const restored = await request(`${root}/${copy.id}/transfer${folder}`, 'POST');
+    assert.equal((await summaryFinished.promise).status, 'completed');
+    assert.equal(restored.id, importedID);
+    assert.deepEqual(announcedTransfers.map(event => event.id), [copy.id, immediate.id, restored.id]);
+    assert.deepEqual(storage.messages(copy.id, { order: 'asc' }).items, before);
+    await request(`${root}/${copy.id}`, 'DELETE');
+    const api = inputApi(restored.id, directory);
+    const records = [];
+    let cursor;
+    do {
+      const page = await api.messages(restored.id, { limit: 2, order: 'desc', cursor });
+      records.push(...page.items);
+      cursor = page.cursor.next;
+    } while (cursor);
+    assert.equal(records.length, before.length + 1);
+    assert.equal(records[0].info.summary, 'Private handoff');
+    const trimmed = Buffer.from(JSON.stringify({ id: records[1].info.id, order: 'desc', direction: 'next' })).toString('base64url');
+    assert.equal((await api.messages(restored.id, { cursor: trimmed })).items[0].info.id, records[2].info.id);
+    assert.equal(await fs.readFile(saved, 'utf8'), 'abc');
+    assert.equal((await api.message(restored.id, await api.userMessageID(restored.id, 1))).parts[0].text, 'Hello');
+    assert.equal(storage.memory.list(restored.id, 20)[0].key, 'example');
+    assert.match(openCodeHistory.pendingContext(restored.id)[0].text, /Private handoff/);
+    const start = calls.length;
+    for (const text of ['first', 'second']) {
+      await request(`${root}/${restored.id}/prompt${folder}`, 'POST', { id: 'msg_' + text, text, files: [], context: [], agents: [], skills: [] });
+    }
+    const sent = calls.slice(start).filter(c => c.path.endsWith('/synthetic') || c.path.endsWith('/prompt'));
+    assert.deepEqual(sent.map(call => call.path.split('/').at(-1)), ['synthetic', 'prompt', 'prompt']);
+    assert.match(sent[0].body.text, /Private handoff/);
+    assert.equal(sent[0].body.resume, false);
+    assert.equal(openCodeHistory.pendingContext(restored.id).length, 0);
+    await request(`${root}/${restored.id}`, 'DELETE');
+    await assert.rejects(fs.access(saved), { code: 'ENOENT' });
+  });
   await request(`${root}/${created.id}`, 'DELETE');
   assert.equal((await fetch(`${base}${root}/${created.id}`)).status, 404);
 });

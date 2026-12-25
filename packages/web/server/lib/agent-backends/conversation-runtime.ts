@@ -1,3 +1,5 @@
+import { OpenChamberControlError } from '../openchamber-control/error.js';
+import { copyRecord } from './conversation-transfer.js';
 import { inputOrigin } from '@openchamber/sdk/conversations/input-origin';
 import type { SyncEvent } from '@openchamber/sdk/conversations/events';
 import { syncEventSessionID } from '@openchamber/sdk/conversations/events';
@@ -52,7 +54,10 @@ export function createConversationRuntime(store: ConversationStorage, notify: (e
     }), directory);
   };
   return {
-    record, publish, userInput,
+    record, publish, userInput, notify,
+    assertTransferReady(id: string) {
+      if (store.catalog.preparingTransfers.has(id) || store.unfinishedTransfer(id)) throw new OpenChamberControlError('Finish generating the transfer summary first', 409);
+    },
     owner(sessionID: string) { return owners.get(sessionID); },
     startReply(info: AssistantMessage | CompactionMessage, turnID: string, started: number, directory: string) {
       const previousID = owners.get(info.sessionID)?.messageID;
@@ -187,6 +192,23 @@ export function createConversationRuntime(store: ConversationStorage, notify: (e
       }
       const source = sourceMessages();
       const identities = new Map<string, string>();
+      if (store.hasImportedHistory(from)) {
+        let stamp = 0;
+        store.session(to, db => db.transaction(() => {
+          store.session(from, parent => {
+            for (const row of parent.iterate('SELECT id, ordinal FROM messages WHERE turn_sequence = 0 ORDER BY ordinal')) {
+              const record = store.message(from, z.string().parse(row.id));
+              if (!record) continue;
+              stamp = Math.max(stamp + 1, record.info.time.created);
+              identities.set(record.info.id, createMessageId(stamp));
+              store.saveMessages([copyRecord(record, to, identities)], 0, z.number().parse(row.ordinal));
+            }
+            for (const row of parent.iterate("SELECT data FROM context_inputs WHERE json_extract(data, '$.metadata.transferCheckpoint') = 1")) {
+              db.run('INSERT INTO context_inputs(id, data) VALUES (?, ?)', [createMessageId(Date.now()), z.string().parse(row.data)]);
+            }
+          });
+        }));
+      }
       let cursor: string | undefined;
       do {
         const page = await read(cursor);
@@ -207,6 +229,15 @@ export function createConversationRuntime(store: ConversationStorage, notify: (e
         for (const [oldID, newID] of identities) db.run("UPDATE message_parts SET data = json_set(data, '$.state.metadata.openchamberTurnDiff.turnID', ?) WHERE json_extract(data, '$.state.metadata.openchamberTurnDiff.turnID') = ?", [newID, oldID]);
       });
       store.copyDiffs(from, to, identities);
+    },
+    importedUsers: store.importedUsers,
+    hasImportedHistory: store.hasImportedHistory,
+    isImported: store.isImported,
+    importedMessage(id: string, messageID: string) {
+      return store.readSession(id, db => db.get('SELECT 1 FROM messages WHERE turn_sequence = 0 AND id = ?', [messageID]) ? store.message(id, messageID) : undefined);
+    },
+    importedUserID(id: string, n: number) {
+      return store.readSession(id, db => z.string().optional().parse(db.get("SELECT id FROM messages WHERE turn_sequence = 0 AND json_extract(data, '$.info.role') = 'user' ORDER BY ordinal LIMIT 1 OFFSET ?", [n - 1])?.id));
     },
     messages: store.messages,
     toolFiles: store.outputs.references,

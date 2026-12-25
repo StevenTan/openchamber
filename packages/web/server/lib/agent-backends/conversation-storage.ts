@@ -61,17 +61,41 @@ export function createConversationStorage(dataDir: string) {
     return work(db);
   };
   const readSession = <Value>(id: string, work: (db: SqliteConnection) => Value): Value | undefined => fs.existsSync(file(id)) ? session(id, work) : undefined;
+  const runningTransfers = new Set<string>();
   const storage = {
+    runningTransfers,
+    unfinishedTransfer(id: string) {
+      const row = readSession(id, db => db.get(`SELECT ordinal, data FROM (
+        SELECT ordinal, data FROM messages WHERE session_id = ? AND turn_sequence = 0 ORDER BY ordinal DESC LIMIT 1
+      ) WHERE json_extract(data, '$.info.status') IN ('running', 'failed')`, [id]));
+      if (!row) return;
+      const { info }: MessageRecord = JSON.parse(z.string().parse(row.data));
+      if (info.role === 'compaction' && info.metadata?.transferredFrom && !info.metadata.openchamberImported) {
+        return { info, ordinal: z.number().parse(row.ordinal) };
+      }
+    },
     index,
     outputs,
     memory,
     catalog,
     session,
     readSession,
+    copyMemory(from: string, to: string) {
+      index.run('INSERT INTO session_store(session_id, key, description, bytes, value, used) SELECT ?, key, description, bytes, value, used FROM session_store WHERE session_id = ?', [to, from]);
+    },
+    hasImportedHistory(id: string) {
+      return Boolean(readSession(id, db => db.get('SELECT 1 FROM messages WHERE turn_sequence = 0 LIMIT 1')));
+    },
+    isImported(id: string, messageID: string) {
+      return Boolean(readSession(id, db => db.get('SELECT 1 FROM messages WHERE turn_sequence = 0 AND id = ?', [messageID])));
+    },
+    importedUsers(id: string) {
+      return Number(readSession(id, db => db.get("SELECT count(*) AS n FROM messages WHERE turn_sequence = 0 AND json_extract(data, '$.info.role') = 'user'")?.n) ?? 0);
+    },
     copy(from: string, to: string) { session(from, db => db.run('VACUUM INTO ?', [file(to)])); },
-    saveMessages(records: MessageRecord[], sequence?: number) {
+    saveMessages(records: MessageRecord[], sequence?: number, offset = 0) {
       for (const [ordinal, record] of records.entries()) session(record.info.sessionID, db => messageTransaction(db, () => {
-        saveMessageInfo(db, record.info, sequence, sequence === undefined ? 0 : ordinal);
+        saveMessageInfo(db, record.info, sequence, sequence === undefined ? 0 : offset + ordinal);
         replaceMessageParts(db, record.info, record.parts);
       }));
     },
@@ -105,16 +129,19 @@ export function createConversationStorage(dataDir: string) {
       return readSession(id, db => { const info = readMessageInfo(db, messageID); return info && readMessage(db, info, whole); });
     },
     hydrate(id: string, info: MessageRecord['info'], whole = true): MessageRecord {
+      if (info.role === 'compaction' && info.status === 'running' && info.metadata?.transferredFrom && !runningTransfers.has(id)) {
+        info = { ...info, status: 'failed', error: { type: 'TransferInterrupted', message: 'Summary generation was interrupted.' } };
+      }
       return session(id, db => readMessage(db, info, whole));
     },
-    messages(id: string, input: MessageListOptions): MessagePage {
+    messages(id: string, input: MessageListOptions, importedOnly = false): MessagePage {
       const position = input.cursor ? messageCursor.parse(JSON.parse(Buffer.from(input.cursor, 'base64url').toString())) : undefined;
       const order = position?.order ?? input.order ?? 'desc';
       const direction = order === 'asc' ? 'ASC' : 'DESC';
       const comparison = order === 'asc' ? '>' : '<';
       const anchor = position ? `AND (turn_sequence, ordinal) ${comparison} (SELECT turn_sequence, ordinal FROM messages WHERE session_id = ? AND id = ?)` : '';
       const limit = input.limit ?? 100;
-      const rows = readSession(id, db => db.all(`SELECT data FROM messages WHERE session_id = ? ${anchor}
+      const rows = readSession(id, db => db.all(`SELECT data FROM messages WHERE session_id = ? ${importedOnly ? 'AND turn_sequence = 0' : ''} ${anchor}
         ORDER BY turn_sequence ${direction}, ordinal ${direction} LIMIT ?`,
       [id, ...position ? [id, position.id] : [], limit + 1])) ?? [];
       const items: MessageRecord[] = rows.slice(0, limit).map(row => {

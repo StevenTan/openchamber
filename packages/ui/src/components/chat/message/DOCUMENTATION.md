@@ -44,6 +44,11 @@ parts, including legacy terminal blocks, and do not change stored or sent text.
 
 ## Invariants
 
+A transfer notice shows the summarizing model, then the source backend and
+expandable summary. Failed generation shows the reason and a retry action.
+Imported messages remain readable, with fork and revert actions reserved for
+turns created on the destination.
+
 - A current fork notice renders a source-chat divider using `Session.fork`.
   The internal prompt and inherited ancestor notices stay hidden. The divider
   is separate from Activity and remains visible in side-chat and BTW tails.

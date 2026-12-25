@@ -353,7 +353,13 @@ export function materializeSessionSnapshots(
       && incoming?.role === "assistant"
       && incoming.time.completed !== undefined
       && (existing.time.completed === undefined || existing.closedLocally === true)
-    if (!incoming || (!delivered && !completed)) continue
+    const transferChanged = existing.role === "compaction" && existing.metadata?.transferredFrom
+      && existing.status !== "completed" && incoming?.role === "compaction"
+      && (incoming.status === "completed"
+        || Number(incoming.metadata?.transferAttempt ?? 0) > Number(existing.metadata.transferAttempt ?? 0)
+        || (existing.status === "running" && incoming.status === "failed"
+          && existing.metadata.transferAttempt === incoming.metadata?.transferAttempt))
+    if (!incoming || (!delivered && !completed && !transferChanged)) continue
     if (delivered) deliveredWhileAway.add(existing.id)
     if (reconciledCurrentMessages === currentMessages) reconciledCurrentMessages = [...currentMessages]
     reconciledCurrentMessages[index] = incoming

@@ -48,6 +48,23 @@ describe("getSessionMaterializationRequestKey", () => {
 })
 
 describe("materializeSessionSnapshots", () => {
+  test("recovers missed transfer states without reverting a later retry", () => {
+    const running: Message = { id: "msg_t", sessionID: "ses_1", role: "compaction", time: { created: 1 },
+      reason: "manual", status: "running", summary: "", metadata: { transferredFrom: "opencode" } }
+    const failed: Message = { ...running, status: "failed" }
+    const retry: Message = { ...running, metadata: { ...running.metadata, transferAttempt: 1 } }
+    const done: Message = { ...running, status: "completed", summary: "Summary" }
+    const merge = (current: Message, incoming: Message) => materializeSessionSnapshots(
+      { message: { ses_1: [current] }, part: {} }, "ses_1", [{ info: incoming, parts: [] }],
+    ).message.ses_1
+    expect(merge(running, failed)).toEqual([failed])
+    expect(merge(failed, retry)).toEqual([retry])
+    expect(merge(retry, failed)).toEqual([retry])
+    expect(merge(running, done)).toEqual([done])
+    expect(merge(failed, done)).toEqual([done])
+    expect(merge(done, retry)).toEqual([done])
+  })
+
   test("a delivered record replaces the pending one a missed delivery left, at its delivery time", () => {
     const pending: Message = { id: "msg_s", sessionID: "ses_1", role: "synthetic", time: { created: 1 }, text: "result", pending: true }
     const delivered: Message = { id: "msg_s", sessionID: "ses_1", role: "synthetic", time: { created: 3 }, text: "result" }

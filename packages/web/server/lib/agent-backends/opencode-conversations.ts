@@ -6,6 +6,7 @@ import { shellMessageRecords } from '../opencode/message-shells.js';
 import type { ConversationRuntime } from './conversation-runtime.js';
 import { createOpenCodeInput } from './opencode-input.js';
 import { OpenChamberControlError } from '../openchamber-control/error.js';
+import type { MessageListOptions, MessagePage } from '@openchamber/sdk/conversations/http';
 import type { OpenCodeClient } from '@opencode/client';
 
 const cursor = (value: { previous?: string | null | undefined; next?: string | null | undefined }) => ({ ...value.previous != null && { previous: value.previous }, ...value.next != null && { next: value.next } });
@@ -26,6 +27,32 @@ export async function openCodeUserMessageID(client: Pick<OpenCodeClient, 'messag
 }
 
 export function createOpenCodeConversations({ client, directory }: ConversationContextOptions & { client: OpenCodeClient }, history: ConversationRuntime): ConversationApi {
+  const messages = async (id: string, input: MessageListOptions): Promise<MessagePage> => {
+    const limit = input.limit ?? 100;
+    const native = async (order: 'asc' | 'desc', after?: string, size = limit) => {
+      const page = await client.message.list({ sessionID: id, limit: size, cursor: after, order: after ? undefined : order });
+      const items = history.mergeMessages(projectMessages(page.data, id).map(item => ({ info: item.message, parts: item.parts })), false);
+      return { items: input.partShells ? shellMessageRecords(items) : items, cursor: cursor(page.cursor) };
+    };
+    if (!history.hasImportedHistory(id)) return native(input.order ?? 'desc', input.cursor);
+    const anchor = input.cursor && !input.cursor.includes(':')
+      ? z.object({ id: z.string(), order: z.enum(['asc', 'desc']) }).parse(JSON.parse(Buffer.from(input.cursor, 'base64url').toString()))
+      : undefined;
+    const [side, direction, token] = input.cursor?.split(':', 3) ?? [];
+    const order = anchor?.order ?? (direction === 'asc' || (!input.cursor && input.order === 'asc') ? 'asc' : 'desc');
+    const local = anchor ? history.isImported(id, anchor.id) : side ? side === 'history' : order === 'asc';
+    const after = anchor ? input.cursor : token ? decodeURIComponent(token) : undefined;
+    const read = async (prefix: boolean, size: number, start?: string) => prefix
+      ? history.messages(id, { ...input, limit: size, order, cursor: start }, true)
+      : native(order, start, size);
+    const next = (prefix: boolean, value?: string) => (prefix ? 'history:' : 'native:') + order + (value ? ':' + encodeURIComponent(value) : '');
+    const page = await read(local, limit, after);
+    if (page.cursor.next) return { items: page.items, cursor: { next: next(local, page.cursor.next) } };
+    if (local !== (order === 'asc')) return { items: page.items, cursor: {} };
+    if (page.items.length === limit) return { items: page.items, cursor: { next: next(!local) } };
+    const rest = await read(!local, limit - page.items.length);
+    return { items: [...page.items, ...rest.items], cursor: rest.cursor.next ? { next: next(!local, rest.cursor.next) } : {} };
+  };
   return {
     create: async input => projectSession(await client.session.create({ permissions: input.permissions, id: input.id, title: input.title, agent: input.agent, model: input.model ? { id: input.model.id, providerID: input.model.providerID, ...input.model.variant != null && { variant: input.model.variant } } : undefined, metadata: input.metadata, location: directory ? { directory } : undefined })),
     async list(input) {
@@ -36,15 +63,16 @@ export function createOpenCodeConversations({ client, directory }: ConversationC
     remove: async id => { await client.session.remove({ sessionID: id }); history.remove(id); },
     rename: async (id, title) => { await client.session.update({ sessionID: id, title }); },
     view: async (id, idle) => { await client.session.view({ sessionID: id, idle }); },
-    userMessageID: (id, number) => openCodeUserMessageID(client, id, number),
+    async userMessageID(id, number) {
+      const imported = history.importedUsers(id);
+      return number <= imported ? history.importedUserID(id, number) : openCodeUserMessageID(client, id, number - imported);
+    },
     toolFiles: history.toolFiles,
     attachment: history.attachment,
-    async messages(id, options) {
-      const native = await client.message.list({ sessionID: id, limit: options.limit ?? 100, cursor: options.cursor, order: options.cursor ? undefined : options.order });
-      const page = { items: history.mergeMessages(projectMessages(native.data, id).map(item => ({ info: item.message, parts: item.parts })), false), cursor: cursor(native.cursor) };
-      return options.partShells ? { ...page, items: shellMessageRecords(page.items) } : page;
-    },
+    messages,
     async message(id, messageID) {
+      const imported = history.importedMessage(id, messageID);
+      if (imported) return imported;
       const native = await client.session.message.get({ sessionID: id, messageID });
       const message = history.mergeMessages(projectMessages([native], id).map(item => ({ info: item.message, parts: item.parts })))[0];
       if (!message) throw new OpenChamberControlError('Message not found', 404);

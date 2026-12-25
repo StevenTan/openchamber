@@ -9,7 +9,7 @@ import React from 'react';
 
 type Dependencies = {
     inlineContext: Pick<ReturnType<typeof useComposerInlineContext>, 'isMobileCommentOpen'>;
-    sendAvailability: Pick<ReturnType<typeof useComposerSendAvailability>, 'pendingFirstSend' | 'getCurrentInputSnapshot' | 'isPageWaiting'>;
+    sendAvailability: Pick<ReturnType<typeof useComposerSendAvailability>, 'sendBlocked' | 'getCurrentInputSnapshot' | 'isPageWaiting'>;
     sendHandlers: Pick<ComposerSendHandlers, 'handleSubmitRef'>;
     sessionScope: Pick<ReturnType<typeof useComposerSessionScope>, 'isBtwActive' | 'inputMode' | 'currentSessionId'>;
     sessionLifecycle: Pick<ReturnType<typeof useComposerSessionLifecycle>, 'currentSessionPhase' | 'autoReviewRunning'>;
@@ -22,7 +22,7 @@ export function useComposerSendActions({
     queueActions,
 }: Dependencies) {
     const { isMobileCommentOpen } = inlineContext;
-    const { pendingFirstSend, getCurrentInputSnapshot, isPageWaiting } = sendAvailability;
+    const { sendBlocked, getCurrentInputSnapshot, isPageWaiting } = sendAvailability;
     const { handleSubmitRef } = sendHandlers;
     const { isBtwActive, inputMode, currentSessionId } = sessionScope;
     const { currentSessionPhase, autoReviewRunning } = sessionLifecycle;
@@ -31,7 +31,7 @@ export function useComposerSendActions({
 
     const handlePrimaryAction = React.useCallback(() => {
         if (isMobileCommentOpen()) return;
-        if (pendingFirstSend) return;
+        if (sendBlocked) return;
         const inputSnapshot = getCurrentInputSnapshot();
         const canQueue = !isBtwActive && !isPageWaiting && inputMode === 'normal' && inputSnapshot.hasContent && currentSessionId && (currentSessionPhase !== 'idle' || autoReviewRunning);
         if (followUpBehavior === 'queue' && canQueue) {
@@ -41,7 +41,7 @@ export function useComposerSendActions({
         } else {
             void handleSubmitRef.current();
         }
-    }, [inputMode, getCurrentInputSnapshot, currentSessionId, currentSessionPhase, autoReviewRunning, followUpBehavior, handleQueueMessage, isBtwActive, isPageWaiting, isMobileCommentOpen, pendingFirstSend, handleSubmitRef]);
+    }, [inputMode, getCurrentInputSnapshot, currentSessionId, currentSessionPhase, autoReviewRunning, followUpBehavior, handleQueueMessage, isBtwActive, isPageWaiting, isMobileCommentOpen, sendBlocked, handleSubmitRef]);
 
     return { handlePrimaryAction };
 }

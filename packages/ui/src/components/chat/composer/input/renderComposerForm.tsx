@@ -91,7 +91,7 @@ type Dependencies = {
     props: Pick<ChatInputProps, 'draftPresentationExiting' | 'onOpenSettings'>;
     mobileShell: Pick<ReturnType<typeof useComposerMobileShell>, 'mobileComposerExpanded' | 'mobileShell'>;
     language: Pick<ReturnType<typeof useComposerLanguage>, 'languageContext'>;
-    sendAvailability: Pick<ReturnType<typeof useComposerSendAvailability>, 'hasContent' | 'pendingFirstSend' | 'canAbort' | 'canSend'>;
+    sendAvailability: Pick<ReturnType<typeof useComposerSendAvailability>, 'hasContent' | 'sendBlocked' | 'canAbort' | 'canSend'>;
     runtime: Pick<ReturnType<typeof useComposerRuntime>, 'isVSCode'>;
     referenceActions: Pick<ReturnType<typeof useComposerReferenceActions>, 'trackerPickers' | 'guestAttachItems' | 'openGuestAttach'>;
     rows: Pick<ReturnType<typeof useComposerRows>, 'composerTopRows' | 'contextChips' | 'mobileModelAgentRow' | 'linkedReferenceChips' | 'predictionText' | 'applyPrediction'>;
@@ -167,7 +167,7 @@ export function renderComposerForm({
     const { draftPresentationExiting, onOpenSettings } = props;
     const { mobileComposerExpanded, mobileShell } = mobile;
     const { languageContext } = language;
-    const { hasContent, pendingFirstSend, canAbort, canSend } = sendAvailability;
+    const { hasContent, sendBlocked, canAbort, canSend } = sendAvailability;
     const { isVSCode } = runtime;
     const { trackerPickers, guestAttachItems, openGuestAttach } = referenceActions;
     const { composerTopRows, contextChips, mobileModelAgentRow, linkedReferenceChips, predictionText, applyPrediction } = rows;
@@ -307,7 +307,7 @@ export function renderComposerForm({
                         prediction={predictionText}
                         sessionId={currentSessionId}
                         newSessionDraftOpen={newSessionDraftOpen}
-                        hasContent={Boolean(hasContent) && !pendingFirstSend}
+                        hasContent={Boolean(hasContent) && !sendBlocked}
                         isVSCode={isVSCode}
                         canAbort={canAbort}
                         footerIconButtonClass={footerIconButtonClass}

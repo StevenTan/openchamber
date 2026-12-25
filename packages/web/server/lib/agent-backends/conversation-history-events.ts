@@ -12,6 +12,10 @@ export function recordHistoryEvent(store: ConversationStorage, event: SyncEvent)
   }
   return store.session(sessionID, db => {
     if (event.type === 'session.revert.committed') {
+      db.run(`INSERT OR IGNORE INTO context_inputs(id, data)
+        SELECT id, json_extract(data, '$.info') FROM messages WHERE turn_sequence > 0
+        AND json_extract(data, '$.info.role') = 'synthetic' AND json_extract(data, '$.info.metadata.transferCheckpoint') = 1
+        AND (turn_sequence, ordinal) >= (SELECT turn_sequence, ordinal FROM messages WHERE id = ?)`, [event.properties.to]);
       const removed = db.all(`DELETE FROM messages WHERE session_id = ? AND (turn_sequence, ordinal) >=
         (SELECT turn_sequence, ordinal FROM messages WHERE session_id = ? AND id = ?) RETURNING id`, [sessionID, sessionID, event.properties.to]);
       store.outputs.remove(sessionID, removed.map(row => String(row.id)));

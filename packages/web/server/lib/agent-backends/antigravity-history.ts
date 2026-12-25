@@ -34,6 +34,10 @@ export function rewindAntigravityHistory(db: SqliteConnection, nativePath: strin
     const removed = db.transaction(() => {
       truncateNativeHistory(db, inputIndex);
       db.run('DELETE FROM agy_instruction_state WHERE input_index >= ?', [inputIndex]);
+      db.run(`INSERT OR IGNORE INTO context_inputs(id, data)
+        SELECT id, json_extract(data, '$.info') FROM messages
+        WHERE turn_sequence = ? AND ordinal >= ? AND json_extract(data, '$.info.role') = 'synthetic'
+          AND json_extract(data, '$.info.metadata.transferCheckpoint') = 1`, [boundary.turn_sequence, boundary.ordinal]);
       const deleted = db.all('DELETE FROM messages WHERE (turn_sequence, ordinal) >= (?, ?) RETURNING id', [boundary.turn_sequence, boundary.ordinal]);
       if (inputPosition === 0) db.run('DELETE FROM turns WHERE sequence >= ?', [row.sequence]);
       else {
