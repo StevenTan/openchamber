@@ -125,7 +125,9 @@ export const commandTools = {
 export type CommandToolName = keyof typeof commandTools;
 export type CommandArguments = z.input<typeof commandTools[CommandToolName]["input"]>;
 export type CommandResult = z.infer<typeof scriptCommandOutput>;
-export type RuntimeResult = CommandResult | z.infer<typeof commandTools[Exclude<CommandToolName, "exec_command" | "write_stdin">]["output"]>;
+export type RuntimeResult = CommandResult
+  | z.infer<typeof commandTools[Exclude<CommandToolName, "exec_command" | "write_stdin" | "load">]["output"]>
+  | (z.infer<typeof commandTools.load.output> & { storeDescription?: string });
 export interface CommandToolContext {
   archive?: ToolOutput | undefined;
   sessionID: string;

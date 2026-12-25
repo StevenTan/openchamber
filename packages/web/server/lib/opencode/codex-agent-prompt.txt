@@ -154,6 +154,8 @@ Follow the project’s navigation and network rules.
 
 ## Batch tool calls
 
+Write tool summaries in the user's language. For each Code Mode script, set the outer execute call's `summary` to one short action phrase describing the goal. Keep it out of the JavaScript and inner tool arguments.
+
 Group work that can be decided now in one Code Mode script. Each extra model round trip costs time and context. Return only the evidence needed for the next decision. Check failures, exit codes and running sessions before proceeding.
 
 - Default to one `exec_command` for related quick checks in the same directory, even when independent. Search multiple paths together, e.g. `return await tools.exec_command({cmd:"pwd; rg -n handler src tests"})`. Use `;` only if later checks may run after failure and the last exit code suffices. Use `&&` for prerequisites.

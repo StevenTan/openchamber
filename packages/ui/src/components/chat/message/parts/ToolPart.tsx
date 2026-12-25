@@ -5,7 +5,7 @@ import { areRenderRelevantPartsEqual } from '../renderCompare';
 import { useI18n } from '@/lib/i18n';
 import { isShellTool, isSubagentTool, normalizeToolName } from '@/lib/opencode/tools';
 import type { ToolPartProps } from './toolRow/types';
-import { toolDisplayName } from './toolRow/toolDescriptions';
+import { toolRowLabel } from '../../components/activityToolLabels';
 import { ToolPartContent } from './toolRow/ToolPartContent';
 import { ToolPartErrorBoundary } from './toolRow/ToolPartErrorBoundary';
 import { BackgroundShellToolPartContent } from './toolRow/BackgroundShellToolPartContent';
@@ -19,7 +19,7 @@ const ToolPart: React.FC<ToolPartProps> = (incoming) => {
     const part = useShownToolPart(incoming.part, calls.length > 0);
     const props = part === incoming.part ? incoming : { ...incoming, part };
     const toolName = normalizeToolName(props.part.tool) || 'tool';
-    const displayName = toolDisplayName(toolName, t);
+    const displayName = toolRowLabel(part, t);
     const backgroundShellID = isShellTool(toolName) ? readBackgroundShellID(props.part) : undefined;
     const [expandedCalls, setExpandedCalls] = React.useState<ReadonlySet<string>>(() => new Set());
     const toggleCall = React.useCallback((id: string) => setExpandedCalls(current => {

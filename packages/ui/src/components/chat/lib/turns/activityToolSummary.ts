@@ -1,5 +1,5 @@
 import type { Part, ToolInput } from '@/lib/opencode/model';
-import { directToolName, isExecuteTool, normalizeToolName, opencodeNamespaceTool } from '@/lib/opencode/tools';
+import { activityToolName, directToolName, isExecuteTool, normalizeToolName, opencodeNamespaceTool } from '@/lib/opencode/tools';
 import { z } from 'zod';
 
 const aliases = new Map(Object.entries({
@@ -55,7 +55,7 @@ const summaryInput = z.object({
 export function activityToolKinds(part: Part): string[] {
     if (part.type === 'reasoning') return ['reasoning'];
     if (part.type !== 'tool') return [];
-    const called = part.tool.replace(/^mcp_/, '');
+    const called = activityToolName(part.tool);
     const raw = directToolName(called).toLowerCase().replace(/^openchamber_/, '');
     if (isExecuteTool(called) || raw === 'execute') return [];
     const input: ToolInput = part.state.input;

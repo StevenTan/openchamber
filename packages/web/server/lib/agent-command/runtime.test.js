@@ -548,9 +548,10 @@ describe('managed command tools', () => {
   it('keeps JSON snapshots across MCP connections and clears only a deleted session', async () => {
     const values = [{ text: '你好 "OK"\\\n第二行', items: [1, false, null] }, 'text', [1, 2], null, false, 0, ''];
     for (const value of values) {
-      expect(await run('store', { key: 'result', value })).toEqual({ key: 'result' });
+      expect(await run('store', { key: 'result', value, description: 'Sample' })).toEqual({ key: 'result' });
       await withMcpClient(async client => {
         const result = await mcpCall(client, 'load', { key: 'result' });
+        expect(result._meta?.storeDescription).toBe('Sample');
         expect(result.structuredContent).toEqual({ value });
         expect(JSON.parse(result.content[0].text)).toEqual({ value });
         expect((await mcpCall(client, 'load', { key: 'result' }, { ...context, sessionID: 'session-b' })).structuredContent).toEqual({});

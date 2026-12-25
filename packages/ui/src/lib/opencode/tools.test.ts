@@ -260,6 +260,14 @@ describe("tool row description", () => {
     })
   })
 
+  test("execute prefers the outer summary to a legacy summary or tool list", () => {
+    const metadata = { toolCalls: [{ tool: "linear.list_issues", status: "completed" }] }
+    expect(toolDescription("openchamber_execute", { summary: "  查找相关问题  ", toolSummary: "List issues" }, metadata))
+      .toEqual({ kind: "text", value: "查找相关问题" })
+    expect(toolDescription("execute", { summary: "  ", toolSummary: "List issues" }, metadata))
+      .toEqual({ kind: "text", value: "List issues" })
+  })
+
   test("execute falls back to the first line of the script while it has called nothing", () => {
     expect(toolDescription("execute", { code: "const issues = await linear.list_issues()\nreturn issues" }, {}))
       .toEqual({ kind: "text", value: "const issues = await linear.list_issues()" })

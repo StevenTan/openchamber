@@ -39,12 +39,12 @@ export function createSessionMemory(index?: SqliteConnection) {
     },
     load({ key }: { key: string }, sessionID: string) {
       const encoded = JSON.stringify(key);
-      const row = db.get("SELECT value FROM session_store WHERE session_id = ? AND key = ?", [sessionID, encoded]);
+      const row = db.get("SELECT value, description FROM session_store WHERE session_id = ? AND key = ?", [sessionID, encoded]);
       if (!row) return {};
       db.run(`UPDATE session_store SET used = ${latest} + 1 WHERE session_id = ? AND key = ? AND used < ${latest}`,
         [sessionID, sessionID, encoded, sessionID]);
       const value: Snapshot["value"] = JSON.parse(z.string().parse(row.value));
-      return { value };
+      return { value, ...row.description !== null && { storeDescription: jsonString.parse(row.description) } };
     },
     list(sessionID: string, limit = -1): StoredKey[] {
       return db.all("SELECT key, description, bytes FROM session_store WHERE session_id = ? ORDER BY used DESC LIMIT ?", [sessionID, limit])

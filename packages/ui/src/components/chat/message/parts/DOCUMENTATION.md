@@ -22,6 +22,7 @@ Use this doc when you ask an agent to change tool/header/description behavior.
   - **Static tools** -> `StaticToolRow` in `ProgressiveGroup.tsx`
   - **Expandable tools** -> `ToolPart.tsx`
 - Shared tool icon mapping is centralized in `toolPresentation.tsx` (`getToolIcon`).
+- Static and expandable rows use the same localized operation names as the activity summary. A script has its own row but contributes only its child calls to the counts. Temporary data rows show the key and the note recorded at write or read time. They never look up the current value to label a past call.
 
 ## Which file controls what
 
@@ -801,7 +802,7 @@ native, unusable-patch and long-diagnostic cases.
 - Every other tool, including search/fetch, OpenCode built-ins, custom tools, plugins, and MCP tools, is **expandable** and renders through `ToolPart`.
 - OpenChamber's own tools (`openchamber`, `openchamber_*`, and an `execute` script that made exactly one of their calls) use the expandable path. Their result is a versioned envelope (`{ ok, action, data }`, `openChamberToolEnvelope.ts`):
   - `session.messages` renders text and compact tool records in `parts` order. Stored answers with separate `text` and `outputs` still render.
-  - The row keeps the tool's name as its title. Once the envelope says the action succeeded, the description is the action's verb from the i18n map (`OPENCHAMBER_ACTION_VERB_KEYS`, "Remembered · Uses bun"); a running, failed, or unreadable call keeps the action's own name (`memory.save`). A history page leaves results out (`toolContentShells.ts`), so the row reads the action and outcome the server kept in the shell marker; without them every reloaded row fell back to `memory.save` until opened.
+  - The title names the operation when it has a localized label. Once the envelope says the action succeeded, the description uses the action's verb from `OPENCHAMBER_ACTION_VERB_KEYS` ("Remembered · Uses bun"). A running, failed, or unreadable call keeps the action's own name (`memory.save`). A history page leaves results out (`toolContentShells.ts`), so the row reads the action and outcome the server kept in the shell marker.
   - The expanded row draws the action's own view (`OpenChamberToolOutput.tsx`) when `hasOpenChamberView` finds a successful action it knows with the data that view reads; anything else keeps the neutral JSON views, so a changed answer never leaves the row empty. A failed call shows its error message as text. "Show the raw answer" switches to the JSON views.
   - A `browser.capture` view draws the saved screenshot through `GeneratedImages`; the image grant route allows it because the call's own result names it.
   - What the call named (a pull request or issue, a page, a session) is a text row that brightens on hover, with no fill. A web address opens through `ChatExternalLink`, where a link in the chat's text goes: an issue or pull request in the Tracker, a page in the browser panel, as the link settings say. A session opens through the column's `openSession`, so a pinned chat opens it inside itself.
@@ -819,8 +820,10 @@ native, unusable-patch and long-diagnostic cases.
 - `@pierre/diffs` highlights with `DIFFS_HIGHLIGHTER` from `@/lib/shiki/diffsHighlighter`: `highlights` wherever WebAssembly with SIMD runs, `shiki-js` otherwise. The library allows one highlighter type per thread and throws on a second, so the worker pool in `DiffWorkerProvider.tsx` and every main-thread `File`, `PatchDiff` and `FileDiff` pass that same value. Highlights has no lexer for some languages, and the per-thread rule leaves no Shiki fallback in files and diffs, so `diffsHighlighter.ts` maps the readable ones to a close relative (templates to HTML, ini-style files to TOML, `.env` to bash); the rest render as plain text. Highlights lexers cannot backtrack, so the JS/TS `template-call` hang from openchamber/openchamber#2587 does not reach diffs. On the `shiki-js` fallback the stack is still unprotected: its `langs` accepts `SupportedLanguages` strings only, leaving no place for a sanitized `LanguageRegistration`.
 - OpenCode 2 Code Mode arrives as one tool, `execute`, whose input is a short
   JS script (`input.code`) calling the MCP and integration tools as functions.
-  The row is named **Script** (`toolHelpers.ts`), uses the `braces` icon, and is
-  described by `metadata.toolCalls`: the called tool names deduplicated in
+  A script row uses the outer call's nonblank `input.summary` (or a recorded
+  `input.toolSummary`) in place of the Script label and preview. Expanding
+  the row still reveals the script. Without a summary the Script row uses
+  the `braces` icon and shows `metadata.toolCalls`: the called tool names deduplicated in
   first-seen order with a `×N` repeat count, at most four named and the rest
   counted as `+N more`. That is the `tools` description kind in
   `@/lib/opencode/tools`; while the script is running, or if it called nothing,

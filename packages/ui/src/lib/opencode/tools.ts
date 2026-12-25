@@ -5,8 +5,10 @@ import type { JsonValue, Metadata, ToolInput, ToolState } from "./model"
 import { opencodeNamespaceTool } from "./opencode-namespace-tools"
 import { normalizeToolName, type ToolName } from "./tool-name"
 import { booleanish, optionalCount, optionalText } from "./toolInputSchemas"
+import { directToolName, executeSummary } from "./tool-activity"
 import { commandDescription, MAX_COMMAND_LENGTH } from "./tool-command-description"
 
+export { activityToolName, directToolName, executeSummary, temporaryDataDetail } from "./tool-activity"
 export { normalizeToolName, opencodeNamespaceTool, type ToolName }
 
 export const OPENCODE_TOOLS = {
@@ -310,10 +312,6 @@ export function soleNamedCall(metadata: Metadata | undefined): SoleCall | undefi
   const opencodeTool = opencodeNamespaceTool(call.tool)
   const tool = openChamberToolCall(call.tool, call.input)?.tool ?? (opencodeTool ? `opencode.${opencodeTool}` : undefined)
   return tool ? soleCallAs(tool, call) : undefined
-}
-
-export function directToolName(called: string): string {
-  return called.replaceAll(".", "_")
 }
 
 const CODE_MODE_HELPERS = new Set(["search", "fetch"])
@@ -760,7 +758,7 @@ export function toolDescription(
 
   switch (name) {
     case OPENCODE_TOOLS.execute:
-      return describeExecute(executeToolCalls(metadata), parsed.code)
+      return text(executeSummary(input)) ?? describeExecute(executeToolCalls(metadata), parsed.code)
 
     case OPENCODE_TOOLS.subagent:
       return text(parsed.description) ?? text(parsed.agent)

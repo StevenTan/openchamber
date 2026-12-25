@@ -49,8 +49,11 @@ script is cancelled, including while reading a response body. Skill filtering us
   needed by the model. Prefer one shell for related quick checks. Run independent
   tasks concurrently when slow or when each exit code matters. Await dependencies
   in order.
-- Script calls accept Antigravity's top-level `toolSummary` wrapper field. The
-  MCP bridge forwards only business arguments for service validation and execution.
+- OpenCode and Antigravity share the optional `summary` argument on the outer
+  `execute` call. The model describes the script's purpose in the user's
+  language. The activity row reads the recorded input. Only `code` runs in
+  JavaScript. The MCP bridge strips Antigravity's `toolSummary` wrapper from
+  nested calls before service validation and execution.
 - Whole-tool permission denies filter the script inventory on every invocation.
   Individual MCP services own resource-specific approvals and validation.
   OpenCode-specific native tools remain direct. Rendering, image generation and secrets

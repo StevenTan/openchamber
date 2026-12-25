@@ -26,7 +26,7 @@ export interface CodeModeSource {
   enabled?(): boolean;
 }
 
-const input = z.object({ code: z.string(), max_output_tokens: z.number().int().min(0).default(MODEL_OUTPUT_TOKENS) });
+const input = z.object({ code: z.string(), summary: z.string().optional(), max_output_tokens: z.number().int().min(0).default(MODEL_OUTPUT_TOKENS) });
 const json = Schema.decodeUnknownSync(Schema.Json);
 const object = Schema.decodeUnknownSync(Schema.JsonObject);
 
@@ -74,7 +74,13 @@ export function createCodeModeMcpRuntime(
       const entries = await inventory();
       const scriptEntries = entries.filter(entry => entry.namespace !== 'openchamber' || !DIRECT_CONTROL_MCP_TOOLS.includes(entry.tool.name));
       const catalog = scriptCatalog(scriptEntries);
-      const tool: Tool = { name: 'execute', inputSchema: { type: 'object', properties: { code: { type: 'string', description: catalog }, max_output_tokens: { type: 'integer', minimum: 0, default: MODEL_OUTPUT_TOKENS, description: `Estimated final result tokens including JSON (default ${MODEL_OUTPUT_TOKENS}, maximum ${MAX_MODEL_OUTPUT_TOKENS}).` } }, required: ['code'], additionalProperties: false }, outputSchema: { type: 'object' },
+      const tool: Tool = { name: 'execute', inputSchema: {
+        type: 'object', properties: {
+          summary: { type: 'string', description: "Briefly describe this script's purpose in the user's language for the activity row." },
+          code: { type: 'string', description: catalog },
+          max_output_tokens: { type: 'integer', minimum: 0, default: MODEL_OUTPUT_TOKENS, description: `Estimated final result tokens including JSON (default ${MODEL_OUTPUT_TOKENS}, maximum ${MAX_MODEL_OUTPUT_TOKENS}).` },
+        }, required: ['code'], additionalProperties: false,
+      }, outputSchema: { type: 'object' },
         description: [
           'Run JavaScript with { code }. See code for callable paths. Default to one exec_command for related quick checks. Use Promise.allSettled for independent slow tasks or independent checks needing separate exit codes. Await calls and return the results needed for reasoning. Pending calls stop when the script ends.',
           'ALL_TOOLS lists available script tools with name (full tools.* path), description, inputSchema and outputSchema. Use find or filter to return only the definitions you need.',

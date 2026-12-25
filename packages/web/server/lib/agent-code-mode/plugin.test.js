@@ -124,7 +124,7 @@ it('shows typed command and file signatures and keeps full schemas available ins
   const contexts = [];
   const f = await fixture({ resolveMcpContext: request => { const context = resolveOpenCodeMcpContext(request); contexts.push(context); return context; } });
   const tool = (await f.client.listTools()).tools.find(tool => tool.name === 'execute');
-  expect(tool.inputSchema).toMatchObject({ required: ['code'], properties: { code: { type: 'string' } } });
+  expect(tool.inputSchema).toMatchObject({ required: ['code'], properties: { code: { type: 'string' }, summary: { type: 'string' } } });
   const catalog = tool.inputSchema.properties.code.description;
   for (const name of ['openchamber_commands.exec_command', 'file.patch', 'browser.click', 'request.user_input_async']) expect(catalog).toContain(`tools.${name}`);
   expect(catalog).toContain('cmd: string');
@@ -191,6 +191,10 @@ it('batches shell checks and keeps JSON across scripts without exposing intermed
 
 it('runs shared MCP files and commands concurrently with structured output, progress and image attachments', async () => {
   const f = await fixture();
+  const summary = '计算样本数量';
+  const script = await f.invoke('openchamber_execute', { code: 'return 3;', summary });
+  expect(script.output.value).toBe(3);
+  expect(f.history.message('session', 'message').parts.find(part => part.tool === 'openchamber_execute').state.input.summary).toBe(summary);
   const result = await f.run('return await Promise.all([tools.file.write({path:"probe.txt",content:"MCP_BODY",toolSummary:"Write probe"}), tools.openchamber_commands.exec_command({cmd:"printf command-proof",yield_time_ms:1000,toolSummary:"Run probe"})]);');
   expect(result.output.ok).toBe(true);
   expect(result.output.value[1]).toMatchObject({ status: 'completed', output: 'command-proof', exit_code: 0 });
@@ -483,6 +487,8 @@ it('keeps memory scoped to the calling session and leaves the legacy search help
   expect((await f.run('return await listStores();', 'other-session')).output.value).toEqual([]);
   expect((await f.run('return await deleteStore("notes");', 'other-session')).output.value).toBe(false);
   expect((await f.run('return [await deleteStore("notes"), await deleteStore("notes"), (await load("notes")) === undefined];')).output.value).toEqual([true, false, true]);
+  const reads = f.history.message('session', 'message').parts.filter(part => part.tool === 'openchamber_commands_load' && part.state.input.key === 'notes');
+  expect(reads.map(part => part.state.metadata.storeDescription)).toEqual(['sample', undefined]);
   expect((await f.run('return {global:typeof search,tool:typeof tools.search};')).output.value).toEqual({ global: 'undefined', tool: 'undefined' });
   const unknown = await f.run('return await tools.openchamber_commands_exec_command({cmd:"pwd"});');
   expect(unknown.output.ok).toBe(false);

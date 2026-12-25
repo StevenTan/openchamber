@@ -96,6 +96,31 @@ test('a Code Mode call shows its script, the tools it called, and the truncation
 
   try {
     useGuestsStore.setState({ status: 'ready', guests: [], runtimeKey: 'test' });
+    const code = 'const r = await tools.exec_command({cmd:"pwd"});\nreturn r.output;';
+    for (const [summary, expanded] of [['检查工作目录', false], ['检查工作目录', true], ['   ', false]] as const) {
+      const script: ToolPartData = {
+        ...part, tool: 'openchamber_execute',
+        state: { status: 'completed', input: { code, summary }, output: 'RESULT', time: { start: 1, end: 2 } },
+      };
+      await act(async () => {
+        root.render(
+          <SyncProvider backend={createOpenCodeBackend(sdk)} directory="">
+            <I18nProvider><ThemeSystemContext.Provider value={themeContext}>
+              <ToolPart part={script} isExpanded={expanded} isMobile={false} onToggle={() => {}} />
+            </ThemeSystemContext.Provider></I18nProvider>
+          </SyncProvider>,
+        );
+      });
+      const header = container.querySelector('[role="button"]')?.textContent;
+      if (summary.trim()) {
+        expect(header).toContain(summary);
+        expect(header).not.toContain('Script');
+        expect(header).not.toContain('const r');
+      } else {
+        expect(header).toContain('const r');
+      }
+      if (expanded) expect(container.textContent).toContain('return r.output');
+    }
     await act(async () => {
       root.render(
         <SyncProvider backend={createOpenCodeBackend(sdk)} directory="">

@@ -1,5 +1,7 @@
 import type { useI18n } from '@/lib/i18n';
-import { toolDisplayName } from '../message/parts/toolRow/toolDescriptions';
+import type { ToolPart } from '@/lib/opencode/model';
+import { getToolMetadata } from '@/lib/toolHelpers';
+import { activityToolKinds } from '../lib/turns/activityToolSummary';
 
 const activityLabels = {
     reasoning: 'chat.reasoningTrace.thinking', read: 'chat.permissionCard.summary.read',
@@ -76,5 +78,12 @@ const hasLabel = (name: string): name is keyof typeof activityLabels => Object.h
 
 export function activityToolLabel(name: string, t: ReturnType<typeof useI18n>['t']): string {
     if (hasLabel(name)) return t(activityLabels[name]);
-    return toolDisplayName(name.replace(/^(?:mcp_)?openchamber[_.]/, ''), t);
+    return getToolMetadata(name.replace(/^(?:mcp_)?openchamber[_.]/, '')).displayName;
+}
+
+export function toolRowLabel(part: ToolPart, t: ReturnType<typeof useI18n>['t'], namespace?: string): string {
+    const kinds = activityToolKinds(part);
+    if (!kinds.length) return namespace ? getToolMetadata(namespace).displayName : t('chat.liveActivity.tool.script');
+    if (kinds.every(hasLabel)) return kinds.map(kind => t(activityLabels[kind])).join(' · ');
+    return getToolMetadata(part.tool).displayName;
 }

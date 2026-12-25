@@ -33,6 +33,10 @@ function createCommandMcpServer(
       let scriptResult: CommandResult | undefined;
       const recorded = await recordMcpCall(context, "openchamber_commands", name, input, async (_, archive) => {
         const result = await execute(name, input, { ...context, archive });
+        if ("storeDescription" in result) {
+          const { storeDescription, ...snapshot } = result;
+          return { structuredContent: snapshot, content: [{ type: "text" as const, text: JSON.stringify(snapshot) }], _meta: { storeDescription } };
+        }
         if (!("output" in result)) return { structuredContent: result, content: [{ type: "text" as const, text: JSON.stringify(result) }] };
         const { output, output_file, ...state } = result;
         const limit = "max_output_tokens" in input ? input.max_output_tokens : undefined;

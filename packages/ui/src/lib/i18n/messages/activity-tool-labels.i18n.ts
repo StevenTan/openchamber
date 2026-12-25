@@ -1,5 +1,6 @@
 export const activityToolLabelsI18n = {
   "en": {
+    "chat.liveActivity.tool.script": "Script",
     "chat.liveActivity.tool.write": "Write file",
     "chat.liveActivity.tool.waitCommand": "Wait for command",
     "chat.liveActivity.tool.sendInput": "Send command input",
@@ -51,6 +52,7 @@ export const activityToolLabelsI18n = {
     "chat.liveActivity.tool.readCommandOutput": "Read command output"
   },
   "zh-CN": {
+    "chat.liveActivity.tool.script": "脚本",
     "chat.liveActivity.tool.write": "写入文件",
     "chat.liveActivity.tool.waitCommand": "等待命令",
     "chat.liveActivity.tool.sendInput": "发送命令输入",
@@ -102,6 +104,7 @@ export const activityToolLabelsI18n = {
     "chat.liveActivity.tool.readCommandOutput": "读取命令输出"
   },
   "zh-TW": {
+    "chat.liveActivity.tool.script": "指令碼",
     "chat.liveActivity.tool.write": "寫入檔案",
     "chat.liveActivity.tool.waitCommand": "等待命令",
     "chat.liveActivity.tool.sendInput": "傳送命令輸入",
@@ -153,6 +156,7 @@ export const activityToolLabelsI18n = {
     "chat.liveActivity.tool.readCommandOutput": "讀取命令輸出"
   },
   "de": {
+    "chat.liveActivity.tool.script": "Skript",
     "chat.liveActivity.tool.write": "Datei schreiben",
     "chat.liveActivity.tool.waitCommand": "Auf Befehl warten",
     "chat.liveActivity.tool.sendInput": "Befehlseingabe senden",
@@ -204,6 +208,7 @@ export const activityToolLabelsI18n = {
     "chat.liveActivity.tool.readCommandOutput": "Befehlsausgabe lesen"
   },
   "fr": {
+    "chat.liveActivity.tool.script": "Exécuter un script",
     "chat.liveActivity.tool.write": "Écrire un fichier",
     "chat.liveActivity.tool.waitCommand": "Attendre la commande",
     "chat.liveActivity.tool.sendInput": "Envoyer une entrée à la commande",
@@ -255,6 +260,7 @@ export const activityToolLabelsI18n = {
     "chat.liveActivity.tool.readCommandOutput": "Lire la sortie de la commande"
   },
   "nl": {
+    "chat.liveActivity.tool.script": "Script uitvoeren",
     "chat.liveActivity.tool.write": "Bestand schrijven",
     "chat.liveActivity.tool.waitCommand": "Wachten op opdracht",
     "chat.liveActivity.tool.sendInput": "Invoer naar opdracht sturen",
@@ -306,6 +312,7 @@ export const activityToolLabelsI18n = {
     "chat.liveActivity.tool.readCommandOutput": "Opdrachtuitvoer lezen"
   },
   "uk": {
+    "chat.liveActivity.tool.script": "Скрипт",
     "chat.liveActivity.tool.write": "Записати файл",
     "chat.liveActivity.tool.waitCommand": "Дочекатися команди",
     "chat.liveActivity.tool.sendInput": "Надіслати введення команді",
@@ -357,6 +364,7 @@ export const activityToolLabelsI18n = {
     "chat.liveActivity.tool.readCommandOutput": "Прочитати вивід команди"
   },
   "es": {
+    "chat.liveActivity.tool.script": "Ejecutar script",
     "chat.liveActivity.tool.write": "Escribir archivo",
     "chat.liveActivity.tool.waitCommand": "Esperar al comando",
     "chat.liveActivity.tool.sendInput": "Enviar entrada al comando",
@@ -408,6 +416,7 @@ export const activityToolLabelsI18n = {
     "chat.liveActivity.tool.readCommandOutput": "Leer salida del comando"
   },
   "pt-BR": {
+    "chat.liveActivity.tool.script": "Executar script",
     "chat.liveActivity.tool.write": "Gravar arquivo",
     "chat.liveActivity.tool.waitCommand": "Aguardar comando",
     "chat.liveActivity.tool.sendInput": "Enviar entrada ao comando",
@@ -459,6 +468,7 @@ export const activityToolLabelsI18n = {
     "chat.liveActivity.tool.readCommandOutput": "Ler saída do comando"
   },
   "ko": {
+    "chat.liveActivity.tool.script": "스크립트",
     "chat.liveActivity.tool.write": "파일 쓰기",
     "chat.liveActivity.tool.waitCommand": "명령 대기",
     "chat.liveActivity.tool.sendInput": "명령 입력 전송",
@@ -510,6 +520,7 @@ export const activityToolLabelsI18n = {
     "chat.liveActivity.tool.readCommandOutput": "명령 출력 읽기"
   },
   "pl": {
+    "chat.liveActivity.tool.script": "Skrypt",
     "chat.liveActivity.tool.write": "Zapisz plik",
     "chat.liveActivity.tool.waitCommand": "Czekaj na polecenie",
     "chat.liveActivity.tool.sendInput": "Wyślij dane do polecenia",
@@ -561,6 +572,7 @@ export const activityToolLabelsI18n = {
     "chat.liveActivity.tool.readCommandOutput": "Odczytaj wynik polecenia"
   },
   "ja": {
+    "chat.liveActivity.tool.script": "スクリプト",
     "chat.liveActivity.tool.write": "ファイルを書き込み",
     "chat.liveActivity.tool.waitCommand": "コマンドを待機",
     "chat.liveActivity.tool.sendInput": "コマンドに入力を送信",
@@ -612,6 +624,7 @@ export const activityToolLabelsI18n = {
     "chat.liveActivity.tool.readCommandOutput": "コマンド出力を読む"
   },
   "tr": {
+    "chat.liveActivity.tool.script": "Betik",
     "chat.liveActivity.tool.write": "Dosya yaz",
     "chat.liveActivity.tool.waitCommand": "Komutu bekle",
     "chat.liveActivity.tool.sendInput": "Komuta girdi gönder",
@@ -663,6 +676,7 @@ export const activityToolLabelsI18n = {
     "chat.liveActivity.tool.readCommandOutput": "Komut çıktısını oku"
   },
   "ar": {
+    "chat.liveActivity.tool.script": "نص برمجي",
     "chat.liveActivity.tool.write": "كتابة ملف",
     "chat.liveActivity.tool.waitCommand": "انتظار الأمر",
     "chat.liveActivity.tool.sendInput": "إرسال إدخال إلى الأمر",
@@ -714,6 +728,7 @@ export const activityToolLabelsI18n = {
     "chat.liveActivity.tool.readCommandOutput": "قراءة خرج الأمر"
   },
   "he": {
+    "chat.liveActivity.tool.script": "תסריט",
     "chat.liveActivity.tool.write": "כתיבת קובץ",
     "chat.liveActivity.tool.waitCommand": "המתנה לפקודה",
     "chat.liveActivity.tool.sendInput": "שליחת קלט לפקודה",

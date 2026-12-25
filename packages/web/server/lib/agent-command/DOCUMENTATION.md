@@ -100,7 +100,9 @@ External OpenCode and VS Code lifecycles receive no plugin injection.
   fields as activity metadata.
 - `store({ key, value, description? })` replaces a JSON snapshot and its optional
   note and returns `{ key }`. `load({ key })` returns a copy in `{ value }`,
-  or `{}` for a missing key. The script transport also offers `list_stores` and
+  or `{}` for a missing key. A successful read captures the note in MCP
+  `_meta.storeDescription` for the activity row so later changes to the key
+  cannot relabel past reads. The script transport also offers `list_stores` and
   `delete_store`. Saving or successfully reading a key moves it to the front of
   the list. Each entry reports its key, optional description and UTF-8 byte size
   of the serialized JSON value. Values over 1 MiB are rejected without

@@ -17,7 +17,7 @@ import { HoverTooltip } from '@/components/ui/row-tooltip';
 import { useI18n } from '@/lib/i18n';
 import { useChatTranscriptDirectory } from '@/components/chat/chatColumnSession';
 import { dispatchRowExpand } from '@/components/chat/lib/scroll/timelineScrollIntent';
-import { isEditTool, isExecuteTool, isPatchTool, isShellTool, isSubagentTool, subagentAgent, isWriteTool, normalizeToolName, executeNamespace } from '@/lib/opencode/tools';
+import { isEditTool, isExecuteTool, isPatchTool, isShellTool, isSubagentTool, subagentAgent, isWriteTool, normalizeToolName, executeNamespace, executeSummary, temporaryDataDetail } from '@/lib/opencode/tools';
 import { ApplyPatchFileButtons } from '../ApplyPatchFileButtons';
 import { QuietAction } from '../ToolResultParts';
 import { useToolContentCompletion } from '../useToolContentCompletion';
@@ -26,7 +26,8 @@ import type { ToolStateWithMetadata, ToolPartProps, ToolRowHeader } from './type
 import { TOOL_ROW_TITLE_CLASS, TOOL_ROW_DESCRIPTION_CLASS, TOOL_ERROR_ICON_STYLE, TOOL_NORMAL_ICON_STYLE, TOOL_ERROR_TITLE_STYLE, TOOL_NORMAL_TITLE_STYLE } from './toolRowStyles';
 import { LiveDuration } from './LiveDuration';
 import { parseDiffStats, parseWriteLineCount } from './toolChangeSummary';
-import { getToolDescriptionPath, toolDisplayName, getToolDescription, describeOpenChamberRow, describeOpencodeRow } from './toolDescriptions';
+import { getToolDescriptionPath, getToolDescription, describeOpenChamberRow, describeOpencodeRow } from './toolDescriptions';
+import { toolRowLabel } from '../../../components/activityToolLabels';
 import { OpenSubtaskButton } from './OpenSubtaskButton';
 import { renderAnimatedPathWithIcon } from './toolPathRendering';
 import { ToolExpandedContent } from './ToolExpandedContent';
@@ -92,15 +93,17 @@ export const ToolPartContent: React.FC<ToolPartProps & { header?: ToolRowHeader;
         () => (presentation ? renderGuestToolHeader(presentation, { input, output: stateOutput, metadata }) : null),
         [input, metadata, presentation, stateOutput],
     );
-    const description = guestHeader?.subtitle ?? builtInDescription;
+    const storeDetail = temporaryDataDetail(part.tool, state);
+    const description = guestHeader?.subtitle ?? storeDetail ?? builtInDescription;
     const rowTool = scriptNamespace ?? (normalizedPartTool || part.tool);
-    const displayName = guestHeader?.title ?? toolDisplayName(rowTool, t);
+    const showScriptSummary = isExecuteTool(part.tool) && !guestHeader && Boolean(executeSummary(input));
+    const displayName = guestHeader?.title ?? toolRowLabel(part, t, scriptNamespace);
 
     const failureDetail = isError && !isExpanded ? failureReason : undefined;
 
     const guestSubtitle = guestHeader?.subtitle ?? null;
     const justificationText = React.useMemo(() => {
-        if (guestSubtitle) {
+        if (guestSubtitle || storeDetail || showScriptSummary) {
             return null;
         }
         if (isShellTool(normalizedPartTool)) {
@@ -120,7 +123,7 @@ export const ToolPartContent: React.FC<ToolPartProps & { header?: ToolRowHeader;
             return inputDesc;
         }
         return null;
-    }, [descriptionPath, guestSubtitle, normalizedPartTool, input]);
+    }, [descriptionPath, guestSubtitle, storeDetail, showScriptSummary, normalizedPartTool, input]);
     const runtime = React.useContext(RuntimeAPIContext);
     const { openApplyPatchFile, handleMainRowClick, handleMainKeyDown, quickOpenTarget, handleQuickOpen } = useToolRowOpenActions({
         part,
@@ -231,36 +234,38 @@ export const ToolPartContent: React.FC<ToolPartProps & { header?: ToolRowHeader;
                                     {isExpanded ? <Icon name="arrow-down-s" className="h-3.5 w-3.5" /> : <Icon name="arrow-right-s" className="h-3.5 w-3.5" />}
                                 </div>
                             </div>
-                            <div className={cn('flex items-center min-w-0 flex-1', quickOpenTarget || taskSessionId ? 'gap-1' : 'gap-2')}>
-                                <MinDurationShineText
-                                    active={Boolean(isActive && !isError)}
-                                    minDurationMs={300}
-                                    className={cn(TOOL_ROW_TITLE_CLASS, 'flex-shrink-0')}
-                                    style={titleStyle}
-                                    title={displayName}
-                                >
-                                    {displayName}
-                                </MinDurationShineText>
-                                {quickOpenTarget ? (
-                                    <HoverTooltip label={t('chat.toolPart.openFile')}>
-                                        <button
-                                            type="button"
-                                            onClick={handleQuickOpen}
-                                            className={cn(
-                                                'flex-shrink-0 inline-flex h-4 w-4 items-center justify-center rounded transition-opacity',
-                                                'opacity-60 hover:opacity-100 focus-visible:opacity-100',
-                                            )}
-                                            style={{ color: 'var(--tools-icon)' }}
-                                            aria-label={t('chat.toolPart.openFile')}
-                                        >
-                                            <Icon name="external-link" className="h-3 w-3" />
-                                        </button>
-                                    </HoverTooltip>
-                                ) : null}
-                                {taskSessionId ? (
-                                    <OpenSubtaskButton sessionId={taskSessionId} agent={subagentAgent(input)} isMobile={isMobile} />
-                                ) : null}
-                            </div>
+                            {!showScriptSummary && (
+                                <div className={cn('flex items-center min-w-0 flex-1', quickOpenTarget || taskSessionId ? 'gap-1' : 'gap-2')}>
+                                    <MinDurationShineText
+                                        active={Boolean(isActive && !isError)}
+                                        minDurationMs={300}
+                                        className={cn(TOOL_ROW_TITLE_CLASS, 'flex-shrink-0')}
+                                        style={titleStyle}
+                                        title={displayName}
+                                    >
+                                        {displayName}
+                                    </MinDurationShineText>
+                                    {quickOpenTarget ? (
+                                        <HoverTooltip label={t('chat.toolPart.openFile')}>
+                                            <button
+                                                type="button"
+                                                onClick={handleQuickOpen}
+                                                className={cn(
+                                                    'flex-shrink-0 inline-flex h-4 w-4 items-center justify-center rounded transition-opacity',
+                                                    'opacity-60 hover:opacity-100 focus-visible:opacity-100',
+                                                )}
+                                                style={{ color: 'var(--tools-icon)' }}
+                                                aria-label={t('chat.toolPart.openFile')}
+                                            >
+                                                <Icon name="external-link" className="h-3 w-3" />
+                                            </button>
+                                        </HoverTooltip>
+                                    ) : null}
+                                    {taskSessionId ? (
+                                        <OpenSubtaskButton sessionId={taskSessionId} agent={subagentAgent(input)} isMobile={isMobile} />
+                                    ) : null}
+                                </div>
+                            )}
                             {showsDuration && typeof effectiveTimeStart === 'number' && !header?.durationUnknown ? (
                                 <span className={cn('flex-shrink-0 tabular-nums text-muted-foreground', TOOL_ROW_DESCRIPTION_CLASS)}>
                                     <LiveDuration

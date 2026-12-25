@@ -9,7 +9,7 @@ import { animateActivityDisclosure } from '@/lib/motion/activityDisclosure';
 import { DiffCount } from '@/components/ui/diff-count';
 import { summarizeLiveActivity } from '../lib/turns/liveActivitySummary';
 import type { TimelineRow } from '../lib/turns/timelineRows';
-import { normalizeToolName, openChamberCallSummary } from '@/lib/opencode/tools';
+import { normalizeToolName, openChamberCallSummary, temporaryDataDetail } from '@/lib/opencode/tools';
 import { formatSessionActivityDuration } from '@/components/session/sessionActivityDurationFormat';
 import { useDurationTickerNow } from '@/hooks/useDurationTicker';
 import { formatAgentStatus } from '@/lib/agentStatus';
@@ -40,7 +40,7 @@ function runningActivity(last: ChatMessageEntry | undefined, directory: string, 
             }
             return {
                 label: activityToolKinds(part).map(kind => activityToolLabel(kind, t)).join(' · '),
-                detail: description,
+                detail: temporaryDataDetail(part.tool, part.state) ?? description,
             };
         }
         if (!lastPart && (part.type === 'tool' || part.type === 'reasoning' || (part.type === 'text' && !isInvisibleText(part.text)))) lastPart = part;

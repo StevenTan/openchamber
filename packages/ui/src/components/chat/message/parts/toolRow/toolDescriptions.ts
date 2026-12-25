@@ -1,7 +1,7 @@
 import { getToolMetadata } from '@/lib/toolHelpers';
 import type { ToolInput, ToolPart as ToolPartType, ToolState as ToolStateUnion } from '@/lib/opencode/model';
 import { useI18n } from '@/lib/i18n';
-import { isTodoWriteTool, isOpenChamberTool, openChamberCallSummary, toolDescription, type ToolDescription, normalizeToolName } from '@/lib/opencode/tools';
+import { isOpenChamberTool, openChamberCallSummary, toolDescription, type ToolDescription } from '@/lib/opencode/tools';
 import { toolContentShellEnvelope } from '@/lib/opencode/toolContentShells';
 import { opencodeCallSucceeded, opencodeToolVerb } from '../opencodeToolResult';
 import { openChamberVerbKey, parseOpenChamberEnvelope, secretRowView } from '../openChamberToolEnvelope';
@@ -48,12 +48,6 @@ const describeTool = (described: ToolDescription | null, currentDirectory: strin
                 : named;
         }
     }
-};
-
-export const toolDisplayName = (toolName: string, t: DescriptionTranslate): string => {
-    if (isTodoWriteTool(toolName)) return t('chat.workStatus.section.tasks');
-    if (normalizeToolName(toolName) === 'openchamber_commands_exec_command') return t('chat.permissionCard.summary.shell');
-    return getToolMetadata(toolName).displayName;
 };
 
 export const getToolDescription = (part: ToolPartType, state: ToolStateUnion, currentDirectory: string, t: DescriptionTranslate, namespace?: string): string => {

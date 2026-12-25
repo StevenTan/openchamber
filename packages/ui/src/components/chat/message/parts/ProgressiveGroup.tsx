@@ -9,7 +9,8 @@ import { MinDurationShineText } from './MinDurationShineText';
 import { FileTypeIcon } from '@/components/icons/FileTypeIcon';
 import { Text } from '@/components/ui/text';
 import { getToolIcon } from './toolPresentation';
-import { getToolMetadata, isImageFile } from '@/lib/toolHelpers';
+import { isImageFile } from '@/lib/toolHelpers';
+import { activityToolLabel, toolRowLabel } from '../../components/activityToolLabels';
 import { Icon } from '@/components/icon/Icon';
 import { HoverTooltip } from '@/components/ui/row-tooltip';
 import { useI18n } from '@/lib/i18n';
@@ -240,7 +241,7 @@ const StaticToolRowInner: React.FC<{
     const { isMobile } = useDeviceInfo();
     const firstPart = activities[0]?.part;
     const presentation = useGuestToolPresentation(firstPart?.type === 'tool' ? firstPart.tool : null);
-    const displayName = presentation?.name ?? getToolMetadata(toolName).displayName;
+    const displayName = presentation?.name ?? (firstPart?.type === 'tool' ? toolRowLabel(firstPart, t) : activityToolLabel(toolName, t));
     const icon = getToolIcon(toolName, presentation);
     const isReadGroup = toolName.toLowerCase() === 'read';
     const runtime = React.useContext(RuntimeAPIContext);

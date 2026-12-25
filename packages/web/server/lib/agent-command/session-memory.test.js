@@ -41,7 +41,7 @@ it('persists snapshots and recency across restarts, keeping fork and deletion bo
     history.close();
     history = createConversationStorage(directory);
     expect(history.memory.list('parent', 1)).toEqual([{ key, description, bytes: 14 }]);
-    expect(history.memory.load({ key }, 'parent')).toEqual({ value: { a: '你好' } });
+    expect(history.memory.load({ key }, 'parent')).toEqual({ value: { a: '你好' }, storeDescription: description });
     expect(history.memory.list('fork')).toEqual([]);
     history.memory.store({ key, value: false }, 'fork');
     expect(history.memory.delete(key, 'parent').deleted).toBe(true);
