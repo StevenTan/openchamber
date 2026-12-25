@@ -1,7 +1,7 @@
 import type { SessionInfo, SessionListInput, SessionMessageInfo } from '@opencode/client';
-import type { Session, ToolPart } from '@openchamber/sdk/conversations/model';
+import type { FilePart, Session, ToolPart } from '@openchamber/sdk/conversations/model';
 import type { MessageRecord } from '@openchamber/sdk/conversations/http';
-import { projectToolPart } from '@openchamber/sdk/conversations/opencode';
+import { projectToolPart, projectUserParts } from '@openchamber/sdk/conversations/opencode';
 import type { ControlClient } from '../openchamber-control/opencode-client.js';
 import type { FormField } from '../openchamber-control/form-answer.js';
 import type { BackendRegistry } from './registry.js';
@@ -15,6 +15,7 @@ export interface SessionMessage {
   id: string;
   type: string;
   text?: unknown;
+  files?: FilePart[];
   content?: (ToolPart | { type: 'text'; text: string })[];
   finish?: string | undefined;
   error?: unknown;
@@ -30,6 +31,7 @@ export interface SessionMessage {
 export interface SessionReader {
   finalReplyIDs?: ConversationApi['finalReplyIDs'];
   toolFiles?: ConversationApi['toolFiles'];
+  attachment?: ConversationApi['attachment'];
   get(sessionID: string): Promise<SessionInfo>;
   list(input: SessionListInput): ReturnType<ControlClient['session']['list']>;
   active(): Promise<Record<string, {
@@ -79,7 +81,10 @@ export const sessionInfo = ({ directory, backendID: _backendID, fork, ...info }:
 });
 
 function nativeMessage(info: SessionMessageInfo, sessionID: string, detailed: boolean): SessionMessage {
-  if (info.type !== 'assistant') return { id: info.id, type: info.type, time: info.time, ...info.type === 'user' && { text: info.text } };
+  if (info.type !== 'assistant') return { id: info.id, type: info.type, time: info.time, ...info.type === 'user' && {
+    text: info.text,
+    ...info.files?.length && { files: projectUserParts(info, { sessionID, messageID: info.id, created: info.time.created }).filter(part => part.type === 'file') },
+  } };
   const owner = { sessionID, messageID: info.id };
   const content: NonNullable<SessionMessage['content']> = [];
   for (const item of info.content) {
@@ -111,6 +116,8 @@ function conversationMessage({ info, parts }: MessageRecord, detailed = false): 
   return {
     id: info.id, type: info.role, time: info.time,
     text: parts.flatMap(part => part.type === 'text' ? [part.text] : []).join(''),
+    ...info.role === 'user' && { files: parts.filter(part => part.type === 'file')
+      .map(part => ({ ...part, sessionID: info.sessionID, messageID: info.id })) },
     ...info.role === 'assistant' && {
       model: { providerID: info.providerID, id: info.modelID },
       finish: info.finish, error: info.error,
@@ -123,6 +130,7 @@ function conversationMessage({ info, parts }: MessageRecord, detailed = false): 
 const conversationReader = (api: ConversationApi): SessionReader => ({
   finalReplyIDs: api.finalReplyIDs,
   toolFiles: api.toolFiles,
+  attachment: api.attachment,
   get: async id => sessionInfo(await api.get(id)),
   list: async input => { const page = await api.list(input); return { data: page.sessions.map(sessionInfo), cursor: { next: page.cursor.next ?? null } }; },
   active: async () => Object.fromEntries(Object.entries(await api.statuses()).filter(([, status]) => status.type !== 'idle').map(([id]) => [id, { type: 'busy' as const }])),

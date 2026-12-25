@@ -111,7 +111,9 @@ follow-ups. A fork retains its prefix numbers and a rewind frees the removed num
   image references. A returned command can still be running. It keeps its
   session ID while running and reports the exit code or signal when known.
   Failed commands include a short diagnostic from their recorded response.
-  Long text arguments over 1,024 bytes retain up to 256 bytes at each end
+  Code Mode scripts list failed and running child calls in `childIssues`
+  with their one-based position, tool, status and available command metadata.
+  Long text arguments over 768 bytes retain up to 192 bytes at each end
   and an `input_file` for the complete arguments. Paths stay intact.
 - The preceding 8K keep user messages in order, including steering inputs.
   Each successful turn contributes only the final answer, up to 256 UTF-8
@@ -124,7 +126,10 @@ follow-ups. A fork retains its prefix numbers and a rewind frees the removed num
 - The oldest 2K keep only user messages. Each user message travels with
   its images and other attachments, including messages with no text.
   Other attachments retain their filename, MIME type and archive path,
-  local path or original remote URL.
+  local path or original remote URL. If a user message exceeds all remaining
+  layers, the history keeps the message number and an excerpt of up to
+  512 bytes per end alongside the attachment references. Use `session.messages`
+  to read the complete text by number.
 
 The 160,000-byte history budget excludes the summary. The archive
 root appears once. Successful tool output, reasoning and attachment bytes

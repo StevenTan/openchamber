@@ -210,6 +210,7 @@ export function createConversationRuntime(store: ConversationStorage, notify: (e
     },
     messages: store.messages,
     toolFiles: store.outputs.references,
+    attachment: store.outputs.attachment,
     message: store.message,
     messageTail: store.messageTail,
     remove(id: string) {

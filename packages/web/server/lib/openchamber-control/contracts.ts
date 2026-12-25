@@ -82,6 +82,7 @@ export interface ControlInput {
   turnLimit?: unknown;
   maxOutputCharsPerItem?: unknown;
   finalOnly?: unknown;
+  includeNestedTools?: unknown;
   provider?: unknown;
   providerId?: unknown;
   offset?: unknown;

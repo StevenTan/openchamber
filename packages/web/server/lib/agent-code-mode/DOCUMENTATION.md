@@ -79,6 +79,9 @@ script is cancelled, including while reading a response body. Skill filtering us
   Fetch records omit request and response headers. This budget applies only
   to history. JavaScript receives the requested result before clipping.
   Only the outer script and its result get input and output archive files.
+  Compaction and detailed history attach failed and running child calls to
+  the script as `childIssues`. Use `session.messages` with `finalOnly: false`
+  and `includeNestedTools: true` to read individual child calls.
   Return any intermediate data that must remain available in full.
 - Scripted file changes use the original outer call identity and the same
   before/after snapshot capture as direct calls. The backend adapter supplies

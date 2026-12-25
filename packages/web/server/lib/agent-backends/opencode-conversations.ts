@@ -38,6 +38,7 @@ export function createOpenCodeConversations({ client, directory }: ConversationC
     view: async (id, idle) => { await client.session.view({ sessionID: id, idle }); },
     userMessageID: (id, number) => openCodeUserMessageID(client, id, number),
     toolFiles: history.toolFiles,
+    attachment: history.attachment,
     async messages(id, options) {
       const native = await client.message.list({ sessionID: id, limit: options.limit ?? 100, cursor: options.cursor, order: options.cursor ? undefined : options.order });
       const page = { items: history.mergeMessages(projectMessages(native.data, id).map(item => ({ info: item.message, parts: item.parts })), false), cursor: cursor(native.cursor) };

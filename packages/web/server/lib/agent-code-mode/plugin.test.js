@@ -18,6 +18,8 @@ import { createAgentToolRuntime } from '../agent-tool/runtime.js';
 import { TerminalManager } from '../agent-command/src/terminal-manager.js';
 import { createTurnDiffRuntime } from '../turn-diffs/runtime.js';
 import { createConversationStorage } from '../agent-backends/conversation-storage.js';
+import { createApplicationSessions } from '../agent-backends/sessions.js';
+import { createSessionMessages, messageOptions } from '../openchamber-control/session-messages.js';
 import { createConversationRuntime } from '../agent-backends/conversation-runtime.js';
 import { recentAntigravityContext } from '../agent-backends/antigravity-checkpoint.js';
 import { openCodeCheckpoint } from '../agent-backends/opencode-checkpoint.js';
@@ -296,6 +298,44 @@ it('lets JS parse long single-line JSON before applying the model preview budget
   expect(JSON.parse(rows[50].output).failed).toBe(true);
 });
 
+it('keeps child command outcomes and user attachments in compact history and expands children on request', async () => {
+  const f = await fixture();
+  const owner = { sessionID: 'session', messageID: 'request' };
+  f.history.saveMessages([{
+    info: { id: 'request', sessionID: 'session', role: 'user', time: { created: 0 } },
+    parts: [
+      { ...owner, id: 'image', type: 'file', filename: 'img.png', mime: 'image/png', url: 'data:image/png;base64,YQ==' },
+      { ...owner, id: 'doc', type: 'file', filename: 'file.txt', mime: 'text/plain', url: 'file:///tmp/file.txt' },
+    ],
+  }]);
+  await f.run(`await tools.exec_command({cmd:"exit 7"});
+    await tools.exec_command({cmd:"read line",yield_time_ms:250}); return "done";`);
+  const api = {
+    messages: async (id, options) => f.history.messages(id, options),
+    toolFiles: f.history.outputs.references, attachment: f.history.outputs.attachment,
+  };
+  const read = createSessionMessages(createApplicationSessions({ registry: { forSession: () => ({ conversations: () => api }) } }));
+  const expected = { tool: 'openchamber_execute', status: 'completed', childIssues: [
+    { index: 1, status: 'failed', exit_code: 7 }, { index: 2, status: 'running', session_id: expect.any(String) },
+  ] };
+  const oc = await openCodeCheckpoint(api, f.history.outputs, 'session', 'message', 1);
+  const agy = f.history.session('session', db => recentAntigravityContext(db, 'session', f.history.outputs));
+  for (const text of [oc, agy]) {
+    const calls = text.split(']]>')[0].split('\n').filter(line => line.startsWith('{"tool"')).map(line => JSON.parse(line));
+    expect(calls).toMatchObject([expected]);
+  }
+  for (const finalOnly of [true, false]) {
+    const { messages } = await read('session', messageOptions({ all: true, finalOnly }));
+    expect(messages[0].attachments).toMatchObject([
+      { filename: 'img.png', mime: 'image/png', path: expect.stringMatching(/\.png$/) },
+      { filename: 'file.txt', mime: 'text/plain', path: '/tmp/file.txt' },
+    ]);
+    if (!finalOnly) expect(messages[1].parts).toMatchObject([expected]);
+  }
+  const expanded = await read('session', messageOptions({ all: true, finalOnly: false, includeNestedTools: true }));
+  expect(expanded.messages[1].parts.filter(item => item.tool === 'exec_command')).toHaveLength(2);
+});
+
 it('caps the outer preview while allowing larger command budgets inside JS', async () => {
   const f = await fixture();
   const text = '"'.repeat(40000);
@@ -403,6 +443,7 @@ it('keeps control script-only and preserves session identity and permissions', a
   expect(control.output.truncated).toBe(false);
   expect(control.output.value.properties.action.enum).toContain('session.search');
   expect(control.output.value.properties.parameters.properties).toHaveProperty('maxOutputCharsPerItem');
+  expect(control.output.value.properties.parameters.properties).toHaveProperty('includeNestedTools');
   const result = await f.run('return await Promise.allSettled([tools.openchamber.control({action:"session.list"}), tools.openchamber.schedule({action:"list"}), tools.openchamber.terminal({action:"list"})]);');
   expect(result.output.value.map(value => value.value.action)).toEqual(['session.list', 'schedule.list', 'terminal.list']);
   for (const [, , directory, options] of executeAction.mock.calls) {
@@ -411,6 +452,11 @@ it('keeps control script-only and preserves session identity and permissions', a
   }
   expect(result.metadata).toEqual({ completedTools: 3, truncated: false });
   expect([...f.recorded.values()].filter(call => ['control', 'schedule', 'terminal'].includes(call.name)).map(call => call.metadata.openchamber.action)).toEqual(['session.list', 'schedule.list', 'terminal.list']);
+  executeAction.mockRejectedValueOnce(new Error('User message 2 not found'));
+  await f.run('await tools.openchamber.control({action:"session.messages", parameters:{messageNumber:2}}); return true;');
+  const context = f.history.session('session', db => recentAntigravityContext(db, 'session', f.history.outputs));
+  const last = context.split('\n').findLast(line => line.startsWith('{"tool"'));
+  expect(JSON.parse(last)).toMatchObject({ status: 'completed', childIssues: [{ tool: 'openchamber_control', status: 'failed' }] });
   f.permissions.push({ action: 'openchamber', resource: '*', effect: 'deny' });
   expect((await f.run('return ALL_TOOLS.some(t => t.name === "tools.openchamber.control");')).output.value).toBe(false);
   const count = executeAction.mock.calls.length;

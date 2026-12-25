@@ -391,10 +391,15 @@ constructor retains its existing `Object.assign` behavior.
   Pass `next` as `cursor` without either anchor to continue from 122.
   Explicit `limit`, `last` and `all` read matching messages in chronological order.
   By default `finalOnly` returns user messages and successful final answers.
+  Both modes include user `attachments` with MIME type, path and available
+  filename. Inline data resolves to an archive path or `unavailable`.
   In-progress, failed and interrupted turns have no final answer. Set
   `finalOnly: false` to read progress and tool activity. Text-only messages
   use `text`. Messages with tools use `parts`, an ordered array of text strings
   and compact tool records. Neither mode includes reasoning.
+  A Code Mode script carries failed or running child calls in `childIssues`.
+  Set `includeNestedTools: true` with `finalOnly: false` to read child
+  records individually, including their saved previews.
   Tool records include arguments and status. They omit unavailable exit codes,
   signals and command session IDs so Code Mode can read the records directly. Read
   `output_file` for archived output and `input_file` for shortened archived

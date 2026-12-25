@@ -2,7 +2,8 @@ import { z } from 'zod';
 import type { ToolPart } from '@openchamber/sdk/conversations/model';
 import type { ApplicationSessions, SessionMessage, SessionReader } from '../agent-backends/sessions.js';
 import { asNonEmptyString } from '../shared/guards.js';
-import { clip, toolHistory } from '../agent-backends/tool-history.js';
+import { isString } from '../shared/object-guards.js';
+import { attachmentReference, childIssues, clip, toolHistory, type ChildIssue } from '../agent-backends/tool-history.js';
 import type { ControlInput } from './contracts.js';
 import { OpenChamberControlError } from './error.js';
 import { positiveInteger } from './session-listing.js';
@@ -15,6 +16,7 @@ export interface TextMessage {
   model: string | null;
   text: string;
   truncated?: boolean;
+  attachments?: ReturnType<typeof attachmentReference>[];
   parts?: (string | ReturnType<typeof toolHistory>)[];
 }
 
@@ -23,6 +25,7 @@ const readOptions = z.object({
   turnLimit: z.number().int().min(1).max(10).optional(),
   maxOutputCharsPerItem: z.number().int().min(0).max(20000).optional(),
   finalOnly: z.boolean().default(true),
+  includeNestedTools: z.boolean().default(false),
   messageId: z.string().trim().min(1).optional(),
   cursor: z.string().regex(/^(?:[0-9]|10):.+$/).transform(value => {
     const split = value.indexOf(':');
@@ -54,13 +57,13 @@ export function messageOptions(input: ControlInput) {
 type ReadOptions = ReturnType<typeof messageOptions>;
 const archivedOutput = z.object({ output_file: z.string() });
 
-function toolRecord(part: ToolPart, reader: SessionReader, max?: number) {
+function toolRecord(part: ToolPart, reader: SessionReader, max?: number, issues?: ChildIssue[]) {
   const stored = reader.toolFiles?.(part);
   const file = part.state.status !== 'pending' && archivedOutput.safeParse(part.state.metadata?.toolOutput);
   const refs = file && file.success ? {
     inputFile: stored?.inputFile, outputFile: file.data.output_file, images: stored?.images ?? [], recordedOnly: false,
   } : stored;
-  return toolHistory(part, refs, undefined, max);
+  return toolHistory(part, refs, undefined, max, issues);
 }
 
 function project(record: SessionMessage, options: ReadOptions, reader: SessionReader, isFinal: (message: SessionMessage) => boolean): TextMessage | undefined {
@@ -73,9 +76,15 @@ function project(record: SessionMessage, options: ReadOptions, reader: SessionRe
   const content = record.content ?? [];
   const mixed = !options.finalOnly && content.some(item => item.type === 'tool');
   if (mixed) {
+    const tools = content.filter(item => item.type === 'tool');
+    const issues = childIssues(tools);
+    const parents = new Set(tools.map(item => item.callID));
     for (const item of content) {
-      if (item.type === 'tool') parts.push(toolRecord(item, reader, max));
-      else {
+      if (item.type === 'tool') {
+        const parent = item.state.status !== 'pending' && item.state.metadata?.codeModeParent;
+        if (!options.includeNestedTools && isString(parent) && parents.has(parent)) continue;
+        parts.push(toolRecord(item, reader, max, issues.get(item.callID)));
+      } else {
         const text = clip(item.text, max);
         if (text) parts.push(text);
         if (text !== item.text) truncated = true;
@@ -84,7 +93,8 @@ function project(record: SessionMessage, options: ReadOptions, reader: SessionRe
   }
   const value = role === 'user' ? asNonEmptyString(record.text) ?? ''
     : mixed ? '' : content.map(item => item.type === 'text' ? item.text : '').join('').trim();
-  if (!value && !parts.length && !(options.turnLimit && role === 'user')) return;
+  const attachments = record.files?.map(file => attachmentReference(file, reader.attachment));
+  if (!value && !parts.length && !attachments?.length && !(options.turnLimit && role === 'user')) return;
   const text = clip(value, max);
   const provider = asNonEmptyString(record.model?.providerID);
   const model = asNonEmptyString(record.model?.id);
@@ -93,6 +103,7 @@ function project(record: SessionMessage, options: ReadOptions, reader: SessionRe
     model: provider && model ? `${provider}/${model}` : null, text,
     ...(truncated || text.length < value.length) && { truncated: true },
     ...parts.length && { parts },
+    ...attachments?.length && { attachments },
   };
 }
 

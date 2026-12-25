@@ -1,8 +1,6 @@
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import type { Part } from '@openchamber/sdk/conversations/model';
 import type { ConversationStorage } from './conversation-storage.js';
-import { archivePath, excerpt, toolHistory } from './tool-history.js';
+import { attachmentReference, childIssues, excerpt, toolHistory } from './tool-history.js';
 import { isString } from '../shared/object-guards.js';
 import type { StoredKey } from '../agent-command/src/session-memory.js';
 
@@ -19,12 +17,6 @@ function storedKeyLine({ key, bytes, description }: StoredKey) {
     bytes,
     ...description !== undefined && (fits(description) ? { description } : { descriptionOmitted: true }),
   }).replaceAll('<', '\\u003c');
-}
-
-function attachmentPath(url: string) {
-  if (!url.startsWith('file:')) return url;
-  try { return fileURLToPath(url); }
-  catch { return url; }
 }
 
 interface HistoryEntry {
@@ -74,20 +66,23 @@ export function createRecentContext(sessionID: string, files: Archives, userCoun
       return true;
     }
     const id = message.id;
-    const body: string[] = [];
-    for (const part of message.parts(layer === 'recent')) {
+    const body: (string | { reference: string })[] = [];
+    const source = message.parts(layer === 'recent');
+    const parts = !user && layer === 'recent' ? Array.from(source) : undefined;
+    const issues = parts && childIssues(parts.filter(part => part.type === 'tool').reverse());
+    for (const part of parts ?? source) {
       if (part.type === 'file' && user) {
-        const file = part.url.startsWith('data:') ? files.attachment(sessionID, id, part) : attachmentPath(part.url);
-        const location = file ? archivePath(files.root, file) : 'unavailable';
-        if (part.mime.startsWith('image/')) body.push(`[image: ${location}]`);
-        else body.push(JSON.stringify({ attachment: part.filename ?? (file && path.basename(file)), mime: part.mime, path: location }));
+        const file = attachmentReference({ ...part, sessionID, messageID: id }, files.attachment, files.root);
+        const reference = part.mime.startsWith('image/') ? `[image: ${file.path}]`
+          : JSON.stringify({ attachment: file.filename, mime: file.mime, path: file.path });
+        body.push({ reference });
         continue;
       }
       if (part.type === 'tool') {
         if (layer !== 'recent' || (part.state.status !== 'completed' && part.state.status !== 'error')) continue;
         if (isString(part.state.metadata?.codeModeParent)) continue;
         const call = { ...part, sessionID, messageID: id };
-        if (keep(JSON.stringify(toolHistory(call, files.archive(call), files.root)))) continue;
+        if (keep(JSON.stringify(toolHistory(call, files.archive(call), files.root, undefined, issues?.get(call.callID))))) continue;
       } else if (part.type === 'text') {
         const text = part.text;
         if (!text) continue;
@@ -102,8 +97,17 @@ export function createRecentContext(sessionID: string, files: Archives, userCoun
       break;
     }
     if (!body.length) return true;
-    const text = body.reverse().join('\n');
-    const line = user ? `[user ${userNumber}]\n${text}` : '[assistant]\n' + excerpt(text);
+    const text = body.reverse().map(item => isString(item) ? item : item.reference).join('\n');
+    let line = user ? `[user ${userNumber}]\n${text}` : '[assistant]\n' + excerpt(text);
+    if (user) {
+      const available = remaining + (layer === 'recent' ? DIALOGUE_BYTES : 0) + (layer !== 'requests' ? REQUEST_BYTES : 0);
+      if (Buffer.byteLength(line) + 1 > available) {
+        const refs = body.flatMap(item => isString(item) ? [] : [item.reference]).join('\n');
+        const budget = Math.min(1024, available - Buffer.byteLength(refs) - 80);
+        const preview = budget >= 2 ? excerpt(body.filter(isString).join('\n'), budget) : '';
+        line = [`[user ${userNumber}]`, preview || '[see session.messages]', refs].filter(Boolean).join('\n');
+      }
+    }
     if (keep(line)) return true;
     if (layer === 'recent') {
       layer = 'dialogue';

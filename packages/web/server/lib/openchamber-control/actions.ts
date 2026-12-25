@@ -174,7 +174,8 @@ export const CONTROL_ONLY_PARAMETER_PROPERTIES = Object.freeze({
   cursor: { type: 'string', description: 'session.search or session.messages: pass next for older results with the same filters, omit messageId and messageNumber' },
   messageNumber: { type: 'integer', minimum: 1, description: 'session.messages: user message number, starting at 1 for the first prompt, including follow-ups during a reply' },
   turnLimit: { type: 'integer', minimum: 1, maximum: 10, description: 'session.messages: newest turn first (default 1), chronological within each turn. messageNumber 125 with turnLimit 3 reads 125, 124, 123' },
-  finalOnly: { type: 'boolean', description: 'session.messages: user messages and successful final answers by default. Set false for progress and ordered tool records with arguments, status, archive paths or a short preview if unarchived' },
+  finalOnly: { type: 'boolean', description: 'session.messages: user text, attachment paths and successful final answers by default. Set false for progress and top-level tool records with arguments, status and archive paths' },
+  includeNestedTools: { type: 'boolean', description: 'session.messages: with finalOnly false, expand Code Mode child calls and previews (default false)' },
   maxOutputCharsPerItem: { type: 'integer', minimum: 0, maximum: 20000, description: 'session.messages: cap each text, tool argument and preview. 0 for metadata only' },
 });
 

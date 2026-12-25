@@ -602,6 +602,7 @@ export function createAntigravityBackend(options: Options) {
     },
     finalReplyIDs: (id: string) => options.storage.readSession(id, db => finalReplyIDs(db, id)) ?? new Set<string>(),
     toolFiles: options.storage.outputs.references,
+    attachment: options.storage.outputs.attachment,
     async userMessageID(id: string, number: number) {
       await readHistory(id);
       return history().userMessageID(id, number);

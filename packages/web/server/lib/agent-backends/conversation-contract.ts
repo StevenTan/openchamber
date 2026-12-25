@@ -29,6 +29,7 @@ export interface ConversationApi extends ConversationDeliveryApi {
   userMessageID(id: string, number: number): Promise<string | undefined>;
   finalReplyIDs?(id: string): Set<string>;
   toolFiles: ConversationStorage['outputs']['references'];
+  attachment: ConversationStorage['outputs']['attachment'];
   messages(id: string, options: MessageListOptions): Promise<MessagePage>;
   message(id: string, messageID: string): Promise<MessageRecord>;
   inbox(id: string): Promise<Array<{ delivery?: 'queue' | 'steer'; info: import('@openchamber/sdk/conversations/model').UserMessage | import('@openchamber/sdk/conversations/model').SyntheticMessage; parts: import('@openchamber/sdk/conversations/model').Part[] | null }>>;

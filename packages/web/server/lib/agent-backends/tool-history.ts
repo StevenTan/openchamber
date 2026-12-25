@@ -1,5 +1,6 @@
 import path from 'node:path';
-import type { JsonValue, ToolPart } from '@openchamber/sdk/conversations/model';
+import { fileURLToPath } from 'node:url';
+import type { FilePart, JsonValue, ToolPart } from '@openchamber/sdk/conversations/model';
 import { isRecord, isString } from '../shared/object-guards.js';
 import type { ConversationStorage } from './conversation-storage.js';
 
@@ -9,13 +10,24 @@ export function excerpt(text: string, budget = 512) {
   let end = Math.floor(budget / 2);
   let start = bytes.length - end;
   while ((bytes.readUInt8(end) & 0xc0) === 0x80) end--;
-  while ((bytes.readUInt8(start) & 0xc0) === 0x80) start++;
+  while (start < bytes.length && (bytes.readUInt8(start) & 0xc0) === 0x80) start++;
   const preview = bytes.toString('utf8', 0, end) + `…[${start - end} bytes omitted]…` + bytes.toString('utf8', start);
   return Buffer.byteLength(preview) < bytes.length ? preview : text;
 }
 
 export function archivePath(root: string | undefined, file: string) {
   return root && file.startsWith(root + path.sep) ? path.relative(root, file).split(path.sep).join('/') : file;
+}
+
+export function attachmentReference(part: FilePart, save?: ConversationStorage['outputs']['attachment'], root?: string) {
+  let file: string | undefined = part.url;
+  if (file.startsWith('data:')) file = save?.(part.sessionID, part.messageID, part);
+  else if (file.startsWith('file:')) {
+    try { file = fileURLToPath(file); }
+    catch { file = part.url; }
+  }
+  const filename = part.filename ?? (file && path.basename(file));
+  return { ...filename && { filename }, mime: part.mime, path: file ? archivePath(root, file) : 'unavailable' };
 }
 
 function structuredResult(output: string) {
@@ -79,7 +91,45 @@ interface ShortenedInput {
   input_file?: string;
 }
 
-export function toolHistory(part: ToolPart, refs: ReturnType<ConversationStorage['outputs']['archive']>, root?: string, max?: number) {
+export interface ChildIssue {
+  index: number;
+  tool: string;
+  status: 'running' | 'failed';
+  session_id?: JsonValue;
+  exit_code?: JsonValue;
+  signal?: JsonValue;
+}
+
+export function childIssues(parts: ToolPart[]) {
+  const groups = new Map<string, ChildIssue[]>();
+  const counts = new Map<string, number>();
+  for (const { state, tool: name } of parts) {
+    if (state.status === 'pending') continue;
+    const metadata = state.metadata;
+    const parent = metadata?.codeModeParent;
+    if (!isString(parent)) continue;
+    const index = (counts.get(parent) ?? 0) + 1;
+    counts.set(parent, index);
+    const tool = name.replace(/^openchamber_commands_/, '');
+    const command = tool === 'exec_command' || tool === 'write_stdin';
+    const id = command ? metadata?.session_id ?? state.input.session_id : undefined;
+    const issues = groups.get(parent) ?? [];
+    if (id != null) {
+      const previous = issues.findIndex(issue => issue.status === 'running' && issue.session_id === id);
+      if (previous >= 0) issues.splice(previous, 1);
+    }
+    const exit = command ? metadata?.exit_code : undefined;
+    const signal = command ? metadata?.signal : undefined;
+    const { status } = outcome(tool, state);
+    if (status !== 'running' && status !== 'failed') continue;
+    issues.push({ index, tool, status,
+      ...id != null && { session_id: id }, ...exit != null && { exit_code: exit }, ...signal != null && { signal } });
+    groups.set(parent, issues);
+  }
+  return groups;
+}
+
+export function toolHistory(part: ToolPart, refs: ReturnType<ConversationStorage['outputs']['archive']>, root?: string, max?: number, issues?: ChildIssue[]) {
   const tool = part.tool.replace(/^openchamber_commands_/, '');
   const input = { ...part.state.input };
   const reading = root === undefined;
@@ -98,9 +148,9 @@ export function toolHistory(part: ToolPart, refs: ReturnType<ConversationStorage
     if (Array.isArray(value)) return value.map(item => shorten(item, key));
     if (isRecord(value)) return Object.fromEntries(Object.entries(value).map(([name, item]) => [name, shorten(item, name)]));
     if (!isString(value)) return value;
-    const long = (reading || refs?.inputFile) && Buffer.byteLength(value) > 1024
+    const long = (reading || refs?.inputFile) && Buffer.byteLength(value) > 768
       && !/path|workdir|session_id|filename|url/i.test(key);
-    const result = clip(long ? excerpt(value) : value, max);
+    const result = clip(long ? excerpt(value, 384) : value, max);
     if (result !== value) {
       if (reading) shortened.inputTruncated = true;
       if (refs?.inputFile) shortened.input_file = archivePath(root, refs.inputFile);
@@ -114,6 +164,7 @@ export function toolHistory(part: ToolPart, refs: ReturnType<ConversationStorage
   const details = (text: string) => reading ? clip(preview(text), max) : text;
   return {
     tool, ...args && { input: args }, ...result,
+    ...issues?.length && { status: result.status === 'success' ? 'completed' : result.status, childIssues: issues },
     ...result.error !== undefined && { error: details(result.error) },
     ...diagnostic !== undefined && { diagnostic: details(diagnostic) },
     ...shortened,

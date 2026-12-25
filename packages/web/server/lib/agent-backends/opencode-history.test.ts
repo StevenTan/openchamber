@@ -36,7 +36,7 @@ test('OpenCode rebuilds numbered history through the compacted message and archi
     parts: [
       { ...owner, id: 'start', type: 'text', text: 'working' },
       { ...owner, id: 'call', type: 'tool', callID: 'call', tool: 'exec_command', state: {
-        status: 'completed', input: { cmd: 'echo ' + 'x'.repeat(1800) }, output: 'private output', metadata: { exit_code: 0 }, time: { start: 2, end: 3 },
+        status: 'completed', input: { cmd: 'echo ' + 'x'.repeat(764) }, output: 'private output', metadata: { exit_code: 0 }, time: { start: 2, end: 3 },
       } },
       { ...owner, id: 'end', type: 'text', text: 'finished' },
     ],
@@ -50,12 +50,19 @@ test('OpenCode rebuilds numbered history through the compacted message and archi
   const text = await read();
   assert.match(text, /\[user 124\]\nfirst \]\]\]\]><!\[CDATA\[> request\n\[image: \d+\/\d+.png\]/);
   assert.match(text, /working[\s\S]*exec_command[\s\S]*finished\n\[user 125\]\nfollow-up/);
-  assert.doesNotMatch(text, /queued|private output|base64|x{1024}/);
+  assert.doesNotMatch(text, /queued|private output|base64|x{193}/);
   const call = JSON.parse(text.split('\n').find(line => line.startsWith('{"tool"')) ?? '');
   assert.equal(call.exit_code, 0);
   assert.equal(await fs.readFile(path.join(storage.outputs.root, call.output_file), 'utf8'), 'private output');
-  assert.equal(JSON.parse(await fs.readFile(path.join(storage.outputs.root, call.input_file), 'utf8')).cmd.length, 1805);
+  assert.equal(JSON.parse(await fs.readFile(path.join(storage.outputs.root, call.input_file), 'utf8')).cmd.length, 769);
   assert.equal(await read(), text);
+  const large = user('large', 'start' + '🌏'.repeat(42000) + 'end');
+  large.parts.push({ sessionID, messageID: 'large', id: 'doc', type: 'file', mime: 'text/plain', url: 'file:///tmp/data.txt' });
+  const overflow = await openCodeCheckpoint({
+    async messages() { return { items: [user('last', 'latest'), large, request], cursor: {} }; },
+  }, storage.outputs, sessionID, 'last', 3);
+  assert.match(overflow, /\[user 1\][\s\S]*\[user 2\]\nstart🌏+…\[\d+ bytes omitted\]…🌏+end\n.*data.txt.*\n\[user 3\]\nlatest/u);
+  assert.ok(Buffer.byteLength(overflow) < 160000);
 });
 
 for (const kind of ['ordinary', 'side chat', 'subagent'] as const) test(`${kind} forks publish their session relationship before becoming visible`, async t => {

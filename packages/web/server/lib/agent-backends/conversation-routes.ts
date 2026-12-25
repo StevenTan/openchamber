@@ -26,7 +26,7 @@ const formCancel = z.object({ message: z.string().optional() });
 const runtimeRoot = '/api/conversation-runtime';
 
 type ConversationRequest = Request<unknown, { id: string; messageID: string; requestID: string; formID: string }>;
-type ConversationResponse = Exclude<Awaited<ReturnType<ConversationApi[Exclude<keyof ConversationApi, 'form' | 'finalReplyIDs' | 'toolFiles'>]>>, void> | boolean | null | { id: string } | ConversationSkills | ConversationContext[];
+type ConversationResponse = Exclude<Awaited<ReturnType<ConversationApi[Exclude<keyof ConversationApi, 'form' | 'finalReplyIDs' | 'toolFiles' | 'attachment'>]>>, void> | boolean | null | { id: string } | ConversationSkills | ConversationContext[];
 
 interface Options {
   registry: BackendRegistry;
