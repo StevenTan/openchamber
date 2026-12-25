@@ -162,7 +162,7 @@ describe('writing the knowledge into a session', () => {
 });
 
 describe('session control guidance', () => {
-  test('keeps dispatch instructions without asking the agent to link issues or changes', async () => {
+  test('guides linking from known details once alongside dispatch instructions', async () => {
     const runtime = createRuntime({
       isSessionLinkingAvailable: async () => true,
       isMemoryToolAvailable: async () => false,
@@ -170,8 +170,12 @@ describe('session control guidance', () => {
     });
     const entries = await entriesFor(runtime, NO_PINS);
 
-    expect(entries[GUIDANCE]).toBe(DISPATCH_GUIDANCE);
-    expect(entries[GUIDANCE]).not.toContain('session.link');
+    expect(entries[GUIDANCE]).toContain(DISPATCH_GUIDANCE);
+    expect(entries[GUIDANCE].match(/session\.link/g)).toHaveLength(1);
+    expect(entries[GUIDANCE]).toContain('tools.openchamber.control({action:"session.link",parameters:{link:{url,title,kind}}})');
+    expect(entries[GUIDANCE]).toContain('only when both URL and title are already known');
+    expect(entries[GUIDANCE]).toContain('Skip passing mentions');
+    expect(entries[GUIDANCE]).toContain('Never look up details just to link');
     expect(entries[PINNED]).toBe('');
     expect(entries[MEMORY]).toBe('');
   });

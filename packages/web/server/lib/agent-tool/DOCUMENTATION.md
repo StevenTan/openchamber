@@ -415,10 +415,9 @@ directory that already exists. OpenCode's system line that points agents at
 
 ### Why a rule about when to act lives only in the session context
 
-Session context (`../session-knowledge/`) tells the agent when to save a
-memory or draw a page. Repeating those rules in tool descriptions costs
+Session context (`../session-knowledge/`) tells the agent when to link work,
+save a memory or draw a page. Repeating those rules in tool descriptions costs
 context and can push descriptions past the 2048-character limit.
-The action catalog keeps `session.link` available for explicit linking.
 
 ### Why the terminal is its own tool, off by default
 

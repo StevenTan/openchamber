@@ -42,7 +42,7 @@ them as text content ahead of the user's input.
 |---|---|
 | `openchamber.pinned` | pinned notes and plan bodies |
 | `openchamber.memory` | the memory index and when to save |
-| `openchamber.guidance` | how to dispatch work, when to draw a page, where the tools are called |
+| `openchamber.guidance` | when to link work, how to dispatch it, when to draw a page, where the tools are called |
 | `openchamber.checkout` | the directory and branch the session works on |
 | `openchamber.response-style` | the user's current response style |
 | `openchamber.extensions` | what active extensions add: their UI block components and their instructions (`../guests/agent-context.js`) |
@@ -142,8 +142,10 @@ hosted mobile and Capacitor use the server sync above.
 
 ## Session control
 
-The managed control tool exposes `session.link` on demand. Session guidance
-leaves linking optional so routine reviews can skip the lookup and call.
+Sessions with the managed control tool ask the agent to use `session.link`
+once per issue, PR or MR it works on or creates when the task already supplies
+both URL and title. Passing mentions stay unlinked. The agent skips any
+lookup whose only purpose would be linking.
 Sessions with the tool get instructions for handing work to another session
 (`DISPATCH_GUIDANCE`). Guidance for control actions names
 `tools.openchamber.control` inside `openchamber_execute`.

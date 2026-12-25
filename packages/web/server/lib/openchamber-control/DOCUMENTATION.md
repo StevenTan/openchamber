@@ -727,10 +727,9 @@ constructor retains its existing `Object.assign` behavior.
   not wait on one.
 - `session.link` records a code change under review or an issue on a session
   (`../openchamber-sessions/session-link.js`), defaulting to the calling
-  session. When to link is not in the action's description but at the head of
-  the tool description and in the session context
-  (`../session-knowledge/DOCUMENTATION.md`): what the work is about, never one
-  mentioned in passing. It sends one service-neutral record (`url`, `title`, `kind`
+  session. The session context (`../session-knowledge/DOCUMENTATION.md`)
+  asks agents to link items they work on or create using the URL and title
+  already available. It sends one service-neutral record (`url`, `title`, `kind`
   `change` or `issue`, optional `identifier`) and nothing is looked up, so any
   tracker works. The URL decides what is stored: a github.com pull or issue
   address becomes the GitHub entry (kind from the path, live state as for any

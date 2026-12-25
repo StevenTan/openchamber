@@ -79,6 +79,10 @@ export const WORK_NAME_GUIDANCE = "Name the task with work.name (tools.openchamb
   + " becomes a different task; finishing a step, fixing something on the way or a follow-up within the"
   + " same task is no reason. A name the user gave stays.";
 
+const SESSION_LINK_GUIDANCE = 'Link each PR/MR or issue you work on or create once, only when both URL and title are already known.'
+  + ' Skip passing mentions. Never look up details just to link. Inside execute use'
+  + ' await tools.openchamber.control({action:"session.link",parameters:{link:{url,title,kind}}}) with kind "change" for PR/MR or "issue".';
+
 export const DISPATCH_GUIDANCE = "To hand work to another session, call tools.openchamber.control inside execute:"
   + " session.create starts a new session, session.send gives a task to an existing one (session.list finds it by title)."
   + " Use the spawn_agent subagent tool for delegated work in your current task. Its result returns to the parent session.";
@@ -183,6 +187,7 @@ const buildGuidance = ({ linking, naming, rendering, secrets }: GuidanceOptions)
   const directTools = directToolNames({ rendering, secrets });
   return [
     linking && naming ? WORK_NAME_GUIDANCE : '',
+    linking ? SESSION_LINK_GUIDANCE : '',
     linking ? DISPATCH_GUIDANCE : '',
     rendering ? UI_BLOCKS_GUIDANCE : '',
     rendering ? RENDER_PAGE_GUIDANCE : '',
