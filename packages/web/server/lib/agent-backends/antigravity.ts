@@ -28,7 +28,7 @@ import type { ConversationStorage } from './conversation-storage.js';
 import { acpSession } from '@openchamber/sdk/conversations/antigravity';
 import { instructionUpdateForInput } from './antigravity-instructions.js';
 import { commitAntigravityHistory } from './antigravity-history.js';
-import { buildCompactionMessage, finalReplyIDs, finishAntigravityCheckpoint } from './antigravity-checkpoint.js';
+import { buildCompactionMessage, finalReplyIDs, finishAntigravityCheckpoint, userMessageCount } from './antigravity-checkpoint.js';
 import { OpenChamberControlError } from '../openchamber-control/error.js';
 import { configureSelection, summarizeTransfer } from './antigravity-transfer.js';
 import { copyAntigravityDatabase, copyAntigravityHistory, FORK_NOTICE } from './antigravity-fork.js';
@@ -386,7 +386,9 @@ export function createAntigravityBackend(options: Options) {
         }
         return { type: 'text', text };
       });
-      prompt.push({ type: 'text', text: hasAgentMail ? `\nCurrent input:\n${input.text}` : input.text });
+      const text = input.role === 'synthetic' ? input.text
+        : `[user ${options.storage.session(sessionID, db => userMessageCount(db, sessionID))}]\n${input.text}`;
+      prompt.push({ type: 'text', text: hasAgentMail ? `\nCurrent input:\n${text}` : text });
       for (const file of input.files) {
         const data = /^data:([^;,]+);base64,(.*)$/s.exec(file.url);
         if (file.mime.startsWith('image/') && data) prompt.push({ type: 'image', mimeType: file.mime, data: z.string().parse(data[2]) });

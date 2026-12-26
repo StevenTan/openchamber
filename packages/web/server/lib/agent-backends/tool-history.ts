@@ -129,6 +129,8 @@ export function childIssues(parts: ToolPart[]) {
   return groups;
 }
 
+const changesWorkspace = (part: ToolPart) => /(^|_)(edit|write|patch|delete|move|rename|write_file|edit_file|spawn_agent)$/.test(part.tool);
+
 export function createToolTimeline(files: ConversationStorage['outputs']) {
   const seen = new Set<string>();
   let scripts = 0;
@@ -178,10 +180,13 @@ export function createToolTimeline(files: ConversationStorage['outputs']) {
       if (redundant && (!group || outcome(part.tool, part.state).status === 'success')) return;
       const entry = toolHistory(part, files.archive(part), files.root, undefined, current, original?.length ? undefined : rank);
       return {
-        ...entry,
-        ...superseded && { status: entry.tool === 'exec_command' ? 'started' : 'completed' },
-        ...started.length && { started: started.reverse() },
-        ...finished.length && { finished: finished.reverse() },
+        change: changesWorkspace(part) || group?.some(changesWorkspace),
+        entry: {
+          ...entry,
+          ...superseded && { status: entry.tool === 'exec_command' ? 'started' : 'completed' },
+          ...started.length && { started: started.reverse() },
+          ...finished.length && { finished: finished.reverse() },
+        },
       };
     };
   };

@@ -35,10 +35,14 @@ export function finalReplyIDs(db: SqliteConnection, sessionID: string) {
   return ids;
 }
 
-export function recentAntigravityContext(db: SqliteConnection, sessionID: string, files: Archives, completedReplyID?: string, stores?: readonly StoredKey[]) {
+export function userMessageCount(db: SqliteConnection, sessionID: string) {
   const count = db.get(`SELECT COUNT(*) AS count FROM messages
     WHERE session_id = ? AND json_extract(data, '$.info.role') = 'user'`, [sessionID]);
-  const recent = createRecentContext(sessionID, files, Number(count?.count), stores);
+  return Number(count?.count);
+}
+
+export function recentAntigravityContext(db: SqliteConnection, sessionID: string, files: Archives, completedReplyID?: string, stores?: readonly StoredKey[]) {
+  const recent = createRecentContext(sessionID, files, userMessageCount(db, sessionID), stores);
   let replies: Set<string> | undefined;
   const isFinalReply = (id: string) => id === completedReplyID || (replies ??= finalReplyIDs(db, sessionID)).has(id);
   const messages = db.iterate(`SELECT id, json_extract(data, '$.info.role') AS role,

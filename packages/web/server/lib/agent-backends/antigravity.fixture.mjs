@@ -75,7 +75,8 @@ const connection = new AgentSideConnection(client => ({
   cancel: async input => { pending.get(input.sessionId)?.({ stopReason: 'cancelled' }); pending.delete(input.sessionId); },
   prompt: async input => {
     appendFileSync(path.join(profile, 'prompts.jsonl'), JSON.stringify({ prompt: input.prompt, system: sessions.get(input.sessionId)?._meta?.antigravity?.systemPrompt?.append }) + '\n');
-    const command = input.prompt.filter(part => part.type === 'text').at(-1)?.text;
+    const texts = input.prompt.filter(part => part.type === 'text').map(part => part.text);
+    const command = texts.at(-1)?.replace(/^\[user \d+\]\n/, '');
     const readServers = async () => {
       if (sessions.get(input.sessionId).mcpServers.length) throw new Error('Unexpected dynamic MCP registration');
       return JSON.parse(await fs.readFile(path.join(geminiDir, 'config', 'mcp_config.json'), 'utf8')).mcpServers;
@@ -132,7 +133,7 @@ const connection = new AgentSideConnection(client => ({
         name, path: new URL(server.serverUrl).pathname, timeout: server.timeoutSeconds,
         eager: server.tools[name === 'request' ? 'user_input_async' : 'execute'].eager,
       })))
-      : input.prompt.filter(part => part.type === 'text').map(part => part.text).join('');
+      : texts.slice(0, -1).join('') + (command ?? '');
     if (text === 'native usage') {
       const usage = { inputTokens: 9, outputTokens: 4, thoughtTokens: 2, cachedReadTokens: 23, cachedWriteTokens: 2, totalTokens: 38 };
       const report = (used, turnUsage) => client.sessionUpdate({ sessionId: input.sessionId,
@@ -158,8 +159,7 @@ const connection = new AgentSideConnection(client => ({
         CREATE TABLE IF NOT EXISTS trajectory_meta (trajectory_id TEXT, cascade_id TEXT PRIMARY KEY);
         CREATE TABLE IF NOT EXISTS steps (idx INTEGER PRIMARY KEY, step_type INTEGER, metadata BLOB, step_payload BLOB, status INTEGER)`);
       db.prepare('INSERT OR IGNORE INTO trajectory_meta VALUES (?, ?)').run('test-trajectory', input.sessionId);
-      const count = db.prepare('SELECT COUNT(*) AS count FROM steps WHERE step_type = 14').get().count;
-      for (const start of boundaries.slice(count)) {
+      for (const start of boundaries.splice(0)) {
         db.prepare('INSERT INTO steps(step_type, metadata, step_payload, status) VALUES (14, ?, ?, 3)').run(
           Uint8Array.from([162, 1, 2, 24, start]), Buffer.from(command));
       }
@@ -201,11 +201,9 @@ const connection = new AgentSideConnection(client => ({
         db.prepare('INSERT INTO steps(step_type, metadata, status) VALUES (15, ?, 3)').run(Uint8Array.from([98, 1, 97]));
         db.close();
         if (existsSync(path.join(profile, 'fail-compaction'))) {
-          boundaries.pop();
           throw new RequestError(-32000, 'Compaction request failed');
         }
         if (existsSync(path.join(profile, 'refuse-compaction'))) {
-          boundaries.pop();
           return { stopReason: 'refusal' };
         }
         await client.sessionUpdate({ sessionId: input.sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Private handoff' } } });

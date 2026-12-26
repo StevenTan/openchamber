@@ -11,6 +11,7 @@ import { shellMessageRecords } from '../opencode/message-shells.js';
 import { OpenCode } from '@opencode/client';
 import { createOpenCodeConversations } from './opencode-conversations.js';
 import { openCodeCheckpoint } from './opencode-checkpoint.js';
+import { recentAntigravityContext } from './antigravity-checkpoint.js';
 import { createOpenCodeAdapter } from './opencode-adapter.js';
 import { createConversationCatalog } from './conversation-catalog.js';
 import { projectSession } from '@openchamber/sdk/conversations/opencode';
@@ -75,6 +76,84 @@ test('OpenCode rebuilds numbered history through the compacted message and archi
   }, storage.outputs, sessionID, 'last', 2);
   assert.match(older, /\[context: reference\]\nquote\n\[user 1\][\s\S]*\[context: answer\]\noption\n\[user 2\]/);
   assert.doesNotMatch(older, /hidden/);
+});
+
+test('both checkpoints preserve the request, earlier work and prior dialogue as one turn grows', async t => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'long-turn-'));
+  const storage = createConversationStorage(directory);
+  t.after(async () => { storage.close(); await fs.rm(directory, { recursive: true }); });
+  const sessionID = 'ses_long';
+  const message = (id: string, role: 'user' | 'assistant', text: string): MessageRecord => ({
+    info: role === 'user' ? { sessionID, id, role, time: { created: 1 } }
+      : { sessionID, id, role, time: { created: 1, completed: 2 }, agent: 'build', modelID: 'gpt', providerID: 'openai', finish: 'stop' },
+    parts: [{ sessionID, messageID: id, id: id + '-text', type: 'text', text }],
+  });
+  const records = [message('old', 'user', 'original constraint'), message('answer', 'assistant', 'previous decision')];
+  const read = async () => {
+    storage.saveMessages(records, 0);
+    const agy = storage.session(sessionID, db => recentAntigravityContext(db, sessionID, storage.outputs));
+    const opencode = await openCodeCheckpoint({
+      async messages() { return { items: records.toReversed(), cursor: {} }; },
+    }, storage.outputs, sessionID, 'work', 2);
+    assert.ok(Buffer.byteLength(agy) <= 160_000);
+    assert.equal(opencode, '<recent-context>\n<![CDATA[' + agy + ']]>\n</recent-context>');
+    return agy;
+  };
+  const request = message('current', 'user', 'begin' + '测'.repeat(15000) + 'middle' + '试'.repeat(15000) + 'end');
+  request.parts.push({ sessionID, messageID: 'current', id: 'image', type: 'file', mime: 'image/png', url: 'data:image/png;base64,YQ==' });
+  const work = message('work', 'assistant', 'initial plan');
+  const command = (id: string, metadata: Record<string, JsonValue>): ToolPart => ({
+    sessionID, messageID: 'work', id, type: 'tool', callID: id, tool: 'exec_command', state: {
+      status: 'completed', input: { cmd: id }, metadata, time: { start: 1, end: 2 }, output: '{"output":"missing dependency"}',
+    },
+  });
+  work.parts.push({ ...command('edit', {}), tool: 'file_edit' }, command('failed', { exit_code: 42 }),
+    command('background', { status: 'running', session_id: 'job-7' }),
+    { ...command('script', {}), tool: 'openchamber_execute' },
+    { ...command('internal', { codeModeParent: 'script' }), tool: 'file_patch' });
+  records.push(request, work);
+  assert.ok((await read()).includes('middle'));
+  for (const round of [1, 2]) {
+    for (let i = 0; i < 160; i++) {
+      work.parts.push({ sessionID, messageID: 'work', id: round + '-' + i, type: 'text', text: 'step ' + i + ' ' + 'x'.repeat(900) });
+    }
+    work.parts.push(command('latest-' + round, { exit_code: 0 }));
+    const history = await read();
+    assert.ok(history.includes('[user 1]\noriginal constraint\n[assistant]\nprevious decision\n[user 2]\nbegin'));
+    assert.ok(!history.includes('middle') && !history.includes('�'));
+    assert.match(history, /测+…\[\d+ bytes omitted\]…试+end\n\[image: \d+\/\d+.png\]/u);
+    assert.match(history, /initial plan[\s\S]*file_edit.*output_file[\s\S]*"exit_code":42.*missing dependency[\s\S]*"session_id":"job-7"/);
+    assert.ok(history.includes('openchamber_execute') && !history.includes('internal'));
+    assert.ok(history.split('\n').at(-1)?.includes('latest-' + round));
+  }
+});
+
+test('long answers to async questions and the latest reply survive the recent history boundary', async t => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'long-answer-'));
+  const storage = createConversationStorage(directory);
+  t.after(async () => { storage.close(); await fs.rm(directory, { recursive: true }); });
+  const sessionID = 'ses_async';
+  const reply = 'r'.repeat(87_000);
+  const items: MessageRecord[] = [
+    { info: { sessionID, role: 'assistant', id: 'reply', time: { created: 1 }, agent: 'build', modelID: 'gpt', providerID: 'openai' },
+      parts: [{ sessionID, messageID: 'reply', id: 'text', type: 'text', text: reply }] },
+    { info: { sessionID, role: 'synthetic', id: 'async', time: { created: 1 }, origin: 'host',
+      metadata: { source: 'openchamber-async-question' }, text: 'option' + 'x'.repeat(13_000) + 'confirmed' }, parts: [] },
+    { info: { sessionID, role: 'user', id: 'request', time: { created: 1 } },
+      parts: [{ sessionID, messageID: 'request', id: 'text', type: 'text', text: 'hi' }] },
+  ];
+  const read = () => openCodeCheckpoint({ async messages() { return { items, cursor: {} }; } }, storage.outputs, sessionID, 'reply', 1);
+  const history = await read();
+  assert.ok(history.includes('[user 1]\nhi\n[context: answer]\noption'));
+  assert.ok(history.includes('confirmed\n[assistant]\n' + reply));
+  const latest = items[0];
+  assert.ok(latest);
+  for (let i = 0; i < 20; i++) {
+    latest.parts.unshift({ sessionID, messageID: 'reply', id: 'step-' + i, type: 'text', text: 'work'.repeat(300) + i });
+  }
+  const crowded = await read();
+  assert.ok(crowded.includes('confirmed') && crowded.includes('work'));
+  assert.ok(crowded.includes('[assistant]\n' + 'r'.repeat(40_000)) && Buffer.byteLength(crowded) <= 96_100);
 });
 
 test('checkpoints keep the latest command outcome, mixed work and recoverable script previews', async t => {

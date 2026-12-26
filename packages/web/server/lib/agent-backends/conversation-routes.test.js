@@ -405,8 +405,9 @@ test('conversation HTTP normalizes both backends and adopts the prepared native 
     await request(`${root}/${standard.id}/inbox/msg_backend_pending`, 'DELETE');
     assert.deepEqual(nativeInbox, []);
     assert.equal(await application.hasPendingInput(standard.id), false);
-    await request(`${root}/${standard.id}/prompt`, 'POST', { ...prompt, id: 'msg_standard_steer', text: 'Steer now', context: [], delivery: 'steer' });
+    await request(`${root}/${standard.id}/prompt`, 'POST', { ...prompt, id: 'msg_standard_steer', text: 'Steer now', context: [], delivery: 'steer', metadata: { openchamberUserOffset: 3 } });
     assert.equal(calls.findLast(call => call.path.endsWith('/prompt')).body.id, 'msg_standard_steer');
+    assert.equal(calls.findLast(call => call.path.endsWith('/prompt')).body.metadata.openchamberUserOffset, 0);
     standardBusy = false;
     queue.sessionStatus(standard.id, 'idle');
     await sent.promise;
@@ -415,7 +416,7 @@ test('conversation HTTP normalizes both backends and adopts the prepared native 
     assert.equal(delivered.delivery, undefined);
     assert.deepEqual(delivered.files, [{ uri: prompt.files[0].url, name: 'image.png' }]);
     assert.deepEqual(delivered.agents, prompt.agents);
-    assert.deepEqual(delivered.metadata, { ...prompt.metadata, openchamberOrigin: 'user' });
+    assert.deepEqual(delivered.metadata, { ...prompt.metadata, openchamberOrigin: 'user', openchamberUserOffset: 0 });
     assert.equal(calls.findLast(call => call.path.endsWith('/synthetic')).body.id, inbox[0].info.id);
     assert.deepEqual(calls.findLast(call => call.path.endsWith('/model')).body.model, wire.model);
     assert.deepEqual(await request(`${root}/${standard.id}/inbox`), []);
@@ -590,6 +591,7 @@ test('conversation HTTP normalizes both backends and adopts the prepared native 
     assert.equal(openCodeHistory.pendingContext(copy.id).length, 0);
     const delivered = await fs.readFile(path.join(directory, 'agent-backends/antigravity/profile/prompts.jsonl'), 'utf8');
     assert.match(delivered.slice(prompts.length), /OpenCode summary/);
+    assert.equal(JSON.parse(delivered.trim().split('\n').at(-1)).prompt.at(-1).text, '[user 2]\nusage');
     await assert.rejects(native.stageRevert(copy.id, first[0].info.id), /read-only/);
     const before = storage.messages(copy.id, { order: 'asc' }).items;
     summaryFinished = Promise.withResolvers();
@@ -622,6 +624,9 @@ test('conversation HTTP normalizes both backends and adopts the prepared native 
     const sent = calls.slice(start).filter(c => c.path.endsWith('/synthetic') || c.path.endsWith('/prompt'));
     assert.deepEqual(sent.map(call => call.path.split('/').at(-1)), ['synthetic', 'prompt', 'prompt']);
     assert.match(sent[0].body.text, /Private handoff/);
+    assert.equal(sent[0].body.metadata.openchamberUserOffset, 2);
+    assert.deepEqual(sent.slice(1).map(call => call.body.metadata.openchamberUserOffset), [2, 2]);
+    assert.deepEqual(sent.slice(1).map(call => call.body.text), ['first', 'second']);
     assert.equal(sent[0].body.resume, false);
     assert.equal(openCodeHistory.pendingContext(restored.id).length, 0);
     await request(`${root}/${restored.id}`, 'DELETE');

@@ -125,8 +125,11 @@ holds the text. Field 30.30 is omitted because it would replay old inputs.
 It separates the model's `<summary>` from the host's chronological `<recent-context>`
 inside `<conversation-checkpoint>`. Both hold historical text in CDATA.
 The seven-section summary merges prior decisions with newer evidence. It
-retains outstanding requests verbatim, hard-to-recover facts, Git state
-and up to 15 relevant paths. The checkpoint describes earlier conversation
+preserves goals, constraints, verified milestones, rationale and the point
+reached even when a request spans several checkpoints. It quotes wording
+when precision matters and cites explicit user numbers for retrieval.
+It retains hard-to-recover facts, Git state and up to 15 relevant paths.
+The checkpoint describes earlier conversation
 as history. The internal continuation resumes the unfinished request without
 announcing the summary process or suggesting a change of agent.
 The history budget uses four UTF-8 bytes per token. Unused space carries
@@ -134,6 +137,14 @@ over to the next older layer. In all three layers, `[user N]` matches
 `session.messages` with `messageNumber: N`. Numbers count user messages from
 the start of the retained session, including attachment-only messages and
 follow-ups. A fork retains its prefix numbers and a rewind frees the removed numbers.
+
+New user inputs carry the same `[user N]` prefix in the model request.
+Antigravity counts admitted user messages before sending the ACP prompt.
+Managed OpenCode assigns the number on inbox delivery, including the host's
+imported user count, and renders the label when building model content.
+Pending and cancelled inputs have no number. Synthetic context, internal
+continuations and summary requests consume none. Stored text stays unchanged
+for display, search and copying. Older inputs keep their original rendering.
 
 All three layers retain user references and answers to async questions in
 chronological order. These records share the user's turn number.
@@ -156,6 +167,15 @@ chronological order. These records share the user's turn number.
   code previews. A summary or a position outside the newest ten scripts
   reduces the threshold to 384 bytes and each end to 96 bytes. Both together
   reduce these to 256 and 64 bytes. The complete script stays in `input_file`.
+  If the latest user message and the work that follows it overflow this
+  layer, the history reserves space for the request, its number and its
+  attachment references. Requests over 16 KiB keep up to 8 KiB at each
+  end. The full text returns when it fits after packing older history.
+  Up to 3K of the 24K cover earlier work in that same turn. The selection
+  favors answers and references, failures, running commands and command
+  outcomes, then file changes, images and subagent launches, then progress
+  text and described calls. A file edit inside Code Mode counts toward the
+  enclosing script. The newest records can use any unused part of the 3K.
 - The preceding 14K keep user messages in order, including steering inputs.
   Each successful turn contributes only the final answer, up to 384 UTF-8
   bytes at each end. The last assistant message in the turn must end in
@@ -484,6 +504,15 @@ worker; removing a released session uses the stored record directly.
   an instruction source. Until compaction, the system prefix retains its initial
   catalog and chronological updates list only added, changed or removed skills.
   Compaction promotes the latest catalog to the new baseline.
+
+### Why the recent layer buffers work through the latest request
+
+Both backends scan backwards. A long run of tools can fill the recent layer
+before the scan reaches the request. The host buffers one window of recent
+work and keeps bounded samples of earlier steps by priority until it knows
+the request size. It emits the selected records in chronological order.
+Each checkpoint reads the original messages, so a later checkpoint can
+recover details omitted from an earlier one without another model call.
 
 ### Why host-owned fields are stored separately from native updates
 

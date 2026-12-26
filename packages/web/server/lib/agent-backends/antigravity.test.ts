@@ -215,10 +215,11 @@ test('ACP sessions retain streamed history and admit an async answer during a ru
   await backend.send(session.id, { id: 'msg_instructions_again', text: 'check again', files: [], context: [] });
   await backend.wait(session.id, new AbortController().signal);
   const promptRecords = (await fs.readFile(path.join(directory, 'agent-backends/antigravity/profile/prompts.jsonl'), 'utf8')).trim().split('\n').map(line => JSON.parse(line));
-  assert.deepEqual(promptRecords.at(-1), { prompt: [{ type: 'text', text: 'check again' }] });
+  assert.deepEqual(promptRecords.at(-1), { prompt: [{ type: 'text', text: '[user 6]\ncheck again' }] });
+  assert.equal(await backend.userMessageID(session.id, 6), 'msg_instructions_again');
   assert.equal(promptRecords.at(-2)?.system, undefined);
   assert.match(promptRecords.at(-2)?.prompt[0].text, /\[project\]\nproject instructions:/);
-  assert.deepEqual(promptRecords.at(-2)?.prompt[1], { type: 'text', text: 'check' });
+  assert.deepEqual(promptRecords.at(-2)?.prompt[1], { type: 'text', text: '[user 5]\ncheck' });
   await instructions.remove(session.id, directory, 'project');
   assert.deepEqual(await instructions.read(session.id), []);
   for (const [id, text] of [['rule_rejected', 'fail'], ['rule_refused', 'refuse'], ['rule_retry', 'retry removal'], ['rule_settled', 'unchanged']] as const) {
@@ -229,7 +230,7 @@ test('ACP sessions retain streamed history and admit an async answer during a ru
   assert.match(removalRequests[0].prompt[0].text, /Instructions for \[project\] no longer apply/);
   assert.deepEqual(removalRequests[1].prompt[0], removalRequests[0].prompt[0]);
   assert.deepEqual(removalRequests[2].prompt[0], removalRequests[0].prompt[0]);
-  assert.deepEqual(removalRequests[3].prompt, [{ type: 'text', text: 'unchanged' }]);
+  assert.deepEqual(removalRequests[3].prompt, [{ type: 'text', text: '[user 10]\nunchanged' }]);
   const createdEvents: Array<{ sessionID: string; promptDispatched: boolean }> = [];
   const openCodeService = createOpenChamberSessionService({
     emitSessionCreatedEvent: event => { createdEvents.push(event); },
@@ -392,7 +393,7 @@ test('ACP sessions retain streamed history and admit an async answer during a ru
   await host.backend.send(injected.id, { id: 'msg_skill_catalog', text: 'skill catalog', files: [], context: [] });
   await host.backend.wait(injected.id, new AbortController().signal);
   const catalogRecords = (await fs.readFile(path.join(directory, 'agent-backends/antigravity/profile/prompts.jsonl'), 'utf8')).trim().split('\n').map(line => JSON.parse(line));
-  assert.deepEqual(catalogRecords.at(-1)?.prompt, [{ type: 'text', text: 'skill catalog' }]);
+  assert.deepEqual(catalogRecords.at(-1)?.prompt, [{ type: 'text', text: '[user 2]\nskill catalog' }]);
   const skillText = catalogRecords.at(-2)?.prompt[0].text;
   assert.ok(skillText?.includes(JSON.stringify(path.dirname(path.dirname(skillFile)))));
   assert.ok(skillText?.includes('["native-host-skill","NATIVE_HOST_SKILL"]'));
@@ -778,6 +779,20 @@ test('automatic compaction continues only unfinished work and refreshes instruct
 
   const profile = path.join(directory, 'agent-backends', 'antigravity', 'profile');
   const closeFailure = await backend.create(directory, 'Close failure');
+  const prompts = (await fs.readFile(path.join(profile, 'prompts.jsonl'), 'utf8')).trim().split('\n').map(line => JSON.parse(line).prompt.at(-1).text);
+  assert.equal(prompts.at(-1), '[user 2]\nusage');
+  assert.equal(await backend.userMessageID(steered.id, 2), 'msg_change');
+  assert.ok(prompts.includes('[user 3]\nusage'));
+  assert.ok(prompts.some(text => text.startsWith('Continue the unfinished user request.')));
+  const branch = await backend.fork(auto.id);
+  for (const id of ['branch_input', 'branch_replacement']) {
+    if (id === 'branch_replacement') await backend.stageRevert(branch.id, 'branch_input');
+    await backend.send(branch.id, { id, text: 'usage', files: [], context: [] });
+    await backend.wait(branch.id, t.signal);
+    const log = await fs.readFile(path.join(profile, 'prompts.jsonl'), 'utf8');
+    assert.equal(JSON.parse(log.trim().split('\n').at(-1) ?? '').prompt.at(-1).text, '[user 4]\nusage');
+    assert.equal(await backend.userMessageID(branch.id, 4), id);
+  }
   await backend.send(closeFailure.id, { id: 'msg_before_close', text: 'usage', files: [], context: [] });
   await backend.wait(closeFailure.id, t.signal);
   await fs.writeFile(path.join(profile, 'fail-close'), '');
