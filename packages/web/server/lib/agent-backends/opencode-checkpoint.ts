@@ -18,7 +18,7 @@ export async function openCodeCheckpoint(api: Pick<ConversationApi, 'messages'>,
       if (info.role === 'assistant' && recent.layer === 'dialogue' && info.finish !== 'stop') continue;
       if (!recent.add({
         id: info.id, role: info.role,
-        ...info.role === 'synthetic' && { text: info.text, origin: info.origin },
+        ...info.role === 'synthetic' && { text: info.text, origin: info.origin, metadata: info.metadata },
         parts: () => parts.toReversed(),
         final: part => info.role === 'assistant' && info.finish === 'stop' && !info.error
           && info.time.completed != null && part === parts.at(-1),

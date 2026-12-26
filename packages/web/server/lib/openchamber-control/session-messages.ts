@@ -17,6 +17,7 @@ export interface TextMessage {
   text: string;
   truncated?: boolean;
   attachments?: ReturnType<typeof attachmentReference>[];
+  context?: { type: 'reference' | 'answer'; text: string; truncated?: boolean }[];
   parts?: (string | ReturnType<typeof toolHistory>)[];
 }
 
@@ -129,7 +130,7 @@ export function createSessionMessages(sessions: ApplicationSessions) {
       do {
         const page = await reader.messages(sessionID, {
           detailed, limit: all ? 200 : turnLimit ? turnLimit * 8 : 100,
-          ...cursor ? { cursor } : !all && { order: 'desc' },
+          ...cursor ? { cursor } : { order: 'desc' },
         });
         if (!page.data.length) return;
         const next = page.cursor?.next;
@@ -139,11 +140,21 @@ export function createSessionMessages(sessions: ApplicationSessions) {
       } while (cursor);
     }
 
+    function attach(message: TextMessage, item: NonNullable<SessionMessage['context']>) {
+      const text = clip(item.text, options.maxOutputCharsPerItem);
+      const value = { type: item.type, text, ...text !== item.text && { truncated: true } };
+      const context = message.context ??= [];
+      if (item.type === 'reference') context.unshift(value);
+      else context.push(value);
+    }
+
+    const followingAnswers: NonNullable<SessionMessage['context']>[] = [];
     async function restOfTurn(id: string) {
       const messages: TextMessage[] = [];
       for await (const records of pages(after(id, 'asc'))) {
         for (const record of records) {
           if (record.type === 'user') return messages;
+          if (record.context?.type === 'answer') followingAnswers.push(record.context);
           const message = project(record, options, reader, isFinal);
           if (message) messages.push(message);
         }
@@ -161,23 +172,35 @@ export function createSessionMessages(sessions: ApplicationSessions) {
       const turns: TextMessage[][] = [];
       let messages: TextMessage[] = [];
       let boundary: string | undefined;
+      let prompt: TextMessage | undefined;
+      const answers: NonNullable<SessionMessage['context']>[] = [];
       for await (const records of history()) {
         for (const record of records) {
+          if (record.context?.type === 'reference') {
+            if (prompt) attach(prompt, record.context);
+            continue;
+          }
+          if (record.type === 'synthetic' && boundary) continue;
+          if (record.type !== 'synthetic') prompt = undefined;
           if (boundary) {
+            if (messageNumber && turnLimit) return { turns, messages, next: messageNumber > turnLimit ? boundary : null };
             if (!turnLimit || record.type === 'user') return { turns, messages, next: boundary };
             continue;
           }
+          if (record.context?.type === 'answer') answers.push(record.context);
           const message = project(record, options, reader, isFinal);
+          if (record.type === 'user') {
+            prompt = message;
+            if (prompt) for (const answer of answers.reverse()) attach(prompt, answer);
+            answers.length = 0;
+          }
           if (message) messages.push(message);
           if (turnLimit && record.type === 'user') {
             turns.push(messages.reverse());
             messages = [];
-            if (turns.length === turnLimit) {
-              boundary = `${turnLimit}:${record.id}`;
-              if (messageNumber) return { turns, messages, next: messageNumber > turnLimit ? boundary : null };
-            }
+            if (turns.length === turnLimit) boundary = `${turnLimit}:${record.id}`;
           } else if (messages.length === limit) {
-            if (last) return { turns, messages, next: null };
+            if (last && !prompt) return { turns, messages, next: null };
             boundary = `0:${record.id}`;
           }
         }
@@ -186,10 +209,13 @@ export function createSessionMessages(sessions: ApplicationSessions) {
     }
 
     const [page, following] = await Promise.all([older(), messageId ? restOfTurn(messageId) : []]);
-    if (all) return { messages: page.messages.sort((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0)) };
+    if (all) return { messages: page.messages.reverse().sort((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0)) };
     const remainder = page.messages.reverse();
     if (!turnLimit) return { messages: remainder, ...!last && { next: page.next } };
-    (page.turns[0] ?? remainder).push(...following);
+    const first = page.turns[0] ?? remainder;
+    const user = first.find(message => message.role === 'user');
+    if (user) for (const answer of followingAnswers) attach(user, answer);
+    first.push(...following);
     return { messages: page.turns.flat().concat(remainder), next: page.next };
   };
 }

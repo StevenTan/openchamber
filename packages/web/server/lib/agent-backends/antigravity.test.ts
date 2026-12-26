@@ -524,7 +524,7 @@ test('AGY checkpoints keep recent streamed text and archived tool references wit
     { status: 'completed', exit_code: null, signal: 15 },
   ].entries()) {
     storage.savePart({ ...reply, id: 'cmd' + index, type: 'tool', tool: 'openchamber_commands_write_stdin', callID: 'cmd' + index,
-      state: { status: 'completed', input: { session_id: '42' }, output: JSON.stringify(result), time: { start: 4, end: 5 } } });
+      state: { status: 'completed', input: { session_id: index ? String(index) : '42' }, output: JSON.stringify(result), time: { start: 4, end: 5 } } });
   }
   const commands = recent().split('\n').slice(-4).map(line => JSON.parse(line));
   assert.deepEqual(commands.map(row => row.status), ['running', 'success', 'failed', 'failed']);
@@ -569,11 +569,11 @@ test('AGY checkpoints keep recent streamed text and archived tool references wit
   });
   const latest = [
     textMessage('newRequest', 'user', 'latest request' + 'N'.repeat(1_200)),
-    textMessage('newAnswer', 'assistant', 'R'.repeat(119_000)),
+    textMessage('newAnswer', 'assistant', 'R'.repeat(95_000)),
   ];
   storage.saveMessages([
     textMessage('oldAnswer', 'assistant', 'skip this reply'),
-    textMessage('middleRequest', 'user', 'M'.repeat(32_500)),
+    textMessage('middleRequest', 'user', 'M'.repeat(56_500)),
     textMessage('progress', 'assistant', 'progress before steering'),
     textMessage('steer', 'user', 'follow-up'),
     textMessage('middleAnswer', 'assistant', 'progress after steering'),
@@ -595,7 +595,7 @@ test('AGY checkpoints keep recent streamed text and archived tool references wit
   assert.ok(layered.includes(document.path));
   assert.ok(layered.includes(reference));
   assert.doesNotMatch(layered, /progress|skip this reply|missing middle|file_write|�/);
-  assert.match(layered, /\[user 3\]\nM{32500}\n\[user 4\]\nfollow-up\n\[assistant\]\n前+…\[\d+ bytes omitted\]…后+\n\[user 5\]\nlatest requestN{1200}\n\[assistant\]\nR{119000}$/);
+  assert.match(layered, /\[user 3\]\nM{56500}\n\[user 4\]\nfollow-up\n\[assistant\]\n前{128}…\[\d+ bytes omitted\]…后{128}\n\[user 5\]\nlatest requestN{1200}\n\[assistant\]\nR{95000}$/);
   const fork = 'ses_ag_photo_fork';
   copyAntigravityHistory(storage, sessionID, fork, path.join(directory, 'native.db'));
   const nativePath = path.join(directory, 'rewind.db');
@@ -751,7 +751,7 @@ test('automatic compaction continues only unfinished work and refreshes instruct
   try {
     const row = native.prepare('SELECT step_payload FROM steps WHERE step_type = 23 ORDER BY idx DESC LIMIT 1').get();
     const payload = Buffer.from(z.instanceof(Uint8Array).parse(row?.step_payload)).toString('utf8');
-    assert.match(payload, /\[assistant\]\nx{256}…\[\d+ bytes omitted\]…x+compact after answer/);
+    assert.match(payload, /\[assistant\]\nx{384}…\[\d+ bytes omitted\]…x+compact after answer/);
   } finally { native.close(); }
   await backend.send(auto.id, { id: 'msg_next', text: 'usage', files: [], context: [] });
   await backend.wait(auto.id, t.signal);

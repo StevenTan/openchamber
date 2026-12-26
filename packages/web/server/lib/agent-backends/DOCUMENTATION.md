@@ -90,7 +90,7 @@ counts imported user messages when resolving a turn number. Native operations
 such as revert can only target the new turns.
 
 Managed OpenCode keeps OpenAI native compaction. For manual and automatic
-compactions the bundled CLI requests the shared 30K/8K/2K history from the
+compactions the bundled CLI requests the shared 24K/14K/2K history from the
 authenticated local `agent-tool/compaction-history` route. It sends the last
 covered message ID and the user count through that ID. The host pages backward
 through original messages, merges recorded tool activity and archives files.
@@ -128,17 +128,29 @@ over to the next older layer. In all three layers, `[user N]` matches
 the start of the retained session, including attachment-only messages and
 follow-ups. A fork retains its prefix numbers and a rewind frees the removed numbers.
 
-- Recent 30K tokens keep user and assistant text, supplemental context and
+All three layers retain user references and answers to async questions in
+chronological order. These records share the user's turn number.
+
+- Recent 24K tokens keep user and assistant text, supplemental context and
   completed or failed calls with arguments, status, errors, output paths and
   image references. A returned command can still be running. It keeps its
   session ID while running and reports the exit code or signal when known.
   Failed commands include a short diagnostic from their recorded response.
   Code Mode scripts list failed and running child calls in `childIssues`
   with their one-based position, tool, status and available command metadata.
+  A later poll supersedes the earlier running status of the same command.
+  Repeated waits with empty input collapse to the latest poll. Mixed calls,
+  explicit output ranges, input, errors and attachments remain. For child
+  commands, `started` links the launch index to the session ID, and `finished`
+  reports the ID and exit code of a successful wait.
   Long text arguments over 768 bytes retain up to 192 bytes at each end
   and an `input_file` for the complete arguments. Paths stay intact.
-- The preceding 8K keep user messages in order, including steering inputs.
-  Each successful turn contributes only the final answer, up to 256 UTF-8
+  Successful archived scripts without outstanding child issues use shorter
+  code previews. A summary or a position outside the newest ten scripts
+  reduces the threshold to 384 bytes and each end to 96 bytes. Both together
+  reduce these to 256 and 64 bytes. The complete script stays in `input_file`.
+- The preceding 14K keep user messages in order, including steering inputs.
+  Each successful turn contributes only the final answer, up to 384 UTF-8
   bytes at each end. The last assistant message in the turn must end in
   text. Earlier progress, reasoning and tool calls stay out of this layer.
   A checkpoint triggered by a finished answer receives its reply ID directly

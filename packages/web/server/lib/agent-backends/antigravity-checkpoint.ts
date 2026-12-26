@@ -42,7 +42,8 @@ export function recentAntigravityContext(db: SqliteConnection, sessionID: string
   let replies: Set<string> | undefined;
   const isFinalReply = (id: string) => id === completedReplyID || (replies ??= finalReplyIDs(db, sessionID)).has(id);
   const messages = db.iterate(`SELECT id, json_extract(data, '$.info.role') AS role,
-      json_extract(data, '$.info.text') AS text, json_extract(data, '$.info.origin') AS origin FROM messages
+      json_extract(data, '$.info.text') AS text, json_extract(data, '$.info.origin') AS origin,
+      CASE WHEN json_extract(data, '$.info.role') = 'synthetic' THEN json_extract(data, '$.info.metadata') END AS metadata FROM messages
     WHERE session_id = ? AND json_extract(data, '$.info.role') IN ('user', 'assistant', 'synthetic')
       AND json_extract(data, '$.info.metadata.transferCheckpoint') IS NOT 1
     ORDER BY turn_sequence DESC, ordinal DESC`, [sessionID]);
@@ -54,6 +55,7 @@ export function recentAntigravityContext(db: SqliteConnection, sessionID: string
       id, role,
       ...isString(message.text) && { text: message.text },
       ...isString(message.origin) && { origin: message.origin },
+      ...isString(message.metadata) && { metadata: JSON.parse(message.metadata) },
       *parts(full) {
         const parts = db.iterate(`SELECT data FROM message_parts WHERE message_id = ?
           AND json_extract(data, '$.type') IN ('text','file',?) ORDER BY ordinal DESC`, [id, full ? 'tool' : null]);

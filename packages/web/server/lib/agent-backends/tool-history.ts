@@ -129,7 +129,65 @@ export function childIssues(parts: ToolPart[]) {
   return groups;
 }
 
-export function toolHistory(part: ToolPart, refs: ReturnType<ConversationStorage['outputs']['archive']>, root?: string, max?: number, issues?: ChildIssue[]) {
+export function createToolTimeline(files: ConversationStorage['outputs']) {
+  const seen = new Set<string>();
+  let scripts = 0;
+  return (newestFirst: ToolPart[]) => {
+    const children = new Map<string, ToolPart[]>();
+    for (const part of newestFirst) {
+      const parent = part.state.status !== 'pending' && part.state.metadata?.codeModeParent;
+      if (!isString(parent)) continue;
+      const group = children.get(parent) ?? [];
+      group.push(part);
+      children.set(parent, group);
+    }
+    const issues = childIssues(newestFirst.toReversed());
+    return (part: ToolPart) => {
+      const rank = part.tool === 'openchamber_execute' ? ++scripts : undefined;
+      const group = children.get(part.callID);
+      const original = issues.get(part.callID);
+      const current = original?.filter(issue => issue.status !== 'running' || issue.session_id == null || !seen.has(String(issue.session_id)));
+      const started: { index: number; session_id: string }[] = [];
+      const finished: { session_id: string; exit_code: number }[] = [];
+      let redundant = part.state.status === 'completed' && !part.state.attachments?.length;
+      let superseded = false;
+      for (const [index, call] of (group ?? [part]).entries()) {
+        const { state } = call;
+        const name = call.tool.replace(/^openchamber_commands_/, '');
+        if (state.status !== 'completed' || (name !== 'write_stdin' && name !== 'exec_command')) {
+          redundant = false;
+          continue;
+        }
+        const result = outcome(name, state);
+        const id = state.input.session_id ?? state.metadata?.session_id ?? ('session_id' in result ? result.session_id : undefined);
+        const exit = 'exit_code' in result ? result.exit_code : undefined;
+        const later = id != null && seen.has(String(id));
+        if (!later || result.status !== 'running' || name !== 'write_stdin' || state.input.chars
+          || state.input.close_stdin || state.input.offset || state.input.length != null || state.attachments?.length) redundant = false;
+        if (id == null) continue;
+        if (result.status === 'running' && later) {
+          if (!group) superseded = true;
+          else if (name === 'exec_command') started.push({ index: group.length - index, session_id: String(id) });
+        }
+        if (group && name === 'write_stdin' && result.status === 'success' && exit === 0 && !later) {
+          finished.push({ session_id: String(id), exit_code: 0 });
+        }
+        if (name === 'exec_command') seen.delete(String(id));
+        else if (result.status === 'running' || exit != null || ('signal' in result && result.signal)) seen.add(String(id));
+      }
+      if (redundant && (!group || outcome(part.tool, part.state).status === 'success')) return;
+      const entry = toolHistory(part, files.archive(part), files.root, undefined, current, original?.length ? undefined : rank);
+      return {
+        ...entry,
+        ...superseded && { status: entry.tool === 'exec_command' ? 'started' : 'completed' },
+        ...started.length && { started: started.reverse() },
+        ...finished.length && { finished: finished.reverse() },
+      };
+    };
+  };
+}
+
+export function toolHistory(part: ToolPart, refs: ReturnType<ConversationStorage['outputs']['archive']>, root?: string, max?: number, issues?: ChildIssue[], scriptRank?: number) {
   const tool = part.tool.replace(/^openchamber_commands_/, '');
   const input = { ...part.state.input };
   const reading = root === undefined;
@@ -144,13 +202,19 @@ export function toolHistory(part: ToolPart, refs: ReturnType<ConversationStorage
     if (input.close_stdin === false) delete input.close_stdin;
   }
   const shortened: ShortenedInput = {};
+  const result = outcome(tool, part.state);
+  const summary = isString(input.summary) && input.summary.trim();
+  const scriptBytes = scriptRank && result.status === 'success'
+    ? scriptRank <= 10 ? (summary ? 192 : 384) : (summary ? 128 : 192)
+    : 384;
   const shorten = (value: JsonValue, key = ''): JsonValue => {
     if (Array.isArray(value)) return value.map(item => shorten(item, key));
     if (isRecord(value)) return Object.fromEntries(Object.entries(value).map(([name, item]) => [name, shorten(item, name)]));
     if (!isString(value)) return value;
-    const long = (reading || refs?.inputFile) && Buffer.byteLength(value) > 768
+    const budget = key === 'code' ? scriptBytes : 384;
+    const long = (reading || refs?.inputFile) && Buffer.byteLength(value) > budget * 2
       && !/path|workdir|session_id|filename|url/i.test(key);
-    const result = clip(long ? excerpt(value, 384) : value, max);
+    const result = clip(long ? excerpt(value, budget) : value, max);
     if (result !== value) {
       if (reading) shortened.inputTruncated = true;
       if (refs?.inputFile) shortened.input_file = archivePath(root, refs.inputFile);
@@ -158,7 +222,6 @@ export function toolHistory(part: ToolPart, refs: ReturnType<ConversationStorage
     return result;
   };
   const args = max === 0 ? undefined : shorten(input);
-  const result = outcome(tool, part.state);
   const diagnostic = 'diagnostic' in result ? result.diagnostic : undefined;
   const output = part.state.status === 'completed' || part.state.status === 'error' ? part.state.output : undefined;
   const details = (text: string) => reading ? clip(preview(text), max) : text;

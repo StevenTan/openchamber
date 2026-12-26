@@ -4,6 +4,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import type { MessageRecord } from '@openchamber/sdk/conversations/http';
+import type { JsonValue, ToolPart } from '@openchamber/sdk/conversations/model';
 import { createConversationStorage } from './conversation-storage.js';
 import { createConversationRuntime } from './conversation-runtime.js';
 import { shellMessageRecords } from '../opencode/message-shells.js';
@@ -63,6 +64,63 @@ test('OpenCode rebuilds numbered history through the compacted message and archi
   }, storage.outputs, sessionID, 'last', 3);
   assert.match(overflow, /\[user 1\][\s\S]*\[user 2\]\nstart🌏+…\[\d+ bytes omitted\]…🌏+end\n.*data.txt.*\n\[user 3\]\nlatest/u);
   assert.ok(Buffer.byteLength(overflow) < 160000);
+  const context = (text: string, metadata: Record<string, JsonValue>): MessageRecord => ({
+    info: { sessionID, id: text, role: 'synthetic', origin: 'host', text, metadata, time: { created: 1 } }, parts: [],
+  });
+  const older = await openCodeCheckpoint({
+    async messages() {
+      return { items: [user('last', 'z'.repeat(153000)), context('hidden', {}), context('option', { source: 'openchamber-async-question' }),
+        request, context('quote', { openchamberContext: { kind: 'chat-quote' } })], cursor: {} };
+    },
+  }, storage.outputs, sessionID, 'last', 2);
+  assert.match(older, /\[context: reference\]\nquote\n\[user 1\][\s\S]*\[context: answer\]\noption\n\[user 2\]/);
+  assert.doesNotMatch(older, /hidden/);
+});
+
+test('checkpoints keep the latest command outcome, mixed work and recoverable script previews', async t => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'opencode-waits-'));
+  const storage = createConversationStorage(directory);
+  t.after(async () => { storage.close(); await fs.rm(directory, { recursive: true }); });
+  const sessionID = 'ses_waits';
+  const code = 'a'.repeat(800);
+  const messages: MessageRecord[] = [];
+  function script(id: string, summary: string, command?: string, chars = '', exit?: number) {
+    const owner = { sessionID, messageID: id };
+    const time = { start: 1, end: 2 };
+    const parts: ToolPart[] = [{ ...owner, id, type: 'tool', callID: id, tool: 'openchamber_execute',
+      state: { status: 'completed', input: { code, summary }, output: '{}', time } }];
+    if (command) {
+      const child: ToolPart = { ...owner, id: id + '-child', type: 'tool', callID: id + '-child', tool: 'openchamber_commands_' + command,
+        state: { status: 'completed', input: { chars, session_id: 'cmd', ...id === 'page' && { offset: -20, length: 10 } }, output: '', time,
+          metadata: { codeModeParent: id, session_id: 'cmd', ...exit === undefined ? { status: 'running' } : { status: 'completed', exit_code: exit } } } };
+      parts.push(child);
+      if (id === 'mixed') parts.push({ ...child, id: 'other', tool: 'load', callID: 'other' });
+    }
+    messages.unshift({ info: { sessionID, id, role: 'assistant', time: { created: 1, completed: 2 },
+      agent: 'build', modelID: 'gpt', providerID: 'openai' }, parts });
+  }
+  script('old', 'old');
+  script('plain', '');
+  for (let i = 0; i < 10; i++) script('extra' + i, '');
+  script('start', 'start', 'exec_command');
+  script('wait', 'wait', 'write_stdin');
+  script('page', 'page', 'write_stdin');
+  script('input', 'input', 'write_stdin', 'y');
+  script('mixed', 'mixed', 'write_stdin');
+  script('end', 'end', 'write_stdin', '', 0);
+  script('again', 'again', 'exec_command');
+  script('failed', 'failed', 'write_stdin', '', 2);
+  script('latest', 'latest', 'exec_command');
+  const result = await openCodeCheckpoint({ async messages() { return { items: messages, cursor: {} }; } },
+    storage.outputs, sessionID, 'latest', 1);
+  const entries = result.split(']]>')[0]?.split('\n').filter(line => line.startsWith('{"tool":')).map(line => JSON.parse(line)) ?? [];
+  assert.deepEqual(entries.slice(12).map(row => row.input.summary), ['start', 'page', 'input', 'mixed', 'end', 'again', 'failed', 'latest']);
+  assert.deepEqual(entries.filter(row => row.childIssues).map(row => row.childIssues[0].status), ['failed', 'running']);
+  assert.equal(entries.at(-2).childIssues[0].exit_code, 2);
+  assert.deepEqual(entries.at(-4).finished, [{ session_id: 'cmd', exit_code: 0 }]);
+  assert.deepEqual(entries.at(-3).started, [{ index: 1, session_id: 'cmd' }]);
+  assert.deepEqual([0, 1, 11, -4, -2, -1].map(index => entries.at(index).input.code.indexOf('…')), [64, 96, 192, 96, 192, 192]);
+  for (const entry of entries) assert.equal(JSON.parse(await fs.readFile(path.join(storage.outputs.root, entry.input_file), 'utf8')).code, code);
 });
 
 for (const kind of ['ordinary', 'side chat', 'subagent'] as const) test(`${kind} forks publish their session relationship before becoming visible`, async t => {

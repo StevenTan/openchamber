@@ -391,6 +391,10 @@ constructor retains its existing `Object.assign` behavior.
   Pass `next` as `cursor` without either anchor to continue from 122.
   Explicit `limit`, `last` and `all` read matching messages in chronological order.
   By default `finalOnly` returns user messages and successful final answers.
+  Each user message can carry a `context` array of selected references
+  (`reference`) and async question responses delivered during that turn
+  (`answer`). They follow the same character cap as text and do not count
+  as extra turns.
   Both modes include user `attachments` with MIME type, path and available
   filename. Inline data resolves to an archive path or `unavailable`.
   In-progress, failed and interrupted turns have no final answer. Set

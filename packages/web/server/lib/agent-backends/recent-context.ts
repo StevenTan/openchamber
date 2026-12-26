@@ -1,11 +1,11 @@
-import type { Part } from '@openchamber/sdk/conversations/model';
+import type { Part, SyntheticMessage } from '@openchamber/sdk/conversations/model';
 import type { ConversationStorage } from './conversation-storage.js';
-import { attachmentReference, childIssues, excerpt, toolHistory } from './tool-history.js';
-import { isString } from '../shared/object-guards.js';
+import { attachmentReference, createToolTimeline, excerpt } from './tool-history.js';
+import { isRecord, isString } from '../shared/object-guards.js';
 import type { StoredKey } from '../agent-command/src/session-memory.js';
 
-const RECENT_BYTES = 30_000 * 4;
-const DIALOGUE_BYTES = 8_000 * 4;
+const RECENT_BYTES = 24_000 * 4;
+const DIALOGUE_BYTES = 14_000 * 4;
 const REQUEST_BYTES = 2_000 * 4;
 const STORE_FIELD_BYTES = 512;
 type Archives = ConversationStorage['outputs'];
@@ -19,11 +19,18 @@ function storedKeyLine({ key, bytes, description }: StoredKey) {
   }).replaceAll('<', '\\u003c');
 }
 
+export function userContext(metadata: SyntheticMessage['metadata']) {
+  if (!metadata) return;
+  if (isRecord(metadata.openchamberContext)) return 'reference';
+  if (metadata.source === 'openchamber-async-question') return 'answer';
+}
+
 interface HistoryEntry {
   id: string;
   role: 'user' | 'assistant' | 'synthetic';
   text?: string;
   origin?: string;
+  metadata?: SyntheticMessage['metadata'];
   parts(recent: boolean): Iterable<Part>;
   final(part: Part): boolean;
 }
@@ -52,12 +59,37 @@ export function createRecentContext(sessionID: string, files: Archives, userCoun
     return true;
   };
   let number = userCount;
+  const timeline = createToolTimeline(files);
+
+  function retain(line: string, request: boolean) {
+    if (keep(line)) return true;
+    if (layer === 'recent') {
+      layer = 'dialogue';
+      remaining += DIALOGUE_BYTES;
+      if (keep(line)) return true;
+    }
+    if (layer === 'dialogue') {
+      layer = 'requests';
+      remaining += REQUEST_BYTES;
+      return !request || keep(line);
+    }
+    return false;
+  }
+
+  const available = () => remaining + (layer === 'recent' ? DIALOGUE_BYTES : 0) + (layer !== 'requests' ? REQUEST_BYTES : 0);
 
   function add(message: HistoryEntry) {
     const user = message.role === 'user';
     const userNumber = user ? number-- : undefined;
-    if (!user && layer === 'requests') return true;
     if (message.role === 'synthetic') {
+      const kind = userContext(message.metadata);
+      if (kind && message.text) {
+        const line = `[context: ${kind}]\n${message.text}`;
+        if (Buffer.byteLength(line) + 1 <= available()) return retain(line, true);
+        const budget = Math.min(1024, available() - 80);
+        if (budget > 1) retain(`[context: ${kind}, see session.messages]\n${excerpt(message.text, budget)}`, true);
+        return true;
+      }
       if (layer === 'recent' && !(message.origin === 'host' && message.text === '/compact') && message.text
         && !keep(`[context: ${message.origin}]\n${message.text}`)) {
         layer = 'dialogue';
@@ -65,11 +97,12 @@ export function createRecentContext(sessionID: string, files: Archives, userCoun
       }
       return true;
     }
+    if (!user && layer === 'requests') return true;
     const id = message.id;
     const body: (string | { reference: string })[] = [];
     const source = message.parts(layer === 'recent');
     const parts = !user && layer === 'recent' ? Array.from(source) : undefined;
-    const issues = parts && childIssues(parts.filter(part => part.type === 'tool').reverse());
+    const record = parts && timeline(parts.filter(part => part.type === 'tool'));
     for (const part of parts ?? source) {
       if (part.type === 'file' && user) {
         const file = attachmentReference({ ...part, sessionID, messageID: id }, files.attachment, files.root);
@@ -79,10 +112,11 @@ export function createRecentContext(sessionID: string, files: Archives, userCoun
         continue;
       }
       if (part.type === 'tool') {
-        if (layer !== 'recent' || (part.state.status !== 'completed' && part.state.status !== 'error')) continue;
+        if (!record || (part.state.status !== 'completed' && part.state.status !== 'error')) continue;
         if (isString(part.state.metadata?.codeModeParent)) continue;
         const call = { ...part, sessionID, messageID: id };
-        if (keep(JSON.stringify(toolHistory(call, files.archive(call), files.root, undefined, issues?.get(call.callID))))) continue;
+        const entry = record(call);
+        if (!entry || keep(JSON.stringify(entry))) continue;
       } else if (part.type === 'text') {
         const text = part.text;
         if (!text) continue;
@@ -98,28 +132,14 @@ export function createRecentContext(sessionID: string, files: Archives, userCoun
     }
     if (!body.length) return true;
     const text = body.reverse().map(item => isString(item) ? item : item.reference).join('\n');
-    let line = user ? `[user ${userNumber}]\n${text}` : '[assistant]\n' + excerpt(text);
-    if (user) {
-      const available = remaining + (layer === 'recent' ? DIALOGUE_BYTES : 0) + (layer !== 'requests' ? REQUEST_BYTES : 0);
-      if (Buffer.byteLength(line) + 1 > available) {
-        const refs = body.flatMap(item => isString(item) ? [] : [item.reference]).join('\n');
-        const budget = Math.min(1024, available - Buffer.byteLength(refs) - 80);
-        const preview = budget >= 2 ? excerpt(body.filter(isString).join('\n'), budget) : '';
-        line = [`[user ${userNumber}]`, preview || '[see session.messages]', refs].filter(Boolean).join('\n');
-      }
+    let line = user ? `[user ${userNumber}]\n${text}` : '[assistant]\n' + excerpt(text, 768);
+    if (user && Buffer.byteLength(line) + 1 > available()) {
+      const refs = body.flatMap(item => isString(item) ? [] : [item.reference]).join('\n');
+      const budget = Math.min(1024, available() - Buffer.byteLength(refs) - 80);
+      const preview = budget >= 2 ? excerpt(body.filter(isString).join('\n'), budget) : '';
+      line = [`[user ${userNumber}]`, preview || '[see session.messages]', refs].filter(Boolean).join('\n');
     }
-    if (keep(line)) return true;
-    if (layer === 'recent') {
-      layer = 'dialogue';
-      remaining += DIALOGUE_BYTES;
-      if (keep(line)) return true;
-    }
-    if (layer === 'dialogue') {
-      layer = 'requests';
-      remaining += REQUEST_BYTES;
-      return !user || keep(line);
-    }
-    return false;
+    return retain(line, user);
   }
 
   return {

@@ -1,5 +1,5 @@
 import type { SessionInfo, SessionListInput, SessionMessageInfo } from '@opencode/client';
-import type { FilePart, Session, ToolPart } from '@openchamber/sdk/conversations/model';
+import type { FilePart, Session, SyntheticMessage, ToolPart } from '@openchamber/sdk/conversations/model';
 import type { MessageRecord } from '@openchamber/sdk/conversations/http';
 import { projectToolPart, projectUserParts } from '@openchamber/sdk/conversations/opencode';
 import type { ControlClient } from '../openchamber-control/opencode-client.js';
@@ -8,6 +8,7 @@ import type { BackendRegistry } from './registry.js';
 import { isAgentPrompt } from '../openchamber-control/render-page.js';
 import type { ConversationApi } from './conversation-contract.js';
 import { openCodeUserMessageID } from './opencode-conversations.js';
+import { userContext } from './recent-context.js';
 import { z } from 'zod';
 
 type SessionClientFactory = (directory?: string | null) => Promise<ControlClient>;
@@ -15,6 +16,7 @@ export interface SessionMessage {
   id: string;
   type: string;
   text?: unknown;
+  context?: { type: 'reference' | 'answer'; text: string };
   files?: FilePart[];
   content?: (ToolPart | { type: 'text'; text: string })[];
   finish?: string | undefined;
@@ -80,7 +82,13 @@ export const sessionInfo = ({ directory, backendID: _backendID, fork, ...info }:
   ...fork?.boundary && { fork: { sessionID: fork.sessionID, boundary: fork.boundary } },
 });
 
+function supplemental(text: string, metadata: SyntheticMessage['metadata']): Pick<SessionMessage, 'context'> {
+  const type = userContext(metadata);
+  return type ? { context: { type, text } } : {};
+}
+
 function nativeMessage(info: SessionMessageInfo, sessionID: string, detailed: boolean): SessionMessage {
+  if (info.type === 'synthetic') return { id: info.id, type: info.type, time: info.time, ...supplemental(info.text, info.metadata) };
   if (info.type !== 'assistant') return { id: info.id, type: info.type, time: info.time, ...info.type === 'user' && {
     text: info.text,
     ...info.files?.length && { files: projectUserParts(info, { sessionID, messageID: info.id, created: info.time.created }).filter(part => part.type === 'file') },
@@ -115,6 +123,7 @@ const openCodeReader = (client: SessionClientFactory): SessionReader => ({
 function conversationMessage({ info, parts }: MessageRecord, detailed = false): SessionMessage {
   return {
     id: info.id, type: info.role, time: info.time,
+    ...info.role === 'synthetic' && supplemental(info.text, info.metadata),
     text: parts.flatMap(part => part.type === 'text' ? [part.text] : []).join(''),
     ...info.role === 'user' && { files: parts.filter(part => part.type === 'file')
       .map(part => ({ ...part, sessionID: info.sessionID, messageID: info.id })) },
