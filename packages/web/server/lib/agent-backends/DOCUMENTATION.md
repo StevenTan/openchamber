@@ -95,10 +95,17 @@ authenticated local `agent-tool/compaction-history` route. It sends the last
 covered message ID and the user count through that ID. The host pages backward
 through original messages, merges recorded tool activity and archives files.
 It skips older checkpoints, reasoning, system messages and skill bodies.
-One historical user block precedes the encrypted item in the saved replacement
-window. It replaces the trigger's retained users or the endpoint's user copies.
+The route also supplies the same seven-section prompt as Antigravity and
+transfers. The current model generates a readable summary alongside native
+compaction from the same covered conversation. Only the generation receives
+the prompt. It runs over HTTP with tool choice disabled and is metered as
+generation, so the compaction row still reports the native request's usage.
+The row stores the summary once. Replay places it before the historical block
+and encrypted item. The historical block replaces the trigger's retained
+users or the endpoint's user copies. If generation fails or is incomplete,
+the native checkpoint and historical block still apply.
 When automatic compaction runs before a model call, input delivered after the
-last assistant step stays outside the remote request and the historical block.
+last assistant step stays outside both requests and the historical block.
 It follows the checkpoint with its original attachments.
 Standalone CLI sessions, other providers and plugin-supplied summaries keep
 their own retention policy.

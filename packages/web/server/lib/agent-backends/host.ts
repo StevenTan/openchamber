@@ -1,5 +1,6 @@
 import { createAgentCollaboration } from './collaboration.js';
 import { randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { z } from 'zod';
 import { isString } from '../shared/guards.js';
 import type { Server } from 'node:http';
@@ -164,7 +165,8 @@ export function createAgentBackendHost(options: Options) {
         const api = catalog.adapters.opencode.conversations({ fetch: conversationFetch });
         const stores = await options.tools().recentStores(input.sessionID);
         const text = await openCodeCheckpoint(api, storage.outputs, input.sessionID, input.through, input.userCount + storage.importedUsers(input.sessionID), stores);
-        return res.json({ text });
+        const prompt = await readFile(new URL('./antigravity-compaction-prompt.txt', import.meta.url), 'utf8');
+        return res.json({ text, prompt: prompt.trim() });
       });
     },
     registerRoutes(app: Application, imageGrants: Omit<Parameters<typeof registerMarkdownImageGrantRoutes>[1], 'backendRegistry'>) {
