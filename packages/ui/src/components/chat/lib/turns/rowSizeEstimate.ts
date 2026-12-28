@@ -1,6 +1,7 @@
 import type { Part } from '@/lib/opencode/model';
 import { isShownInPlace } from '@/lib/opencode/tools';
 import { filterVisibleParts, isEmptyTextPart } from '../../message/partUtils';
+import { groupCodeModeCalls } from './activityRows';
 import type { TimelineRow } from './timelineRows';
 import type { ChatMessageEntry } from './types';
 
@@ -84,7 +85,8 @@ const rowParts = (message: ChatMessageEntry, row: Extract<TimelineRow, { kind: '
         const index = parts.findIndex((part) => part.id === endCut.partId);
         if (index >= 0) end = endCut.offset > 0 ? index + 1 : index;
     }
-    return parts.slice(Math.max(0, start), end);
+    const { nested } = groupCodeModeCalls(parts);
+    return parts.slice(Math.max(0, start), end).filter(part => !nested.has(part));
 };
 
 type TurnRowOf<K extends TimelineRow['kind']> = Extract<TimelineRow, { kind: K }>;

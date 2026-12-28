@@ -821,8 +821,8 @@ native, unusable-patch and long-diagnostic cases.
 - OpenCode 2 Code Mode arrives as one tool, `execute`, whose input is a short
   JS script (`input.code`) calling the MCP and integration tools as functions.
   A script row uses the outer call's nonblank `input.summary` (or a recorded
-  `input.toolSummary`) in place of the Script label and preview. Expanding
-  the row still reveals the script. Without a summary the Script row uses
+  `input.toolSummary`) in place of the Script label and preview.
+  Without a summary the Script row uses
   the `braces` icon and shows `metadata.toolCalls`: the called tool names deduplicated in
   first-seen order with a `×N` repeat count, at most four named and the rest
   counted as `+N more`. That is the `tools` description kind in
@@ -835,10 +835,11 @@ native, unusable-patch and long-diagnostic cases.
   text: the app has no open-file affordance for a path outside the project.
   The status pill says `running a script`, or `calling <tool>` once
   `metadata.toolCalls` names one (`hooks/useAssistantStatus.ts`).
-- Managed Code Mode results with `metadata.openchamberToolCalls` render each
-  recorded operation through the ordinary tool row. File rows use their own
-  paths and diff metadata; expanded results belong to that operation. The
-  script row retains its code and returned value. Its generic call list shows
+- A managed Code Mode row starts closed. Opening it shows the linked calls
+  indented in message order, each with its own disclosure, followed by a
+  disclosure for the script and output. Closing the script resets both.
+  Separate calls take precedence over embedded `metadata.openchamberToolCalls`.
+  File rows use their own paths and diff metadata. The script's call list shows
   only unmatched native entries, matched by arguments and status per instance,
   including calls rejected before a rich record exists. Sole-call promotion
   applies only to scripts without recorded rows. Result shells fetch the owning

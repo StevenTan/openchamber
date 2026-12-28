@@ -2,10 +2,8 @@ import { isInvisibleText } from '@/lib/invisibleText';
 import { isHiddenUserMessage } from '../../message/hiddenUserMessage';
 import { filterVisibleParts, isEmptyTextPart } from '../../message/partUtils';
 import { answerChunkCuts } from './answerChunks';
-import { isQuestionTool, isShownInPlace } from '@/lib/opencode/tools';
-import { isSessionNoticePart } from '@/lib/opencode/session-notices';
-import { isStandaloneTool } from '../../message/parts/toolRenderUtils';
-import { isToolRowShown } from './activityRows';
+import { isShownInPlace } from '@/lib/opencode/tools';
+import { activityName, codeModeParent, groupCodeModeCalls } from './activityRows';
 import type { TimelineEntry } from './timelineEntries';
 import type { ChatMessageEntry } from './types';
 import { activityToolKinds } from './activityToolSummary';
@@ -58,21 +56,12 @@ const isMessageCompleted = (message: ChatMessageEntry): boolean => (
 
 const PARTS_PER_ROW = 24;
 
-type Part = ChatMessageEntry['parts'][number];
-
-const activityName = (part: Part): string | undefined => {
-    if (part.type === 'reasoning') return 'reasoning';
-    if (part.type !== 'tool' || !isToolRowShown(part) || isStandaloneTool(part.tool) || isQuestionTool(part.tool)
-        || isSessionNoticePart(part) || isShownInPlace(part.tool, part.state)) return undefined;
-    return part.tool;
-};
-
 const timelineParts = (message: ChatMessageEntry, showReasoning: boolean) =>
     filterVisibleParts(message.parts, { includeReasoning: showReasoning }).filter(part =>
         !(part.type === 'reasoning' && (part.time?.end !== undefined || isMessageCompleted(message)) && isInvisibleText(part.text)) && !isEmptyTextPart(part) && (part.type === 'text' || part.type === 'reasoning' || part.type === 'tool' || part.type === 'file'));
 
 export const livePartLayout = (messages: ChatMessageEntry[], showReasoning: boolean): string =>
-    JSON.stringify(messages.map(message => [message.info.id, ...timelineParts(message, showReasoning).map(part => [part.id, activityName(part), part.type === 'tool' ? part.state.status : undefined])]));
+    JSON.stringify(messages.map(message => [message.info.id, ...timelineParts(message, showReasoning).map(part => [part.id, activityName(part), part.type === 'tool' ? part.state.status : undefined, codeModeParent(part)])]));
 
 const turnRows = (entry: TurnEntry, options: TimelineRowsOptions): TimelineRow[] => {
     const { turn } = entry;
@@ -89,9 +78,11 @@ const turnRows = (entry: TurnEntry, options: TimelineRowsOptions): TimelineRow[]
         if (role !== 'assistant') continue;
         const completed = isMessageCompleted(message);
         const parts = timelineParts(message, options.showReasoningTraces);
+        const { calls, nested } = groupCodeModeCalls(parts);
         const segments: { from?: TextCut; group?: typeof group; header?: boolean; pageIds: string[]; prose: boolean }[] = [];
         let partsInRow = 0;
         for (const part of parts) {
+            if (nested.has(part)) continue;
             const name = options.collapsedActivity ? activityName(part) : undefined;
             const beginGroup = name && !group;
             if (name) {
@@ -100,13 +91,15 @@ const turnRows = (entry: TurnEntry, options: TimelineRowsOptions): TimelineRow[]
                     group = { kind: 'turn-fold', key, ...fields, tools: new Map(), messages: new Map(), children: [],
                         expanded: options.expandedTurns.get(key) ?? false };
                 }
-                for (const kind of activityToolKinds(part)) group.tools.set(kind, (group.tools.get(kind) ?? 0) + 1);
                 let grouped = group.messages.get(messageId);
                 if (!grouped) {
                     grouped = { info: message.info, parts: [] };
                     group.messages.set(messageId, grouped);
                 }
-                grouped.parts.push(part);
+                for (const item of [part, ...(calls.get(part) ?? [])]) {
+                    for (const kind of activityToolKinds(item)) group.tools.set(kind, (group.tools.get(kind) ?? 0) + 1);
+                    grouped.parts.push(item);
+                }
             } else {
                 group = undefined;
             }

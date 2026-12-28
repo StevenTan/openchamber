@@ -43,6 +43,14 @@ test('a tool step is one line, and reasoning the model kept to itself adds nothi
     expect(estimateTimelineRowSize(messageRow(rows, 'step'), metrics)).toBe(36);
 });
 
+test('a folded script reserves no extra height for its linked commands', () => {
+    const rows = rowsOf([
+        assistant('step', [tool('script', 'openchamber_execute'), tool('cmd', 'shell', { codeModeParent: 'script' })]),
+        assistant('answer', [text('done', 'Done.')]),
+    ]);
+    expect(estimateTimelineRowSize(messageRow(rows, 'step'), metrics)).toBe(metrics.lineHeight);
+});
+
 test('reasoning shown and each tool add a line', () => {
     const rows = rowsOf([
         assistant('step', [reasoning('thought', 'Looking at the file first.'), tool('read', 'read'), tool('grep', 'grep')]),

@@ -34,8 +34,12 @@ import { ToolExpandedContent } from './ToolExpandedContent';
 import { useToolRowTiming } from './useToolRowTiming';
 import { useToolRowOpenActions } from './useToolRowOpenActions';
 
-export const ToolPartContent: React.FC<ToolPartProps & { header?: ToolRowHeader; subagentSessionId?: string }> = ({
+const TOOL_ROW_LAYOUT = 'flex gap-1.5 rounded-xl py-1.5 ps-px';
+
+export const ToolPartContent: React.FC<React.PropsWithChildren<ToolPartProps> & { header?: ToolRowHeader; subagentSessionId?: string }> = ({
     part,
+    childCalls,
+    children,
     isExpanded,
     onToggle: toggleRow,
     isMobile,
@@ -47,8 +51,11 @@ export const ToolPartContent: React.FC<ToolPartProps & { header?: ToolRowHeader;
 }) => {
     const { t } = useI18n();
     const rowRef = React.useRef<HTMLDivElement>(null);
+    const hasCalls = Boolean(childCalls?.length);
+    const [showScript, setShowScript] = React.useState(false);
     const onToggle = (toolId: string) => {
-        if (!isExpanded) dispatchRowExpand(rowRef.current, isShellTool(part.tool) || normalizeToolName(part.tool) === 'openchamber_commands_exec_command');
+        if (!isExpanded) dispatchRowExpand(rowRef.current, hasCalls || isShellTool(part.tool) || normalizeToolName(part.tool) === 'openchamber_commands_exec_command');
+        if (showScript) setShowScript(false);
         toggleRow(toolId);
     };
     const state = part.state;
@@ -140,10 +147,10 @@ export const ToolPartContent: React.FC<ToolPartProps & { header?: ToolRowHeader;
     const storeDirectory = useChatTranscriptDirectory();
     const contentCompletion = useToolContentCompletion(
         part,
-        isExpanded || (presentation !== null && guestToolHeaderReadsOutput(presentation)),
+        (isExpanded && (!hasCalls || showScript)) || (presentation !== null && guestToolHeaderReadsOutput(presentation)),
         storeDirectory ?? undefined,
     );
-    const panelOpen = isExpanded && (contentCompletion.status !== 'loading' || contentCompletion.showProgress);
+    const panelOpen = isExpanded && (hasCalls || contentCompletion.status !== 'loading' || contentCompletion.showProgress);
     // Shell and subagent rows carry their duration: live while they run, final once settled.
     // Image generation takes tens of seconds; the ticking time shows it is still at work.
     const showsDuration = isShellTool(normalizedPartTool) || isTaskTool || part.tool === 'openchamber_image';
@@ -157,7 +164,7 @@ export const ToolPartContent: React.FC<ToolPartProps & { header?: ToolRowHeader;
             {}
             <div
                 className={cn(
-                    'group/tool flex gap-1.5 pe-2 ps-px py-1.5 rounded-xl',
+                    TOOL_ROW_LAYOUT, 'group/tool pe-2',
                     isMultiFileApplyPatch ? 'flex-wrap items-start cursor-pointer' : 'items-center cursor-pointer',
                 )}
                 onClick={isMultiFileApplyPatch ? () => onToggle(part.id) : handleMainRowClick}
@@ -168,6 +175,7 @@ export const ToolPartContent: React.FC<ToolPartProps & { header?: ToolRowHeader;
                     onToggle(part.id);
                 } : handleMainKeyDown}
                 role="button"
+                aria-expanded={isExpanded}
                 tabIndex={0}
             >
                 <div className={cn('flex gap-1.5', isMultiFileApplyPatch ? 'w-full min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5' : 'items-center flex-shrink-0')}>
@@ -360,10 +368,26 @@ export const ToolPartContent: React.FC<ToolPartProps & { header?: ToolRowHeader;
                 data-disclosure-overflow=""
                 style={{ overflowAnchor: 'none' }}
             >
-                <BlockBody onToggle={() => onToggle(part.id)}>
-                    {contentCompletion.status === 'whole' ? (
+                <BlockBody onToggle={() => onToggle(part.id)} style={hasCalls ? { paddingBlock: 0 } : undefined}>
+                    {children}
+                    {hasCalls && (
+                        <button
+                            type="button"
+                            aria-expanded={showScript}
+                            className={cn(TOOL_ROW_LAYOUT, 'w-full items-center text-muted-foreground hover:text-foreground', TOOL_ROW_TITLE_CLASS)}
+                            onClick={event => {
+                                if (!showScript) dispatchRowExpand(event.currentTarget, true);
+                                setShowScript(open => !open);
+                            }}
+                        >
+                            <DisclosureChevron expanded={showScript} className="size-3.5" />
+                            {t('chat.liveActivity.tool.script')} · {t('chat.toolPart.output')}
+                        </button>
+                    )}
+                    {hasCalls && !showScript ? null : contentCompletion.status === 'whole' ? (
                         <ToolExpandedContent
                             part={part}
+                            childCalls={childCalls}
                             state={state}
                             currentDirectory={currentDirectory}
                             isExpanded={isExpanded}

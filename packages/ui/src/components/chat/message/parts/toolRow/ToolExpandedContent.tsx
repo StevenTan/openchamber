@@ -1,5 +1,4 @@
 import React from 'react';
-import { codeModeCallParts } from '@/lib/opencode/code-mode-parts';
 import { directToolName } from '@/lib/opencode/tools';
 import { useMobileAppActions } from '@/apps/mobileAppContext';
 import { RuntimeAPIContext } from '@/contexts/runtimeAPIContext';
@@ -55,6 +54,7 @@ const RawAnswerToggle: React.FC<{ label: string; onToggle: () => void }> = ({ la
 
 interface ToolExpandedContentProps {
     part: ToolPartType;
+    childCalls?: readonly ToolPartType[];
     state: ToolStateUnion;
     currentDirectory: string;
     isExpanded: boolean;
@@ -67,6 +67,7 @@ const OVERSIZED_PATCH_HUNK = /^@@ -\d+(?:,\d+)? \+\d+(?:,\d+)? @@/m;
 
 export const ToolExpandedContent: React.FC<ToolExpandedContentProps> = React.memo(({
     part,
+    childCalls,
     state,
     currentDirectory,
     isExpanded,
@@ -125,7 +126,7 @@ export const ToolExpandedContent: React.FC<ToolExpandedContentProps> = React.mem
     const executeCode = React.useMemo(() => (isExecute ? executeScript(input) : undefined), [input, isExecute]);
     const executeCalls = React.useMemo(() => {
         if (!isExecute) return [];
-        const recorded = codeModeCallParts(part);
+        const recorded = childCalls?.slice() ?? [];
         return executeToolCalls(metadata, call => {
             const index = recorded.findIndex(record => record.tool === directToolName(call.tool)
                 && record.state.status === call.status
@@ -134,7 +135,7 @@ export const ToolExpandedContent: React.FC<ToolExpandedContentProps> = React.mem
             recorded.splice(index, 1);
             return false;
         });
-    }, [isExecute, metadata, part]);
+    }, [isExecute, metadata, childCalls]);
     const executeTruncation = React.useMemo(
         () => (isExecute ? executeOutputTruncation(metadata) : null),
         [isExecute, metadata],

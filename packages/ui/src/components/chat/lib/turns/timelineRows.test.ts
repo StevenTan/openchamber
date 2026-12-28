@@ -39,6 +39,21 @@ const turnEntry = (messages: ChatMessageEntry[]): TimelineEntry => {
 const summary: TimelineRowsOptions = { collapsedActivity: false, expandedTurns: new Map(), showReasoningTraces: true };
 const collapsed: TimelineRowsOptions = { collapsedActivity: true, expandedTurns: new Map(), showReasoningTraces: true };
 
+test('a Code Mode script occupies one row while all its commands count toward activity', () => {
+    const script = { ...readPart, id: 'script', callID: 'outer', tool: 'openchamber_execute' };
+    const calls = Array.from({ length: 50 }, (_, i): ToolPart => ({
+        ...readPart, id: `part${i}`, callID: `call${i}`, tool: 'openchamber_commands_exec_command',
+        state: { status: 'completed', input: { cmd: 'pwd' }, time: { start: 1, end: 2 }, output: '', metadata: { codeModeParent: 'outer' } },
+    }));
+    const entry = turnEntry([assistant('step', [script, ...calls, textPart('answer', 'Done')], 'stop')]);
+    const rows = buildTimelineRows([entry], { ...collapsed, expandedTurns: new Map([['fold:step:script', true]]) }, []);
+    const fold = rows.find(row => row.kind === 'turn-fold');
+    expect(fold?.children).toHaveLength(1);
+    expect(fold?.children[0]?.slice?.to?.partId).toBe('answer');
+    expect(fold?.tools.get('shell')).toBe(50);
+    expect(fold?.messages.get('step')?.parts).toHaveLength(51);
+});
+
 describe('answerChunkCuts', () => {
     test('leaves a short text whole', () => {
         expect(answerChunkCuts(paragraph(1).repeat(10))).toEqual([]);

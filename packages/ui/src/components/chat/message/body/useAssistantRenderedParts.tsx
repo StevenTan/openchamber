@@ -15,7 +15,7 @@ import { isExpandableTool } from '../parts/toolRenderUtils';
 import { ShownPartCard, ShownToolCard } from '../parts/ShownToolCard';
 import { isShownInPlace } from '@/lib/opencode/tools';
 import { LiveActivityCollapse } from '../../components/LiveActivityCollapse';
-import { ActivityRowSkipContext, isActivityRowPart, isToolRowShown } from '../../lib/turns/activityRows';
+import { ActivityRowSkipContext, groupCodeModeCalls, isActivityRowPart, isToolRowShown } from '../../lib/turns/activityRows';
 import { LiveFinalActivityContext, LiveTurnHoistedPagesContext } from '../../components/liveActivityContext';
 import { MessageSliceContext } from '../messageSliceContext';
 import { MessageSelectionMark } from '../../messageSelection/MessageSelectionMark';
@@ -66,6 +66,7 @@ export const useAssistantRenderedParts = ({
     const activityRowSkip = React.useContext(ActivityRowSkipContext);
     const hoistedPages = React.useContext(LiveTurnHoistedPagesContext);
     const slice = React.useContext(MessageSliceContext);
+    const { calls, nested } = React.useMemo(() => groupCodeModeCalls(visibleParts), [visibleParts]);
 
     return React.useMemo(() => {
         if (slice?.onlyMessageEnd) return [];
@@ -99,6 +100,10 @@ export const useAssistantRenderedParts = ({
                 }
             }
             if (slice?.to && (slice.to.offset === 0 ? part.id === slice.to.partId : visibleParts[i - 1]?.id === slice.to.partId)) break;
+            if (nested.has(part)) {
+                i++;
+                continue;
+            }
             if (rowsToSkip > 0 && isActivityRowPart(part)) {
                 rowsToSkip -= 1;
                 i += 1;
@@ -229,6 +234,7 @@ export const useAssistantRenderedParts = ({
                         <FadeInOnReveal key={`tool-${toolPart.id}`}>
                             <ToolPart
                                 part={toolPart}
+                                childCalls={calls.get(toolPart)}
                                 isExpanded={expandedTools.has(toolPart.id)}
                                 onToggle={onToggleTool}
                                 isMobile={isMobile}
@@ -279,6 +285,8 @@ export const useAssistantRenderedParts = ({
         return answerRendered;
     }, [
         activityRowSkip,
+        calls,
+        nested,
         alwaysShowMessageActions,
         hoistedPages,
         collapsibleThinkingBlocks,

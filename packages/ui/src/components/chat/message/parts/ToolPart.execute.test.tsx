@@ -1,5 +1,5 @@
 import { createOpenCodeBackend } from "@/lib/opencode/backend"
-import { act } from 'react';
+import { act, useState } from 'react';
 import { expect, test } from 'bun:test';
 import { createRoot } from 'react-dom/client';
 import { Window } from 'happy-dom';
@@ -7,11 +7,26 @@ import { OpenCode } from '@opencode/client';
 import type { JsonValue, ToolPart as ToolPartData } from '@/lib/opencode/model';
 import { SyncProvider } from '@/sync/sync-context';
 import { I18nProvider } from '@/lib/i18n';
+import { RuntimeAPIContext } from '@/contexts/runtimeAPIContext';
+import type { RuntimeAPIs } from '@/lib/api/types';
 import { ThemeSystemContext, type ThemeContextValue } from '@/contexts/theme-system-context';
 import { getDefaultTheme } from '@/lib/theme/themes';
 import { useGuestsStore } from '@/lib/guests/store';
 
 const { default: ToolPart } = await import('./ToolPart');
+const { default: MessageBody } = await import('../MessageBody');
+
+const unavailable = (): never => { throw new Error('Activity rendering must not call runtime APIs'); };
+const runtime: RuntimeAPIs = {
+  runtime: { platform: 'web', isDesktop: false, isVSCode: false },
+  get terminal() { return unavailable(); },
+  get git() { return unavailable(); },
+  get files() { return unavailable(); },
+  get settings() { return unavailable(); },
+  get permissions() { return unavailable(); },
+  get notifications() { return unavailable(); },
+  get sourceControl() { return unavailable(); },
+};
 
 const unexpectedThemeChange = (): never => { throw new Error('Rendering must not change the theme'); };
 const theme = getDefaultTheme(false);
@@ -232,17 +247,32 @@ test('a Code Mode call shows its script, the tools it called, and the truncation
         ] },
       },
     };
-    await act(async () => {
+    const Activity = ({ parts }: { parts: ToolPartData[] }) => {
+      const [expanded, setExpanded] = useState(new Set<string>());
+      return <MessageBody messageId={part.messageID} parts={parts} isUser={false} isMessageCompleted messageFinish="stop"
+        isMobile={false} copiedCode={null} onCopyCode={() => {}} expandedTools={expanded}
+        onToggleTool={id => setExpanded(current => current.has(id) ? new Set() : new Set([id]))}
+        onShowPopup={() => {}} streamPhase="completed" allowAnimation={false} hasTextContent={false} showReasoningTraces />;
+    };
+    const renderActivity = async (parts: ToolPartData[]) => act(async () => {
       root.render(
         <SyncProvider backend={createOpenCodeBackend(sdk)} directory="/repo">
           <I18nProvider>
             <ThemeSystemContext.Provider value={themeContext}>
-              <ToolPart key={filePart.id} part={filePart} isExpanded={false} isMobile={false} onToggle={() => {}} />
+              <RuntimeAPIContext.Provider value={runtime}><Activity parts={parts} /></RuntimeAPIContext.Provider>
             </ThemeSystemContext.Provider>
           </I18nProvider>
         </SyncProvider>,
       );
     });
+    const toggle = async (text: string) => {
+      const row = Array.from(container.querySelectorAll<HTMLElement>('[aria-expanded]')).find(el => el.textContent?.includes(text));
+      if (!row) throw new Error(`Missing row: ${text} in ${container.textContent}`);
+      await act(async () => { row.click(); });
+    };
+    await renderActivity([filePart]);
+    expect(container.textContent).not.toContain('notes.txt');
+    await toggle('Script');
     expect(container.textContent).toContain('example.ts');
     expect(container.textContent).toContain('notes.txt');
     expect(container.textContent).toContain('+1');
@@ -259,15 +289,41 @@ test('a Code Mode call shows its script, the tools it called, and the truncation
     expect(container.textContent).not.toContain('SCRIPT_SUMMARY');
     await act(async () => { readRow.querySelector<HTMLElement>('.cursor-pointer')!.click(); });
     expect(container.textContent).toContain('READ_RESULT');
-    await act(async () => {
-      root.render(
-        <SyncProvider backend={createOpenCodeBackend(sdk)} directory="/repo"><I18nProvider><ThemeSystemContext.Provider value={themeContext}>
-          <ToolPart key={filePart.id} part={filePart} isExpanded isMobile={false} onToggle={() => {}} />
-        </ThemeSystemContext.Provider></I18nProvider></SyncProvider>,
-      );
-    });
+    await toggle('Script · Output');
+    expect(container.textContent).toContain('SCRIPT_SUMMARY');
     expect(container.textContent).toContain('Tool calls');
     expect(container.textContent).not.toContain('{"path":"/repo/notes.txt"}');
+    await toggle('Script');
+    await toggle('Script');
+    expect(container.textContent).toContain('notes.txt');
+    expect(container.textContent).not.toContain('READ_RESULT');
+    expect(container.textContent).not.toContain('SCRIPT_SUMMARY');
+
+    const script = (id: string): ToolPartData => ({
+      ...part, id, callID: `call_${id}`, tool: 'openchamber_execute',
+      state: { status: 'completed', input: { code, summary: `Check ${id}` }, output: 'DONE', time: { start: 1, end: 3 } },
+    });
+    const command = (id: string, parent: string): ToolPartData => ({
+      ...part, id, callID: `cmd_${id}`, tool: 'openchamber_commands_exec_command',
+      state: { status: 'completed', input: { cmd: `echo ${id}` }, output: `result_${id}`, time: { start: 1, end: 2 },
+        metadata: { codeModeParent: `call_${parent}` } },
+    });
+    const paired = [script('one'), script('two'), command('beta', 'two'), command('alpha', 'one'), command('orphan', 'missing')];
+    await renderActivity(paired);
+    expect(container.textContent).toContain('echo orphan');
+    expect(container.textContent).not.toContain('echo beta');
+    expect(container.textContent).not.toContain('echo alpha');
+    await toggle('Check one');
+    expect(container.textContent).not.toContain('echo beta');
+    expect(container.textContent?.match(/echo alpha/g)).toHaveLength(1);
+    await toggle('echo alpha');
+    expect(container.textContent).toContain('result_alpha');
+    await renderActivity([...paired, command('gamma', 'one')]);
+    expect(container.textContent).toContain('echo gamma');
+    expect(container.textContent).toContain('result_alpha');
+    await toggle('Check one');
+    await toggle('Check one');
+    expect(container.textContent).not.toContain('result_alpha');
   } finally {
     await act(async () => { root.unmount(); });
     await happyWindow.happyDOM.abort();
