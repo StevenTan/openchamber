@@ -1,0 +1,22 @@
+{
+  "compilerOptions": {
+    "target": "ESNext",
+    "lib": ["ESNext"],
+    "module": "NodeNext",
+    "strict": true,
+    "skipLibCheck": true,
+    "types": ["node"],
+    "resolveJsonModule": true,
+    "declaration": true,
+    "noEmitOnError": true,
+    "rootDir": "../../vendor/opencode/packages/codemode",
+    "outDir": "server/lib/agent-code-mode/dist/codemode",
+    "paths": {
+      "effect": ["./node_modules/effect/dist/index.d.ts"],
+      "effect/http": ["./node_modules/effect/dist/http/index.d.ts"],
+      "effect/*": ["./node_modules/effect/dist/*.d.ts"],
+      "acorn": ["./node_modules/acorn/dist/acorn.d.ts"]
+    }
+  },
+  "include": ["../../vendor/opencode/packages/codemode/src/**/*.ts"]
+}

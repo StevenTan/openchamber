@@ -177,6 +177,34 @@ it('shows typed command and file signatures and keeps full schemas available ins
   expect((await f.run('return await tools.browser.snapshot({});')).output.ok).toBe(false);
 });
 
+it('reports script coordinates and the effects of calls before a failure', async () => {
+  const f = await fixture();
+  const syntax = await f.run('const x = ;');
+  expect(syntax.output.head).toContain('ParseError');
+  expect(syntax.output.head).toContain('(line 1, col 11)');
+  expect(syntax.output.head).toContain('const x = ⟦^⟧;');
+  expect((await f.run('const x = {')).output.head).toContain('(line 1, col 12)');
+
+  const runtime = await f.run([
+    'await tools.file.write({path:"saved.txt",content:"saved"});',
+    'await tools.exec_command({cmd:"exit 7"});',
+    'await tools.exec_command({cmd:"read line",yield_time_ms:250});',
+    '\treturn ("中文", missing);',
+  ].join('\n'));
+  expect(runtime.output.head).toContain('ExecutionFailure');
+  expect(runtime.output.head).toContain('(line 4, col 16)');
+  expect(runtime.output.head).toContain('return ("中文", ⟦^⟧missing);');
+  expect(runtime.output.head).toContain('file.write completed');
+  expect(runtime.output.head).toContain('exec_command exit_code=7');
+  expect(runtime.output.head).toMatch(/exec_command running session_id=\d+/);
+  expect(await fs.readFile(path.join(f.directory, 'saved.txt'), 'utf8')).toBe('saved');
+
+  const failed = await f.run('await store("x", 1); await load("x"); await store(12, 2);');
+  expect(failed.output.head).toContain('[ToolFailure]');
+  expect(failed.output.head).toContain('openchamber_commands.store completed; openchamber_commands.load completed; openchamber_commands.store failed');
+  expect((await f.run('await load("x");')).output).toMatchObject({ ok: true, value: null });
+});
+
 it('batches shell checks and keeps JSON across scripts without exposing intermediate output', async () => {
   const f = await fixture();
   const result = await f.run(`

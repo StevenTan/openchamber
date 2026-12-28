@@ -408,11 +408,11 @@
         "@octokit/rest": "^22.0.1",
         "@openchamber/sdk": "workspace:*",
         "@opencode/client": "2.3.2",
-        "@opencode/codemode": "2.3.2",
         "@opencode/schema": "2.3.2",
         "@playwright/mcp": "0.0.86",
         "@simplewebauthn/server": "13.3.3",
         "@vscode/ripgrep": "^1.18.0",
+        "acorn": "8.15.0",
         "bun-pty": "0.6.0",
         "compression": "^1.8.1",
         "cron-parser": "^5.10.1",
@@ -1224,8 +1224,6 @@
     "@openchamber/web": ["@openchamber/web@workspace:packages/web"],
 
     "@opencode/client": ["@opencode/client@2.3.2", "https://registry.npmmirror.com/@opencode/client/-/client-2.3.2.tgz", { "dependencies": { "@opencode/protocol": "2.3.2", "@opencode/schema": "2.3.2" }, "peerDependencies": { "effect": "4.1.0", "solid-js": ">=1.9.0" }, "optionalPeers": ["effect", "solid-js"] }, "sha512-zwlR1Q0MQxpLJU4tILaaNyHrexNQpTbquy4Lv4i5lwkSba5MMuhK0tsPmGhyLIrqAyY+sY1qI75dOzOpsCJK7Q=="],
-
-    "@opencode/codemode": ["@opencode/codemode@2.3.2", "https://registry.npmmirror.com/@opencode/codemode/-/codemode-2.3.2.tgz", { "dependencies": { "acorn": "8.15.0", "effect": "4.1.0" } }, "sha512-3TrCoC/4KgZS0u6/Lek8SOT+Ez13h0lSXoYjgpEE+j/+LoO746f0HbRhOBKt4QJGEcwVJ+9scmhtVrYGKC5x7Q=="],
 
     "@opencode/protocol": ["@opencode/protocol@2.3.2", "https://registry.npmmirror.com/@opencode/protocol/-/protocol-2.3.2.tgz", { "dependencies": { "@opencode/schema": "2.3.2", "effect": "4.1.0" } }, "sha512-AEb1DZeWYrCVm+g2OUPWBLskCzGr4sXYj59Do8PzTHFb4a6jrDL0wN7kqYq65NrXGOW32alwxlnMHxJSjAfJ+w=="],
 

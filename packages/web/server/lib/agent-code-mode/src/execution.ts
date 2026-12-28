@@ -1,4 +1,4 @@
-import { CodeMode, Extension, Tool } from "@opencode/codemode";
+import { CodeMode, type Extension, Tool } from "../dist/codemode/src/index.js";
 import { Effect, Predicate, Schema } from "effect";
 import { display, fetchBodies } from "./fetch.js";
 
@@ -21,22 +21,79 @@ export interface ScriptCall {
   time: { start: number; end?: number };
 }
 
-export function scriptRuntime(tools: readonly ScriptTool[], progress: (update: { completedTools: number; fetchCall?: ScriptCall }, text?: string) => Effect.Effect<void>, extensions: readonly Extension.Extension[] = []) {
+const toolBindings = {
+  search: false,
+  aliases: {
+    exec_command: "openchamber_commands.exec_command",
+    write_stdin: "openchamber_commands.write_stdin",
+  },
+  globals: {
+    store: { tool: "openchamber_commands.store", parameters: ["key", "value", "description"] },
+    load: { tool: "openchamber_commands.load", parameters: ["key"], result: "value" },
+    listStores: { tool: "openchamber_commands.list_stores", parameters: [], result: "stores" },
+    deleteStore: { tool: "openchamber_commands.delete_store", parameters: ["key"], result: "deleted" },
+  },
+};
+
+function scriptDiagnostic(error: CodeMode.Diagnostic, code: string, calls: Map<string, string>): CodeMode.Diagnostic {
+  const suggestions = error.kind === "UnknownTool"
+    ? ["Check ALL_TOOLS for the exact JavaScript path and inputSchema."]
+    : [...error.suggestions ?? []];
+  const diagnostic = { ...error, suggestions };
+  if (calls.size) suggestions.push(`Calls in start order: ${[...calls.values()].join("; ")}. Check effects before retrying.`);
+  if (!error.location) return diagnostic;
+  const { line, column } = error.location;
+  const source = code.split(/\r\n|[\r\n\u2028\u2029]/)[line - 1] ?? "";
+  const index = column - 1;
+  const before = source.slice(Math.max(0, index - 80), index);
+  const after = source.slice(index, index + 80);
+  diagnostic.message += `\n${index > 80 ? "…" : ""}${before}⟦^⟧${after}${source.length > index + 80 ? "…" : ""}`;
+  return diagnostic;
+}
+
+function toolOutcome(name: string, result: { status: "success"; value: unknown } | { status: "failure" | "interrupted" }) {
+  if (result.status !== "success") return result.status === "failure" ? "failed" : "interrupted";
+  const { value } = result;
+  if (Predicate.isObject(value)) {
+    if ("ok" in value && value.ok === false) return "failed";
+    if (name === "openchamber_commands.exec_command" || name === "openchamber_commands.write_stdin") {
+      if ("status" in value && value.status === "running" && "session_id" in value) return `running session_id=${value.session_id}`;
+      if ("signal" in value && value.signal) return `signal=${value.signal}`;
+      if ("exit_code" in value && Predicate.isNumber(value.exit_code)) return `exit_code=${value.exit_code}`;
+    }
+  }
+  return "completed";
+}
+
+type Progress = (update: { completedTools: number; fetchCall?: ScriptCall }, text?: string) => Effect.Effect<void>;
+
+export function scriptRuntime(tools: readonly ScriptTool[], progress: Progress, extensions: readonly Extension.Extension[] = []) {
+  return { execute: (code: string) => Effect.suspend(() => runScript(code, tools, progress, extensions)) };
+}
+
+function runScript(code: string, tools: readonly ScriptTool[], progress: Progress, extensions: readonly Extension.Extension[]) {
   let completedTools = 0;
   let nextFetch = 0;
   const files: Array<{ type: "file"; uri: string; mime: string }> = [];
   const networkCalls = new WeakMap<object, ScriptCall>();
-  const runtime = CodeMode.make({ extensions, hooks: {
+  const calls = new Map<string, string>();
+  const runtime = CodeMode.make({ extensions, toolBindings, explicitReturn: true, hooks: {
+    "tool.before": call => Effect.sync(() => { calls.set(call.key, `${call.name} pending`); }),
+    "tool.after": (call, result) => Effect.sync(() => {
+      calls.set(call.key, `${call.name} ${toolOutcome(call.name, result)}`);
+    }),
     "extension.before": call => Effect.gen(function* () {
       if (call.name !== "fetch") return;
       const row: ScriptCall = { id: String(nextFetch++), tool: "fetch", input: display(call.args), status: "running", time: { start: Date.now() } };
       networkCalls.set(call, row);
+      calls.set(row.id, "fetch pending");
       yield* progress({ completedTools, fetchCall: row });
     }),
     "extension.after": (call, result) => Effect.gen(function* () {
       const row = networkCalls.get(call);
       if (!row) return;
       row.status = result.status === "success" ? "completed" : "error";
+      calls.set(row.id, `fetch ${toolOutcome("fetch", result)}`);
       row.time.end = Date.now();
       const text = result.status === "failure" ? String(result.error)
         : result.status === "interrupted" ? "Fetch interrupted"
@@ -59,28 +116,15 @@ export function scriptRuntime(tools: readonly ScriptTool[], progress: (update: {
   const catalog = Schema.decodeUnknownSync(Schema.Json)(tools.map(tool => ({
     name: `tools.${tool.path}`, description: tool.description, inputSchema: tool.input, outputSchema: tool.output,
   })));
-  const namespaces = [...new Set(tools.map(tool => tool.path.split(".")[0]))];
-  const bindings = namespaces.map(name => `[${JSON.stringify(name)}]: tools[${JSON.stringify(name)}]`);
-  for (const name of ["exec_command", "write_stdin"]) {
-    if (tools.some(tool => tool.path === `openchamber_commands.${name}`)) bindings.push(`${name}: tools.openchamber_commands.${name}`);
-  }
-  return { execute: (code: string) => runtime.execute(`return await (async (tools, search) => {
-    const store = (key, value, description) => tools.openchamber_commands.store(description === undefined ? {key, value} : {key, value, description});
-    const load = async key => (await tools.openchamber_commands.load({key})).value;
-    const listStores = async () => (await tools.openchamber_commands.list_stores({})).stores;
-    const deleteStore = async key => (await tools.openchamber_commands.delete_store({key})).deleted;
-    return await (async () => {\n${code}\n})();
-  })({${bindings.join(",")}}, undefined);`, { ALL_TOOLS: catalog }).pipe(Effect.map(result => ({
-    result: !result.ok && result.error.kind === "UnknownTool" ? {
-      ...result, error: { ...result.error, suggestions: ["Check ALL_TOOLS for the exact JavaScript path and inputSchema."] },
-    } : result,
+  return runtime.execute(code, { ALL_TOOLS: catalog }).pipe(Effect.map(result => ({
+    result: result.ok ? result : { ...result, error: scriptDiagnostic(result.error, code, calls) },
     completedTools, files,
-  }))) };
+  })));
 }
 
 export function scriptOutput(result: CodeMode.Result) {
   const output = result.ok ? Predicate.isString(result.value) ? result.value : JSON.stringify(result.value)
-    : [result.error.message, ...result.error.suggestions ?? []].join("\n");
+    : [`[${result.error.kind}] ${result.error.message}`, ...result.error.suggestions ?? []].join("\n");
   const warnings = result.ok && result.warnings?.length ? `Warnings:\n${result.warnings.map(item => `- [${item.kind}] ${item.message}`).join("\n")}` : undefined;
   const logs = result.logs?.length ? `Logs:\n${result.logs.join("\n")}` : undefined;
   const notes = [warnings, logs].filter(Boolean).join("\n\n");

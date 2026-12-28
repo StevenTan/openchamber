@@ -1,6 +1,6 @@
 # Nix builds
 
-Run the server with `nix run .#openchamber` or build the desktop with `nix build .#openchamber-desktop`.
+Initialize the `vendor/opencode` submodule for the shared Code Mode interpreter. Run the server with `nix run .#openchamber` or build the desktop with `nix build .#openchamber-desktop`.
 
 Server and desktop outputs support `x86_64-linux`, `aarch64-linux` and `aarch64-darwin`. On macOS, the desktop output contains `Applications/OpenChamber.app`; `nix run .#gui` starts its executable. The Nix app is ad-hoc signed, not notarized.
 

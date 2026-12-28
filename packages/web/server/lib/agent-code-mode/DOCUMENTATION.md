@@ -10,8 +10,12 @@ Page rendering, image generation and secrets have direct MCP entries named
 chat cards. The managed adapter supplies original call ids, answer metadata and
 chat-reply cancellation.
 
-`execution.ts` runs JavaScript with the official `@opencode/codemode` confined
-interpreter. Command, file, browser, asynchronous question and control tools
+`execution.ts` runs the submitted JavaScript unchanged in the confined interpreter
+built from `vendor/opencode/packages/codemode`. For both backends, OpenChamber
+disables built-in search and requires an explicit `return` for a result. Command
+aliases and session helpers bind to the permission-filtered tools. They share
+the canonical tools' call budget, hooks and activity records.
+Command, file, browser, asynchronous question and control tools
 connect through official SDK in-memory MCP transports to their existing server
 factories. Those services own argument validation, execution and permissions.
 Backend-specific tools and externally configured MCP servers keep direct entries.
@@ -75,6 +79,12 @@ script is cancelled, including while reading a response body. Skill filtering us
   `head` and `tail` instead. The host archives the complete JSON result.
   Without a host archive the service saves oversized results under the workspace's
   `.openchamber/tool-output/`. Images are independent of the text budget.
+- Failed scripts identify the interpreter diagnostic kind. Locations refer to
+  the submitted JavaScript. The service marks the interpreter's line and column
+  in a short source excerpt. Tool errors keep their own messages
+  and file coordinates. Calls appear in start order with their observed outcomes,
+  including exit codes and running command session IDs. Earlier effects survive
+  script failure. The service never replays a script automatically.
 - MCP progress notifications and final metadata carry `completedTools`. Each
   service records its own activity, and fetch progress updates one fetch activity.
   The session database keeps child inputs and at most 64 KiB of text per
@@ -103,6 +113,11 @@ commands. The native skill tool stays outside the model tool list. Explicit user
 skill attachments remain user-provided context.
 
 ## Decisions
+
+### Why track calls through interpreter hooks
+
+The interpreter lists admitted calls even when they fail or get interrupted.
+The hooks distinguish their outcomes without storing arguments or outputs again.
 
 ### Why the model receives typed values
 

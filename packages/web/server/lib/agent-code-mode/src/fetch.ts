@@ -1,4 +1,4 @@
-import { Extension } from "@opencode/codemode";
+import { Extension } from "../dist/codemode/src/index.js";
 import { Effect, Predicate, type Schema } from "effect";
 
 const TIMEOUT_MS = 30_000

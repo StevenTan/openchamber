@@ -382,6 +382,7 @@ export const startStand = async ({ log, logsDir, onStop }) => {
   const launchApi = () => {
     const env = { OPENCHAMBER_PORT: String(apiPort), OPENCHAMBER_RELAY_HOST: "off" }
     if (process.platform !== "win32") return launch(["run", "dev:server"], webRoot, env)
+    execFileSync(bun, ["run", "build:codemode"], { cwd: webRoot, env: standEnv(info), stdio: "inherit" })
     execFileSync(bun, [join(REPO_ROOT, "scripts/build-builtin-extensions.mjs")], { cwd: webRoot, env: standEnv(info), stdio: "ignore" })
     return launch(["server/index.js", "--port", String(apiPort)], webRoot, { ...env, OPENCHAMBER_ALLOW_DEV_ORIGINS: "1" })
   }
