@@ -124,18 +124,21 @@ describe('MessageFilesDisplay pasted text files', () => {
     expect(popups[0].content).toBe(content);
   });
 
-  test('a compact image thumbnail keeps the image popup payload', async () => {
-    await renderFiles([file({ mime: 'image/png', filename: 'shot.png', url: 'data:image/png;base64,aGVsbG8=' })], true);
+  for (const compact of [true, false]) {
+    test(`a ${compact ? 'compact' : 'grid'} thumbnail opens the image preview`, async () => {
+      await renderFiles([file({ mime: 'image/png', filename: 'shot.png', url: 'data:image/png;base64,aGVsbG8=' })], compact);
 
-    const chip = [...container.querySelectorAll('button')].find((entry) => entry.getAttribute('aria-label') === 'shot.png');
-    expect(chip).toBeDefined();
-    await clickChip(chip!);
+      const chip = container.querySelector('button[aria-label="shot.png"]');
+      expect(chip).not.toBeNull();
+      await clickChip(chip!);
 
-    expect(popups).toHaveLength(1);
-    expect(popups[0].content).toBe('');
-    expect(popups[0].image?.url).toBe('data:image/png;base64,aGVsbG8=');
-    expect(popups[0].image?.mimeType).toBe('image/png');
-  });
+      expect(popups).toHaveLength(1);
+      expect(popups[0].content).toBe('');
+      expect(popups[0].image?.url).toBe('data:image/png;base64,aGVsbG8=');
+      expect(popups[0].image?.mimeType).toBe('image/png');
+      expect(popups[0].image?.origin).toBe(chip!.querySelector('img'));
+    });
+  }
 
   test('a pdf chip keeps today\'s behavior', async () => {
     await renderFiles([file({ mime: 'application/pdf', filename: 'doc.pdf', url: 'data:application/pdf;base64,aGVsbG8=' })], false);
@@ -157,21 +160,16 @@ describe('MessageFilesDisplay pasted text files', () => {
     expect(container.textContent).toContain('doc.pdf');
   });
 
-  test('a compact chip of a file attached by path opens that file instead of an image preview', async () => {
-    const opened: Array<{ directory: string; path: string }> = [];
-    const original = useUIStore.getState().openContextFile;
-    useUIStore.setState({ openContextFile: (directory, path) => { opened.push({ directory, path }); } });
-    try {
-      await renderFiles([file({ filename: 'notes.md', url: 'file:///repo/docs/notes.md' })], true);
-
-      const chip = [...container.querySelectorAll('button')].find((entry) => entry.textContent?.includes('notes.md'));
+  for (const [filename, mime] of [['notes.md', 'text/plain'], ['shot.png', 'image/png']]) {
+    test(`a compact ${filename} attachment by path opens the file instead of an image preview`, async () => {
+      const path = `/repo/docs/${filename}`;
+      await renderFiles([file({ filename, mime, url: `file://${path}` })], true);
+      const chip = [...container.querySelectorAll('button')].find((entry) => entry.textContent?.includes(filename));
       expect(chip).toBeDefined();
       await clickChip(chip!);
 
       expect(popups).toHaveLength(0);
-      expect(opened.map((entry) => entry.path)).toEqual(['/repo/docs/notes.md']);
-    } finally {
-      useUIStore.setState({ openContextFile: original });
-    }
-  });
+      expect(useUIStore.getState().pendingFileFocusPath).toBe(path);
+    });
+  }
 });

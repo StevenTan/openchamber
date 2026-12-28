@@ -8,6 +8,7 @@ import { useI18n } from '@/lib/i18n';
 import { getRuntimeKey } from '@/lib/runtime-switch';
 import { formatFileSize } from '@/lib/fileSize';
 import { resolveAttachmentOpenTarget } from '@/lib/messages/attachmentPreview';
+import { cn } from '@/lib/utils';
 import { useOpenAttachment } from '../../message/useOpenAttachment';
 import type { ToolPopupContent } from '../../message/types';
 
@@ -79,7 +80,8 @@ export const ComposerAttachmentCard = React.memo(function ComposerAttachmentCard
   };
   return (
     <div className="group relative w-36 shrink-0 overflow-hidden rounded-lg oc-tile" data-composer-attachment={file.filename}>
-      <button type="button" onClick={open} aria-label={file.filename} className="flex w-full flex-col text-start">
+      <button type="button" onClick={open} aria-label={file.filename}
+        className={cn('flex w-full flex-col text-start', isImage && thumbnail && onShowPopup && 'cursor-zoom-in')}>
         <div className="flex h-24 w-full items-center justify-center overflow-hidden">
           {thumbnail
             ? <img ref={imageRef} src={thumbnail} alt="" className="h-full w-full object-contain" />

@@ -445,7 +445,10 @@ export const MessageFilesDisplay = memo(({ files, onShowPopup, compact = false, 
                         onClick={(event) => {
                           if (openTarget) openAttachment(openTarget, event);
                         }}
-                        className="relative flex-none border border-edge-muted bg-muted/10 overflow-hidden snap-start h-12 w-12 sm:h-14 sm:w-14 md:h-16 md:w-16 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-1 focus-visible:ring-ring"
+                        className={cn(
+                          'relative flex-none border border-edge-muted bg-muted/10 overflow-hidden snap-start h-12 w-12 sm:h-14 sm:w-14 md:h-16 md:w-16 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-1 focus-visible:ring-ring',
+                          openTarget?.kind === 'popup' && openTarget.popup.image && 'cursor-zoom-in',
+                        )}
                         style={thumbnailSize ? { width: thumbnailSize, height: thumbnailSize } : undefined}
                         aria-label={filename}
                       >
@@ -491,21 +494,30 @@ export const MessageFilesDisplay = memo(({ files, onShowPopup, compact = false, 
         const issueLinkKind = getIssueLinkKind(file);
 
         if (isImage && file.url) {
+          const openTarget = resolveOpenTarget(file);
+          const thumbnail = (
+            <StatusImage
+              src={file.url}
+              alt={fileName}
+              variant="thumbnail"
+              className="h-full w-full"
+              imgClassName="h-full w-full object-cover"
+              lazy
+            />
+          );
           return (
             <div
               key={file.url || `${fileName}-${index}`}
               className="relative aspect-video rounded-lg border border-edge-muted bg-muted/10 overflow-hidden group"
             >
-              <StatusImage
-                src={file.url}
-                alt={fileName}
-                variant="thumbnail"
-                className="h-full w-full"
-                imgClassName="h-full w-full object-cover"
-                lazy
-              />
-              <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity" />
-              <div className="absolute bottom-0 inset-s-0 inset-e-0 p-2 text-white opacity-0 group-hover:opacity-100 transition-opacity">
+              {openTarget?.kind === 'popup' && openTarget.popup.image ? (
+                <button type="button" aria-label={fileName} onClick={(event) => openAttachment(openTarget, event)}
+                  className="block h-full w-full cursor-zoom-in">
+                  {thumbnail}
+                </button>
+              ) : thumbnail}
+              <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity" />
+              <div className="pointer-events-none absolute bottom-0 inset-s-0 inset-e-0 p-2 text-white opacity-0 group-hover:opacity-100 transition-opacity">
                 <p className="text-xs font-medium truncate">{fileName}</p>
                 {sizeText && <p className="text-xs opacity-80">{sizeText}</p>}
               </div>
@@ -653,7 +665,7 @@ const ImageGallery = memo(({ urls, caption, onShowPopup }: ImageGalleryProps) =>
                 index,
               },
             })}
-            className="relative aspect-square rounded-lg border border-edge-muted bg-muted/10 overflow-hidden group"
+            className={cn('relative aspect-square rounded-lg border border-edge-muted bg-muted/10 overflow-hidden group', onShowPopup && 'cursor-zoom-in')}
           >
             <img
               src={url}

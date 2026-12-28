@@ -111,6 +111,7 @@ export const ImagePreviewDialog: React.FC<{
             returnFocus: false,
             escKey: false,
             arrowKeys: false,
+            imageClickAction: 'close',
             wheelToZoom: true,
             initialZoomLevel: (level) => {
                 const size = level.elementSize;
