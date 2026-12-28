@@ -4,7 +4,7 @@ import { z } from "zod"
 import type { JsonValue, Metadata, ToolInput, ToolState } from "./model"
 import { opencodeNamespaceTool } from "./opencode-namespace-tools"
 import { normalizeToolName, type ToolName } from "./tool-name"
-import { booleanish, optionalCount, optionalText } from "./toolInputSchemas"
+import { booleanish, fileDiffSchema, optionalText } from "./toolInputSchemas"
 import { directToolName, executeSummary } from "./tool-activity"
 import { commandDescription, MAX_COMMAND_LENGTH } from "./tool-command-description"
 
@@ -112,14 +112,6 @@ const inputSchema = z
       .catch(undefined),
   })
   .catch({})
-
-const fileDiffSchema = z.object({
-  file: optionalText,
-  patch: optionalText,
-  additions: optionalCount,
-  deletions: optionalCount,
-  status: z.enum(["added", "deleted", "modified"]).optional().catch(undefined),
-})
 
 const executeToolCallSchema = z.object({
   tool: optionalText,
@@ -721,7 +713,8 @@ export function toolListingChanges(
     return path ? [path] : []
   }
   if (name === OPENCODE_TOOLS.patch) {
-    return [...new Set([...patchInputFiles(input), ...toolFileDiffs(metadata).map((file) => file.file)])]
+    const paths = toolFileDiffs(metadata).flatMap(({ file, movedFrom }) => movedFrom ? [movedFrom, file] : [file])
+    return [...new Set([...patchInputFiles(input), ...paths])]
   }
   return LISTING_NEUTRAL_TOOLS.has(name) ? [] : null
 }

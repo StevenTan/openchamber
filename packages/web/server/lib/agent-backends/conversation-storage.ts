@@ -7,6 +7,7 @@ import type { SqliteConnection } from '../message-search/sqlite.js';
 import { migrateConversationStorage } from './conversation-storage-migration.js';
 import { createConversationIndex } from './conversation-index.js';
 import { createToolOutputFiles } from './tool-output-files.js';
+import { createPatchDrafts } from '../agent-file/patch-drafts.js';
 import { createSessionMemory } from '../agent-command/src/session-memory.js';
 import { initializeMessages, messageTransaction, readMessage, readMessageInfo, readPart, replaceMessageParts, saveMessageInfo, savePart } from './conversation-messages.js';
 import { readPartPatches } from './conversation-patches.js';
@@ -27,6 +28,7 @@ export function createConversationStorage(dataDir: string) {
   index.exec('PRAGMA journal_mode = WAL; CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, backend_id TEXT NOT NULL, data TEXT NOT NULL)');
   const catalog = createConversationIndex(index);
   const outputs = createToolOutputFiles(directory, index);
+  const patchDrafts = createPatchDrafts(directory, index);
   const memory = createSessionMemory(index);
   const connections = new Map<string, SqliteConnection>();
   const file = (id: string) => path.join(sessions, `${encodeURIComponent(id)}.sqlite`);
@@ -76,6 +78,7 @@ export function createConversationStorage(dataDir: string) {
     },
     index,
     outputs,
+    patchDrafts,
     memory,
     catalog,
     session,
@@ -204,6 +207,7 @@ export function createConversationStorage(dataDir: string) {
     clearDiffs(id: string) { readSession(id, db => db.exec('DELETE FROM file_changes; DELETE FROM file_turns; DELETE FROM file_actions')); },
     rename(from: string, to: string) {
       outputs.rename(from, to);
+      patchDrafts.rename(from, to);
       memory.rename(from, to);
       closeSession(from);
       if (fs.existsSync(file(from))) {
@@ -219,6 +223,7 @@ export function createConversationStorage(dataDir: string) {
     remove(id: string) {
       closeSession(id);
       outputs.remove(id);
+      patchDrafts.remove(id);
       memory.clear(id);
       fs.rmSync(file(id), { force: true });
       fs.rmSync(path.join(dataDir, 'tool-activity', `${id}.jsonl`), { force: true });

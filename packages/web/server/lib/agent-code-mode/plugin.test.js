@@ -61,7 +61,8 @@ async function fixture({ pluginOptions, events = Stream.never, maxResultBytes, .
   } });
   const runtime = createAgentToolRuntime({ resolveMcpContext: extra => {
     const context = resolveOpenCodeMcpContext(extra);
-    return { ...context, maxResultBytes, messageID: 'message', record: activity.record(context.sessionID, context.callID, { messageID: 'message' }, extra) };
+    return { ...context, maxResultBytes, messageID: 'message', patchDrafts: history.patchDrafts,
+      record: activity.record(context.sessionID, context.callID, { messageID: 'message' }, extra) };
   }, crypto,
     resolveSessionDirectory: async () => directory, getActivePort: () => listener.address().port, permissions: policy,
     turnDiffs, sessionMemory: history.memory,
@@ -155,7 +156,8 @@ it('shows typed command and file signatures and keeps full schemas available ins
   expect(index.output.value.description).toContain('tools.browser.network_requests');
   const patch = fileTools.find(tool => tool.name === 'patch');
   expect(catalog).toContain(patch.description);
-  expect(catalog).toContain('patchText: string');
+  expect(catalog).toContain('patchText?: string');
+  expect(catalog).toContain('patch_file?: string');
   expect(catalog).toContain('replaceAll?: boolean');
   expect(f.tools.get('file_patch').input).toEqual(patch.inputSchema);
   expect(catalog).not.toContain('native_probe');
@@ -203,6 +205,24 @@ it('reports script coordinates and the effects of calls before a failure', async
   expect(failed.output.head).toContain('[ToolFailure]');
   expect(failed.output.head).toContain('openchamber_commands.store completed; openchamber_commands.load completed; openchamber_commands.store failed');
   expect((await f.run('await load("x");')).output).toMatchObject({ ok: true, value: null });
+});
+
+it('edits and applies the failed patch draft in a single later Code Mode script', async () => {
+  const f = await fixture();
+  const failed = await f.run('return await tools.file.patch({patchText:"*** Add File: result.txt\\n+first\\ninvalid"});');
+  expect(failed.output.ok).toBe(false);
+  expect(failed.output.head).toContain('ToolFailure');
+  expect(failed.output.head).toContain('file.patch failed');
+  const draft = JSON.parse(/"patch_file":("(?:[^"\\]|\\.)*")/.exec(failed.output.head)[1]);
+  expect(draft).toBeTruthy();
+  const edit = `await tools.file.edit({path:${JSON.stringify(draft)},oldString:"invalid",newString:"+second"});`;
+  const apply = `return await tools.file.patch({patch_file:${JSON.stringify(draft)}});`;
+  for (const code of [apply, edit]) {
+    expect((await f.run(code, 'other-session')).output.head).toContain('unavailable in this session');
+  }
+  const fixed = await f.run(edit + apply);
+  expect(fixed.output.ok).toBe(true);
+  expect(await fs.readFile(path.join(f.directory, 'result.txt'), 'utf8')).toBe('first\nsecond\n');
 });
 
 it('batches shell checks and keeps JSON across scripts without exposing intermediate output', async () => {

@@ -13,6 +13,13 @@ Forks share the files of inherited messages, even through session ID changes.
 Reverting or deleting messages releases their references. Only the last
 reference removes a file. Older logs retain their original paths.
 
+Editable failed patches live in `conversations/patch-drafts/`. The
+`patch_drafts` index records the owning session, path and whether the file
+is available for retry. The draft file holds the current text. Session ID
+changes transfer ownership and forks leave the original draft with its owner.
+Applying a draft removes it on success. Session deletion removes any remaining
+drafts. Original tool arguments and shared archives keep the submitted input.
+
 Code Mode child activities marked with `codeModeParent` stay in the session
 database with their arguments, status and up to 64 KiB of text each. Live
 events and pages requested with `partShells` defer child results to the

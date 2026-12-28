@@ -135,7 +135,8 @@ export function createAgentBackendHost(options: Options) {
     applicationContext: (request: Parameters<typeof resolveOpenCodeMcpContext>[0]) => {
       const context = identity.resolve(request, backend.mcpSession) ?? resolveOpenCodeMcpContext(request);
       const owner = { messageID: z.string().parse(context.messageID ?? history.owner(context.sessionID)?.messageID), turnID: context.turnID ?? turnDiffs.current(context.sessionID)?.turnID ?? history.owner(context.sessionID)?.turnID, partID: context.partID };
-      return { ...context, ...owner, record: activity.record(context.sessionID, context.callID, owner, request) };
+      return { ...context, ...owner, record: activity.record(context.sessionID, context.callID, owner, request),
+        patchDrafts: storage.patchDrafts };
     },
     applicationDirectory,
     authorizeMcpRequest: (request: { headers: Record<string, string | string[] | undefined> }) => identity.authorize(request.headers),

@@ -11,13 +11,15 @@ import { isMissingFileError } from '../share-pages/file-errors.js';
 export interface FileChange {
   absolute: string;
   destination?: string;
+  movedFrom?: string;
   file: string;
   before: string;
   after: string;
   content: string;
   status: 'added' | 'modified' | 'deleted';
 }
-type Mutation = Exclude<FileCall, { name: 'view_image' }>;
+type ResolvedCall = Exclude<FileCall, { name: 'patch' }> | { name: 'patch'; input: ReturnType<typeof parsePatch> };
+type Mutation = Exclude<ResolvedCall, { name: 'view_image' }>;
 
 export const resolveFile = (directory: string, file: string) => path.resolve(directory,
   file === '~' ? os.homedir() : file.startsWith('~/') ? path.join(os.homedir(), file.slice(2)) : file);
@@ -27,18 +29,26 @@ const resource = (directory: string, file: string) => {
 };
 
 export function parsePatch(text: string) {
-  const body = text.replace(/^(?:\r?\n)+|(?:\r?\n)+$/g, '');
+  const leading = text.match(/^\s*/)?.[0] ?? '';
+  const body = text.slice(leading.length).replace(/(?:\r?\n)+$/g, '');
   const begin = /^\s*\*\*\* Begin Patch[ \t]*\r?(?:\n|$)/.test(body) ? '' : '*** Begin Patch\n';
   const end = /(?:^|\n)\*\*\* End Patch\s*$/.test(body) ? '' : '\n*** End Patch';
+  const offset = leading.split('\n').length - 1 - (begin ? 1 : 0);
   const parsed = Patch.parse(begin + body + end);
-  if (Result.isFailure(parsed)) throw new Error(`patch verification failed: ${parsed.failure.message}`);
-  if (parsed.success.length === 0) throw new Error('patch rejected: empty patch');
-  return parsed.success;
+  if (Result.isFailure(parsed)) {
+    const failure = parsed.failure;
+    const error = failure instanceof Patch.InvalidHunkError
+      ? new Patch.InvalidHunkError({ ...failure, lineNumber: failure.lineNumber + offset })
+      : failure;
+    throw new Patch.MatchError(`patch verification failed: ${error.message}`, error instanceof Patch.InvalidHunkError ? error.lineNumber : 1);
+  }
+  if (parsed.success.length === 0) throw new Patch.MatchError('patch rejected: empty patch', 1);
+  return { text, hunks: parsed.success, offset };
 }
 
-export function fileCallPaths(call: FileCall, directory: string) {
+export function fileCallPaths(call: ResolvedCall, directory: string) {
   const files = call.name === 'patch'
-    ? parsePatch(call.input.patchText).flatMap(hunk => [hunk.path, ...(hunk.type === 'update' && hunk.movePath ? [hunk.movePath] : [])])
+    ? call.input.hunks.flatMap(hunk => [hunk.path, ...(hunk.type === 'update' && hunk.movePath ? [hunk.movePath] : [])])
     : [call.input.path];
   return [...new Set(files.map(file => resolveFile(directory, file)))];
 }
@@ -48,11 +58,11 @@ async function readOptional(file: string) {
   catch (error) { if (isMissingFileError(error)) return undefined; throw error; }
 }
 
-export async function prepareFileMutation(call: Mutation, directory: string): Promise<FileChange[]> {
+export async function prepareFileMutation(call: Mutation, directory: string, draftText?: string): Promise<FileChange[]> {
   if (call.name === 'patch') {
     const changes: FileChange[] = [];
     const updates = new Map<string, string | null>();
-    for (const hunk of parsePatch(call.input.patchText)) {
+    for (const hunk of call.input.hunks) {
       const absolute = resolveFile(directory, hunk.path);
       if (hunk.type === 'add') {
         const content = hunk.contents.endsWith('\n') || hunk.contents === '' ? hunk.contents : `${hunk.contents}\n`;
@@ -69,12 +79,13 @@ export async function prepareFileMutation(call: Mutation, directory: string): Pr
         updates.set(absolute, null);
         continue;
       }
-      const update = Patch.derive(hunk.path, hunk.chunks, original);
+      const update = Patch.derive(hunk.path, hunk.chunks, original, previous === undefined ? 'disk' : 'staged');
       const move = hunk.movePath ? resolveFile(directory, hunk.movePath) : absolute;
       const content = Patch.joinBom(update.content, update.bom);
       const change: FileChange = { absolute, file: resource(directory, move), before, after: update.content, content, status: 'modified' };
       if (move !== absolute) {
         change.destination = move;
+        change.movedFrom = resource(directory, absolute);
         updates.set(absolute, null);
       }
       changes.push(change);
@@ -83,7 +94,7 @@ export async function prepareFileMutation(call: Mutation, directory: string): Pr
     return changes;
   }
   const absolute = resolveFile(directory, call.input.path);
-  const original = await readOptional(absolute);
+  const original = draftText ?? await readOptional(absolute);
   const current = Bom.split(original ?? '');
   if (call.name === 'write') {
     const next = Bom.split(call.input.content);

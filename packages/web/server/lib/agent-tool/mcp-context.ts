@@ -2,6 +2,7 @@ import type { RequestHandlerExtra } from '@modelcontextprotocol/sdk/shared/proto
 import type { ServerNotification, ServerRequest } from '@modelcontextprotocol/sdk/types.js';
 import type { CallToolRequest, CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import type { ToolOutput } from './output.js';
+import type { createPatchDrafts } from '../agent-file/patch-drafts.js';
 import { z } from 'zod';
 import { MAX_MODEL_OUTPUT_TOKENS, modelOutput } from '../agent-command/src/output.js';
 
@@ -15,6 +16,7 @@ export interface McpCallContext {
   messageID?: string | undefined;
   partID?: string | undefined;
   turnID?: string | undefined;
+  patchDrafts?: ReturnType<typeof createPatchDrafts>;
   record?<Result extends CallToolResult>(namespace: string, name: string, input: NonNullable<CallToolRequest['params']['arguments']>, execute: (progress: McpProgress, output?: ToolOutput) => Promise<Result>): Promise<Result>;
 }
 export type ResolveMcpContext = (request: McpInvocation) => McpCallContext;

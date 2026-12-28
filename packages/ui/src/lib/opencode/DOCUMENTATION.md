@@ -18,6 +18,8 @@ generic rendering.
 
 ## Invariants
 
+- Patch moves refresh both the destination and `movedFrom` in the file tree.
+  A retry can supply `patch_file` alone, so the tree also uses paths from the tool result.
 - `async-question.ts` classifies answered `openchamber-async-question` synthetic
   messages for visible question/answer rows. These responses open a transcript
   turn while cancellation signals remain model-only.

@@ -35,10 +35,20 @@ export type Hunk = {
     readonly chunks: ReadonlyArray<UpdateFileChunk>;
 };
 export interface UpdateFileChunk {
+    readonly lineNumber: number;
     readonly oldLines: ReadonlyArray<string>;
     readonly newLines: ReadonlyArray<string>;
     readonly changeContext?: string | undefined;
     readonly endOfFile?: boolean;
+}
+export class MatchError extends Error {
+    readonly lineNumber: number;
+    readonly mismatch?: { path: string; lines: readonly string[]; start: number; expected: readonly string[]; eof: boolean };
+    constructor(message: string, lineNumber: number, mismatch?: MatchError["mismatch"]) {
+        super(message);
+        this.lineNumber = lineNumber;
+        if (mismatch) this.mismatch = mismatch;
+    }
 }
 export interface FileUpdate {
     readonly content: string;
@@ -122,12 +132,12 @@ export function parse(patchText: string): Result.Result<ReadonlyArray<Hunk>, Par
     }
     return Result.succeed(hunks);
 }
-export function derive(path: string, chunks: ReadonlyArray<UpdateFileChunk>, original: string): FileUpdate {
+export function derive(path: string, chunks: ReadonlyArray<UpdateFileChunk>, original: string, sourceKind: 'disk' | 'staged'): FileUpdate {
     const source = Bom.split(original);
     const lines = source.text.split("\n");
     if (lines.at(-1) === "")
         lines.pop();
-    const replacements = computeReplacements(lines, path, chunks);
+    const replacements = computeReplacements(lines, path, chunks, sourceKind);
     for (const [start, remove, insert] of replacements.reverse())
         lines.splice(start, remove, ...insert);
     if (lines.at(-1) !== "")
@@ -173,6 +183,7 @@ function parseUpdate(lines: ReadonlyArray<string>, start: number, end: number, p
     error: InvalidHunkError;
 } {
     const chunks: Array<{
+        lineNumber: number;
         oldLines: string[];
         newLines: string[];
         changeContext?: string | undefined;
@@ -235,6 +246,7 @@ function parseUpdate(lines: ReadonlyArray<string>, start: number, end: number, p
                 };
             }
             chunks.push({
+                lineNumber: index + 1,
                 oldLines: [],
                 newLines: [],
                 changeContext: updateLine === "@@" ? undefined : updateLine.slice("@@ ".length),
@@ -243,7 +255,7 @@ function parseUpdate(lines: ReadonlyArray<string>, start: number, end: number, p
             continue;
         }
         if (chunks.length === 0)
-            chunks.push({ oldLines: [], newLines: [] });
+            chunks.push({ lineNumber: index + 1, oldLines: [], newLines: [] });
         // SAFETY: The enclosing match or loop establishes this indexed value.
         const chunk = chunks.at(-1) as (typeof chunks)[number];
         if (line === "") {
@@ -292,15 +304,11 @@ function parseUpdate(lines: ReadonlyArray<string>, start: number, end: number, p
     // SAFETY: The enclosing match or loop establishes this indexed value.
     const last = chunks.at(-1) as (typeof chunks)[number];
     if (last.oldLines.length === 0 && last.newLines.length === 0) {
-        // SAFETY: The enclosing match or loop establishes this indexed value.
-        const line = (lines[index] as string).trim();
         return {
             error: new InvalidHunkError({
-                line,
-                lineNumber: index + 1,
-                reason: line === "*** End Patch"
-                    ? "Update hunk does not contain any lines"
-                    : `Unexpected line found in update hunk: '${line}'. Every line should start with ' ' (context line), '+' (added line), or '-' (removed line)`,
+                line: lines[last.lineNumber - 1] ?? "@@",
+                lineNumber: last.lineNumber,
+                reason: "Update hunk does not contain any lines",
             }),
         };
     }
@@ -312,18 +320,21 @@ function isBoundary(line: string) {
         line.startsWith("*** Delete File: ") ||
         line.startsWith("*** Update File: "));
 }
-function computeReplacements(lines: ReadonlyArray<string>, path: string, chunks: ReadonlyArray<UpdateFileChunk>) {
+function computeReplacements(lines: ReadonlyArray<string>, path: string, chunks: ReadonlyArray<UpdateFileChunk>, sourceKind: 'disk' | 'staged') {
     const replacements: Array<readonly [
         start: number,
         remove: number,
         insert: ReadonlyArray<string>
     ]> = [];
     let lineIndex = 0;
+    const mismatch = (expected: readonly string[], eof = false) =>
+        sourceKind === 'disk' ? { path, lines, start: lineIndex, expected, eof } : undefined;
     for (const chunk of chunks) {
         if (chunk.changeContext) {
             const context = seek(lines, [chunk.changeContext], lineIndex);
             if (context === -1)
-                throw new Error(`Failed to find context '${chunk.changeContext}' in ${path}`);
+                throw new MatchError(`Failed to find context '${chunk.changeContext}' in ${path}`, chunk.lineNumber,
+                    mismatch([chunk.changeContext]));
             lineIndex = context + 1;
         }
         if (chunk.oldLines.length === 0) {
@@ -341,10 +352,11 @@ function computeReplacements(lines: ReadonlyArray<string>, path: string, chunks:
         }
         if (found === -1 && chunk.oldLines.every((line) => line === "")) {
             const expected = chunk.oldLines.length === 1 ? "an expected blank line" : `${chunk.oldLines.length} consecutive blank lines`;
-            throw new Error(`Failed to find ${expected} in ${path}`);
+            throw new MatchError(`Failed to find ${expected} in ${path}`, chunk.lineNumber, mismatch(chunk.oldLines, chunk.endOfFile));
         }
         if (found === -1)
-            throw new Error(`Failed to find expected lines in ${path}:\n${chunk.oldLines.join("\n")}`);
+            throw new MatchError(`Failed to find expected lines in ${path}:\n${chunk.oldLines.join("\n")}`, chunk.lineNumber,
+                mismatch(oldLines, chunk.endOfFile));
         replacements.push([found, oldLines.length, newLines]);
         lineIndex = found + oldLines.length;
     }

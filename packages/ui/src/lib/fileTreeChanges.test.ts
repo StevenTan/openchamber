@@ -47,6 +47,8 @@ describe('toolListingChanges', () => {
     const patchText = '*** Begin Patch\n*** Update File: src/old.ts\n*** Move to: lib/new.ts\n*** Delete File: gone.ts\n*** End Patch';
     expect(toolListingChanges('patch', { patchText }, { files: [{ file: 'lib/new.ts' }, { file: 'gone.ts' }] }))
       .toEqual(['src/old.ts', 'gone.ts', 'lib/new.ts']);
+    expect(toolListingChanges('file_patch', { patch_file: '/tmp/previous.patch' }, { files: [{ file: 'lib/new.ts', movedFrom: 'src/old.ts' }] }))
+      .toEqual(['src/old.ts', 'lib/new.ts']);
   });
 
   test('shell, execute and unknown tools could touch anything', () => {

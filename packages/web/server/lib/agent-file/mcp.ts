@@ -5,7 +5,9 @@ import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprot
 import { Effect } from 'effect';
 import { createMcpRuntime } from '../agent-tool/mcp.js';
 import { fileCall, fileTools } from './contracts.js';
-import { applyFileChanges, fileCallPaths, prepareFileMutation, resolveFile } from './files.js';
+import { applyFileChanges, fileCallPaths, parsePatch, prepareFileMutation, resolveFile } from './files.js';
+import { nearbyLines, patchFailure } from './patch-retry.js';
+import { Patch } from './vendor/patch.js';
 import { fileDiff } from './diff.js';
 import { makeFileLocks } from './vendor/keyed-mutex.js';
 import { recordMcpCall, type ResolveMcpContext } from '../agent-tool/mcp-context.js';
@@ -40,18 +42,56 @@ export function createFileMcpRuntime(permissions: ToolPermissions, resolveContex
       const context = resolveContext(extra);
       const binding = turnDiffs.current(context.sessionID);
       return recordMcpCall(context, 'file', request.params.name, request.params.arguments ?? {}, async reportProgress => {
-        const { sessionID } = context;
+        const { sessionID, patchDrafts } = context;
         const session = await permissions.session(sessionID);
         const { directory, projectDirectory } = session;
-        const call = fileCall.parse({ name: request.params.name, input: request.params.arguments });
+        const resource = (file: string) => (contains(directory, file) ? path.relative(directory, file) : file).replaceAll(path.sep, '/');
+        const checkExternal = async (paths: string[]) => {
+          const external = paths.filter(file => !contains(directory, file)
+            && (projectDirectory === path.parse(projectDirectory).root || !contains(projectDirectory, file)));
+          if (external.length) {
+            const resources = [...new Set(external.map(file => path.join(path.dirname(file), '*').replaceAll(path.sep, '/')))];
+            await session.assert({ action: 'external_directory', resources, save: resources }, extra.signal);
+          }
+        };
+        const requestCall = fileCall.parse({ name: request.params.name, input: request.params.arguments });
+        let call;
+        let draft: string | undefined;
+        if (requestCall.name === 'patch') {
+          let text;
+          if ('patch_file' in requestCall.input) {
+            draft = requestCall.input.patch_file;
+            if (!patchDrafts) throw new Error('Patch draft unavailable in this session.');
+            patchDrafts.check(sessionID, draft);
+            await checkExternal([draft]);
+            await session.assert({ action: 'read', resources: [resource(draft)], save: [resource(draft)] }, extra.signal);
+            text = patchDrafts.read(sessionID, draft);
+          } else text = requestCall.input.patchText;
+          try { call = { name: requestCall.name, input: parsePatch(text) } as const; }
+          catch (error) {
+            if (!(error instanceof Error)) throw error;
+            return patchFailure(context, text, error, draft);
+          }
+        } else call = requestCall;
         const paths = fileCallPaths(call, directory);
-        const external = paths.filter(file => !contains(directory, file)
-          && (projectDirectory === path.parse(projectDirectory).root || !contains(projectDirectory, file)));
-        if (external.length) {
-          const resources = [...new Set(external.map(file => path.join(path.dirname(file), '*').replaceAll(path.sep, '/')))];
-          await session.assert({ action: 'external_directory', resources, save: resources }, extra.signal);
+        const draftTarget = patchDrafts && paths.find(file => contains(patchDrafts.root, file));
+        if (draftTarget && patchDrafts) {
+          if (call.name !== 'edit' && call.name !== 'write') throw new Error('Use file.edit to update a patch draft.');
+          patchDrafts.check(sessionID, draftTarget);
         }
-        const resources = paths.map(file => contains(directory, file) ? path.relative(directory, file).replaceAll(path.sep, '/') : file.replaceAll(path.sep, '/'));
+        await checkExternal(paths);
+        if (patchDrafts && !draftTarget && call.name !== 'view_image') {
+          for (const file of paths) {
+            let target;
+            try { target = await fs.realpath(file); }
+            catch (error) {
+              if (error instanceof Error && 'code' in error && (error.code === 'ENOENT' || error.code === 'ENOTDIR')) continue;
+              throw error;
+            }
+            if (contains(patchDrafts.root, target)) throw new Error('Patch draft unavailable through an alias. Use the returned patch_file.');
+          }
+        }
+        const resources = paths.map(resource);
         if (call.name === 'view_image') {
           await session.assert({ action: 'read', resources, save: ['*'] }, extra.signal);
           const path = resolveFile(directory, call.input.path);
@@ -78,16 +118,48 @@ export function createFileMcpRuntime(permissions: ToolPermissions, resolveContex
           }
         }
         const operation = Effect.tryPromise({ try: async () => {
-          const changes = await prepareFileMutation(call, directory);
+          const original = draftTarget && patchDrafts?.read(sessionID, draftTarget);
+          let changes;
+          try { changes = await prepareFileMutation(call, directory, original); }
+          catch (error) {
+            if (call.name !== 'patch' || !(error instanceof Error)) throw error;
+            const mismatch = error instanceof Patch.MatchError ? error.mismatch : undefined;
+            const actual = mismatch && nearbyLines(mismatch);
+            if (mismatch && actual) {
+              const file = resource(resolveFile(directory, mismatch.path));
+              try { await session.assert({ action: 'read', resources: [file], save: [file] }, extra.signal); }
+              catch {
+                extra.signal.throwIfAborted();
+                return patchFailure(context, call.input.text, error, draft, call.input.offset);
+              }
+            }
+            return patchFailure(context, call.input.text, error, draft, call.input.offset, actual);
+          }
           const files = changes.map(fileDiff);
           await session.assert({ action: 'edit', resources, save: ['*'], metadata: { files } }, extra.signal);
+          extra.signal.throwIfAborted();
+          if (draftTarget && patchDrafts && original !== undefined && changes[0]) {
+            patchDrafts.update(sessionID, draftTarget, original, changes[0].content);
+            const result = { patch_file: draftTarget, message: 'Draft updated. Apply it with file.patch({patch_file}).' };
+            return { structuredContent: result, content: [{ type: 'text' as const, text: JSON.stringify(result) }] };
+          }
           const owner = turnContext.extend({ messageID: z.string() }).parse({ ...binding, messageID: context.messageID });
-          try { await applyFileChanges(changes, extra.signal, (file, effect, apply) => turnDiffs.record(owner, file, effect, apply)); }
-          finally { await reportProgress({ files, openchamberTurnDiff: turnDiffs.reference(sessionID, owner.turnID) }); }
-          return { message: 'Success. Updated the following files:\n' + changes.map(change => change.file).join('\n'), files: files.map(({ patch: _patch, ...file }) => file) };
+          if (draft && patchDrafts && call.name === 'patch') patchDrafts.claim(sessionID, draft, call.input.text);
+          let applied = false;
+          try {
+            await applyFileChanges(changes, extra.signal, (file, effect, apply) => turnDiffs.record(owner, file, effect, async () => {
+              await apply();
+              applied = true;
+            }));
+          } catch (error) {
+            if (draft && !applied) patchDrafts?.release(sessionID, draft);
+            throw error;
+          } finally { await reportProgress({ files, openchamberTurnDiff: turnDiffs.reference(sessionID, owner.turnID) }); }
+          if (draft) patchDrafts?.discard(draft);
+          const result = { message: 'Success. Updated the following files:\n' + changes.map(change => change.file).join('\n'), files: files.map(({ patch: _patch, ...file }) => file) };
+          return { structuredContent: result, content: [{ type: 'text' as const, text: JSON.stringify(result) }] };
         }, catch: error => error });
-        const result = await Effect.runPromise(fileCallPaths(call, directory).sort().reduceRight((effect, file) => withLock(file)(effect), operation), { signal: extra.signal });
-        return { structuredContent: result, content: [{ type: 'text', text: JSON.stringify(result) }] };
+        return Effect.runPromise(paths.sort().reduceRight((effect, file) => withLock(file)(effect), operation), { signal: extra.signal });
       });
     });
     return server;

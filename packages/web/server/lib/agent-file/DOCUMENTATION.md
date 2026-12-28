@@ -26,6 +26,20 @@ own plugins.
 - Mutation execution serializes overlapping file targets in the server process.
   All patch hunks are prepared before writes begin. A write failure reports
   completed paths; recorded turn diffs compare actual disk contents.
+- `file.patch` takes exactly one of `patchText` and `patch_file`. A parse or
+  preparation failure saves the submitted text as a private `.patch` file and
+  returns its absolute path, a short error and a numbered patch excerpt.
+  On a context mismatch, `actual_excerpt` can show up to five nearby lines
+  after read approval. These lines inform diagnostics only. Intermediate changes
+  staged by earlier sections of the patch cannot supply file excerpts.
+- Inspect the draft with shell commands and correct it with `file.edit` or a
+  script. The file service checks draft ownership and normal permissions.
+  Draft edits stay out of turn diffs and undo. Shell access follows shell policy.
+- Applying `patch_file` reads the current draft and repeats target validation,
+  permission checks and diff approval. A changed draft invalidates approval.
+  Verification failures reuse the same file. Applying a draft claims it before
+  writing. A blocked first write releases the claim. Partial application leaves
+  the draft inactive to prevent replay. Success removes it.
 - Writes apply the requested content. Project formatting commands run separately
   through command tools.
 - Text reading and file searches use command tools. Managed agents use shell
@@ -34,6 +48,7 @@ own plugins.
   lifecycle entry after each actual write or removal, including partial writes on failure.
   Direct and Code Mode calls share this boundary.
 - Mutation results contain a message, file paths, statuses and line counts.
+  Moves include `movedFrom` so clients can refresh both directories on retries.
   Host activity metadata carries the tiny `openchamberTurnDiff` reference.
   Full per-call patches go to host activity metadata for
   approval and transcript display; model results contain the summary only.

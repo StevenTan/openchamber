@@ -17,7 +17,7 @@ import { createConversationRuntime } from '../agent-backends/conversation-runtim
 
 const cleanup = [];
 afterEach(async () => { for (const close of cleanup.splice(0).reverse()) await close(); });
-async function fixture() {
+async function fixture(messageID = 'message') {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'file-mcp-'));
   cleanup.push(() => fs.rm(directory, { recursive: true, force: true }));
   const approve = vi.fn(async () => {});
@@ -27,13 +27,14 @@ async function fixture() {
   const turnDiffs = createTurnDiffRuntime(directory, history, () => false);
   cleanup.push(() => turnDiffs.close());
   await turnDiffs.begin({ sessionID: 'session', turnID: 'user-1', directory });
-  history.saveInfo({ id: 'message', sessionID: 'session', role: 'assistant', providerID: 'test', modelID: 'test', agent: 'build', time: { created: 1 } });
-  const projection = createConversationRuntime(history);
+  history.saveInfo({ id: messageID, sessionID: 'session', role: 'assistant', providerID: 'test', modelID: 'test', agent: 'build', time: { created: 1 } });
+  let projection = createConversationRuntime(history);
   const activity = createToolActivity({ changed: async (id, call) => projection.tool(id, call, directory) });
   const runtime = createAgentToolRuntime({ resolveMcpContext: extra => {
     const context = resolveOpenCodeMcpContext(extra);
     if (context.sessionID !== 'session') return context;
-    return { ...context, messageID: 'message', record: activity.record(context.sessionID, context.callID, { messageID: 'message', turnID: 'user-1' }) };
+    return { ...context, messageID, patchDrafts: history.patchDrafts,
+      record: activity.record(context.sessionID, context.callID, { messageID, turnID: 'user-1' }) };
   }, crypto,
     turnDiffs,
     resolveSessionDirectory: async sessionID => sessionID === 'session' ? directory : null,
@@ -71,13 +72,160 @@ async function fixture() {
   });
   for (const transform of transforms) transform({ remove: name => removed.push(name), update: (name, change) => change(registered.get(name)) });
   const invoke = async (name, input) => {
-    const result = await registered.get(`file_${name}`).execute(input, { sessionID: 'session', agent: 'build', messageID: 'message', id: crypto.randomUUID() });
-    const part = history.message('session', 'message').parts.at(-1);
+    const result = await registered.get(`file_${name}`).execute(input, { sessionID: 'session', agent: 'build', messageID, id: crypto.randomUUID() });
+    const part = history.message('session', messageID).parts.at(-1);
     return { ...result, metadata: part.state.metadata };
   };
   return { directory, client, invoke, approve, removed, registered, config, turnDiffs, history,
-    reopen: () => { history.close(); history = createConversationStorage(directory); return history; } };
+    reopen: () => { history.close(); history = createConversationStorage(directory); projection = createConversationRuntime(history); return history; } };
 }
+
+it('repairs one large patch draft across retries and reopens without recording the draft in turn diffs', async () => {
+  const f = await fixture();
+  const large = 'x'.repeat(48000);
+  await fs.writeFile(path.join(f.directory, 'existing'), 'before\n');
+  const fail = async input => {
+    const result = await f.client.callTool({ name: 'patch', arguments: input, _meta: { 'ai.opencode/sessionID': 'session' } });
+    expect(result.isError).toBe(true);
+    return JSON.parse(result.content[0].text);
+  };
+  const patchText = '*** Add File: new\n+' + large + '\n*** Update File: existing\n@@\nwrong\n+after';
+  const first = await fail({ patchText });
+  expect(first).toMatchObject({ retryable: true, patch_file: expect.stringMatching(/\.patch$/), line: 5 });
+  expect(JSON.stringify(first).length).toBeLessThan(1024);
+  const { patch_file } = first;
+  expect(await fs.readFile(patch_file, 'utf8')).toBe(patchText);
+  const history = f.reopen();
+  await f.invoke('edit', { path: patch_file, oldString: 'wrong', newString: '-old' });
+  const second = await fail({ patch_file });
+  expect(second).toMatchObject({ retryable: true, patch_file, line: 4, file: 'existing' });
+  expect(second.actual_excerpt).toContain('1: before');
+  await expect(fs.stat(path.join(f.directory, 'new'))).rejects.toHaveProperty('code', 'ENOENT');
+  expect(history.diff('session', 'user-1').entries).toEqual([]);
+  await f.invoke('edit', { path: patch_file, oldString: '-old', newString: '-before' });
+  await f.invoke('patch', { patch_file });
+  expect(await fs.readFile(path.join(f.directory, 'new'), 'utf8')).toBe(large + '\n');
+  expect(await fs.readFile(path.join(f.directory, 'existing'), 'utf8')).toBe('after\n');
+  expect(f.approve.mock.calls.at(-1)[0]).toMatchObject({ action: 'edit', resources: ['new', 'existing'] });
+  expect(history.diff('session', 'user-1').entries.map(entry => entry.file).sort()).toEqual(['existing', 'new']);
+  await expect(fs.stat(patch_file)).rejects.toHaveProperty('code', 'ENOENT');
+  await expect(f.invoke('patch', { patch_file })).rejects.toThrow('unavailable');
+});
+
+it('rejects draft aliases and files substituted for a registered draft', async () => {
+  const f = await fixture();
+  const failed = await f.client.callTool({ name: 'patch', arguments: { patchText: 'broken' }, _meta: { 'ai.opencode/sessionID': 'session' } });
+  const { patch_file } = failed.structuredContent;
+  const alias = path.join(f.directory, 'alias');
+  await fs.symlink(path.dirname(patch_file), alias, 'dir');
+  await expect(f.invoke('edit', { path: path.join(alias, path.basename(patch_file)), oldString: 'broken', newString: 'other' })).rejects.toThrow('unavailable');
+  expect(await fs.readFile(patch_file, 'utf8')).toBe('broken');
+  const external = path.join(f.directory, 'external.patch');
+  await fs.writeFile(external, '*** Add File: result\n+other');
+  await fs.unlink(patch_file);
+  await fs.symlink(external, patch_file);
+  await expect(f.invoke('patch', { patch_file })).rejects.toThrow('Invalid patch draft');
+  await expect(f.invoke('write', { path: patch_file, content: 'other' })).rejects.toThrow('Invalid patch draft');
+  expect(await fs.readFile(external, 'utf8')).toContain('Add File');
+});
+
+it('keeps the draft editable after a blocked first write and prevents replay after partial application', async () => {
+  const f = await fixture();
+  const failed = await f.client.callTool({ name: 'patch', arguments: { patchText: 'broken' }, _meta: { 'ai.opencode/sessionID': 'session' } });
+  const { patch_file } = failed.structuredContent;
+  await fs.writeFile(path.join(f.directory, 'blocked'), 'file');
+  await fs.writeFile(patch_file, '*** Add File: blocked/new\n+first');
+  await expect(f.invoke('patch', { patch_file })).rejects.toThrow();
+  await f.invoke('edit', { path: patch_file, oldString: 'blocked/new', newString: 'real\n+ok\n*** Add File: blocked/new' });
+  await expect(f.invoke('patch', { patch_file })).rejects.toThrow('Completed before failure: real');
+  expect(await fs.readFile(path.join(f.directory, 'real'), 'utf8')).toBe('ok\n');
+  await expect(f.invoke('patch', { patch_file })).rejects.toThrow('unavailable');
+});
+
+it('keeps a draft private across forks, renames and session deletion', async () => {
+  const f = await fixture();
+  const failed = await f.client.callTool({ name: 'patch', arguments: { patchText: 'broken' }, _meta: { 'ai.opencode/sessionID': 'session' } });
+  const { patch_file } = failed.structuredContent;
+  f.history.copy('session', 'fork');
+  expect(() => f.history.patchDrafts.read('fork', patch_file)).toThrow('unavailable');
+  f.history.rename('session', 'renamed');
+  expect(f.history.patchDrafts.read('renamed', patch_file)).toBe('broken');
+  f.history.remove('fork');
+  expect(await fs.readFile(patch_file, 'utf8')).toBe('broken');
+  f.history.remove('renamed');
+  await expect(fs.stat(patch_file)).rejects.toHaveProperty('code', 'ENOENT');
+});
+
+it('keeps the patch reusable when read permission for a context hint is denied', async () => {
+  const f = await fixture();
+  await fs.writeFile(path.join(f.directory, 'target'), 'actual context\nvalue\n');
+  const patchText = '*** Update File: target\n@@ old context\n-value\n+next';
+  f.approve.mockRejectedValueOnce(new Error('Read denied'));
+  const failed = await f.client.callTool({ name: 'patch', arguments: { patchText }, _meta: { 'ai.opencode/sessionID': 'session' } });
+  expect(f.approve.mock.calls[0][0].action).toBe('read');
+  expect(JSON.stringify(failed)).not.toContain('actual context');
+  const { patch_file } = failed.structuredContent;
+  await fs.writeFile(patch_file, patchText.replace('old context', 'actual context'));
+  await f.invoke('patch', { patch_file });
+  expect(await fs.readFile(path.join(f.directory, 'target'), 'utf8')).toBe('actual context\nnext\n');
+});
+
+it('excludes staged moves from file hints and anchors end-of-file mismatches at the tail', async () => {
+  const f = await fixture();
+  await fs.writeFile(path.join(f.directory, 'original'), 'first\nprivate source line\n');
+  const fail = async patchText => {
+    const result = await f.client.callTool({ name: 'patch', arguments: { patchText }, _meta: { 'ai.opencode/sessionID': 'session' } });
+    expect(result.structuredContent.retryable).toBe(true);
+    return result.structuredContent;
+  };
+  const moved = await fail('*** Update File: original\n*** Move to: destination\n@@\n-first\n+after\n*** Update File: destination\n@@\n-missing\n+next');
+  expect(moved.actual_excerpt).toBeUndefined();
+  expect(f.approve).not.toHaveBeenCalled();
+  await fs.writeFile(path.join(f.directory, 'multiple'), 'expected\n2\n3\n4\n5\n6\n7\n8\nactual tail\n');
+  const eof = await fail('*** Update File: multiple\n@@\n-expected\n+next\n*** End of File');
+  expect(eof.actual_excerpt).toContain('9: actual tail');
+  expect(eof.actual_excerpt).not.toContain('1: expected');
+});
+
+it('repairs a trailing empty hunk using submitted line numbers and reports both sides of the move', async () => {
+  const f = await fixture('client:1_assistant');
+  await fs.writeFile(path.join(f.directory, 'old'), 'before\n');
+  const patchText = ' \n*** Begin Patch\n*** Update File: old\n*** Move to: sub/new\n@@\n*** End Patch';
+  const failed = await f.client.callTool({ name: 'patch', arguments: { patchText }, _meta: { 'ai.opencode/sessionID': 'session' } });
+  expect(failed.structuredContent).toMatchObject({ line: 5, retryable: true });
+  const { patch_file } = failed.structuredContent;
+  await f.invoke('edit', { path: patch_file, oldString: '*** End Patch', newString: '-before\n+after\n*** End Patch' });
+  const result = await f.invoke('patch', { patch_file });
+  expect(result.metadata.files[0]).toMatchObject({ movedFrom: 'old', file: 'sub/new' });
+  expect(await fs.readFile(path.join(f.directory, 'sub/new'), 'utf8')).toBe('after\n');
+});
+
+it('rechecks the corrected targets, draft contents and permissions before writing', async () => {
+  const f = await fixture();
+  const file = path.join(f.directory, 'target');
+  await fs.writeFile(file, 'before\n');
+  const patchText = '\r\n*** Begin Patch\r\n*** Update File: target\r\n@@\r\n-stale\r\n+done\r\n*** End Patch';
+  const failed = await f.client.callTool({ name: 'patch', arguments: { patchText }, _meta: { 'ai.opencode/sessionID': 'session' } });
+  expect(failed.structuredContent.line).toBe(4);
+  const { patch_file } = failed.structuredContent;
+  await expect(f.invoke('patch', { patch_file, patchText })).rejects.toThrow();
+  await expect(f.invoke('patch', { patch_file: file })).rejects.toThrow('unavailable');
+  await fs.writeFile(patch_file, patchText.replace('target', '../outside'));
+  f.approve.mockImplementation(async ({ action }) => { if (action === 'external_directory') throw new Error('Directory denied'); });
+  await expect(f.invoke('patch', { patch_file })).rejects.toThrow('Directory denied');
+  await fs.writeFile(file, 'current\n');
+  await fs.writeFile(patch_file, patchText.replace('-stale', '-current'));
+  f.approve.mockImplementation(async ({ action }) => { if (action === 'edit') throw new Error('Edit denied'); });
+  await expect(f.invoke('patch', { patch_file })).rejects.toThrow('Edit denied');
+  expect(await fs.readFile(file, 'utf8')).toBe('current\n');
+  f.approve.mockImplementation(async ({ action }) => { if (action === 'edit') await fs.writeFile(patch_file, patchText); });
+  await expect(f.invoke('patch', { patch_file })).rejects.toThrow('changed');
+  expect(await fs.readFile(file, 'utf8')).toBe('current\n');
+  f.approve.mockReset();
+  await fs.writeFile(patch_file, patchText.replace('-stale', '-current'));
+  await f.invoke('patch', { patch_file });
+  expect(await fs.readFile(file, 'utf8')).toBe('done\n');
+});
 
 it('records the source lifecycle when a created file is moved', async () => {
   const f = await fixture();
