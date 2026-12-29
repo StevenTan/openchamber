@@ -1347,7 +1347,7 @@ headers }` or v1 `{ npm, options }`. The stored entry is always a
   - `getOpenCodeResolutionSnapshot(settings)`: returns configured/resolved OpenCode binary details plus effective managed-launch fields (`launchBinary`, `launchArgs`, `launchWrapperType`) when applicable.
 
 ## Public exports (skills.ts)
-- `discoverSkills(directory, { additionalDirectories, parsedFiles, excludedFile })` scans file-backed skills, including skill paths from every configuration layer and host-provided directories. An excluded file is skipped before applying name precedence, where later directories win. The shared conversation skill catalog uses this discovery for both backends.
+- `discoverSkills(directory, { defaultDirectory, additionalDirectories, parsedFiles, excludedFile })` scans defaults first, followed by file-backed skills from configuration layers and host-provided directories. An excluded file is skipped before applying name precedence, where later directories win. The shared conversation skill catalog uses this discovery for both backends.
 - `getSkillSources(skillName, workingDirectory, discoveredSkill?, options?)`: returns the skill's Markdown metadata and instructions, source paths and scopes, and supporting files. Supporting files are included by default. `GET /api/config/skills` calls it once per skill with `{ includeSupportingFiles: false }`, which omits `md.supportingFiles` and skips walking supporting files.
 
 ## Public exports (skill-routes.ts)
@@ -1628,6 +1628,13 @@ The managed skills directory contains a local `opencode/SKILL.md`, with the
 description and body copied from OpenCode 2.2.7's
 [OpenCode skill](https://github.com/anomalyco/opencode/blob/fedc6f208aa2bd54c1019227214568083f6380ad/packages/core/src/plugin/skill/opencode.md).
 It is discovered through the existing filesystem skill root.
+
+The OpenCode session defaults directory contains `imagegen/SKILL.md`, adapted from the OpenAI Codex
+imagegen skill. Its prompting guide and examples live in `references/`.
+The catalog includes only the description and location until the model reads
+the skill or the user attaches it. A project or user imagegen skill takes
+precedence. The workflow uses the completion notice for OpenCode background
+image jobs and the returned paths for the optional OpenChamber image tool.
 
 The managed config includes the workspace dependency locator plugin and its
 `pdf` skill root. The [workspace dependencies module](../workspace-dependencies/DOCUMENTATION.md)

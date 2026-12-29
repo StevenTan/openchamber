@@ -176,7 +176,7 @@ async function getSkillScope(skillName: string, workingDirectory: Directory): Pr
   return { scope: null, path: null, source: null };
 }
 
-async function discoverSkills(workingDirectory: Directory, { parsedFiles = new Map(), additionalDirectories = [], excludedFile }: SkillDiscoveryOptions = {}) {
+async function discoverSkills(workingDirectory: Directory, { parsedFiles = new Map(), additionalDirectories = [], excludedFile, defaultDirectory }: SkillDiscoveryOptions = {}) {
   const skills = new Map<string, ListedSkill>();
 
   const walkedRoots = new Map<string, ReturnType<typeof walkSkillMdFiles>>();
@@ -197,21 +197,18 @@ async function discoverSkills(workingDirectory: Directory, { parsedFiles = new M
     }
   };
 
-  for (const externalRootName of ['.claude', '.agents']) {
-    const homeRoot = path.join(os.homedir(), externalRootName, 'skills');
-    const source = externalRootName === '.agents' ? 'agents' : 'claude';
-    await addSkills(homeRoot, SKILL_SCOPE.USER, source);
-  }
+  const addExternalSkills = async (directory: string, scope: Scope) => {
+    for (const source of ['claude', 'agents'] as const) {
+      await addSkills(path.join(directory, `.${source}`, 'skills'), scope, source);
+    }
+  };
 
+  if (defaultDirectory) await addSkills(defaultDirectory, SKILL_SCOPE.USER, 'opencode');
+  await addExternalSkills(os.homedir(), SKILL_SCOPE.USER);
   if (workingDirectory) {
     const worktreeRoot = findWorktreeRoot(workingDirectory) || path.resolve(workingDirectory);
-    const ancestors = getAncestors(workingDirectory, worktreeRoot);
-    for (const ancestor of ancestors) {
-      for (const externalRootName of ['.claude', '.agents']) {
-        const source = externalRootName === '.agents' ? 'agents' : 'claude';
-        const externalSkillsRoot = path.join(ancestor, externalRootName, 'skills');
-        await addSkills(externalSkillsRoot, SKILL_SCOPE.PROJECT, source);
-      }
+    for (const ancestor of getAncestors(workingDirectory, worktreeRoot)) {
+      await addExternalSkills(ancestor, SKILL_SCOPE.PROJECT);
     }
   }
 

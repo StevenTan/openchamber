@@ -506,6 +506,10 @@ worker; removing a released session uses the stored record directly.
   Antigravity uses an empty native skill list with default customizations
   disabled. Its automatic catalog skips the managed OpenCode help file before
   resolving skills by name, so a project skill with the same name stays visible.
+  Antigravity uses native `generate_image` with ordered input roles and edit
+  constraints in the agent prompt. Only OpenCode session discovery and explicit
+  attachments scan the imagegen defaults directory. It stays outside the shared
+  picker and a user or project skill of the same name takes precedence.
   Bundled OpenCode reads `/api/openchamber/skills` with the managed tool credential
   and merged agent and session permissions. It stores the filtered catalog as
   an instruction source. Until compaction, the system prefix retains its initial

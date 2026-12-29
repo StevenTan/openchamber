@@ -8,7 +8,7 @@ import { scriptRuntime } from './src/execution.js';
 import { fetchExtension } from './src/fetch.js';
 import { pathToFileURL } from 'node:url';
 import express from 'express';
-import { registerSkillCatalogRoute } from '../agent-backends/skills.js';
+import { listConversationSkills, registerSkillCatalogRoute } from '../agent-backends/skills.js';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -70,7 +70,7 @@ async function fixture({ pluginOptions, events = Stream.never, maxResultBytes, .
   });
   const app = express();
   const skillDirectories = [];
-  registerSkillCatalogRoute(app, express, { authorize: runtime.authorizeRequest, directories: () => skillDirectories });
+  registerSkillCatalogRoute(app, express, { authorize: runtime.authorizeRequest, listSkills: directory => listConversationSkills(directory, skillDirectories) });
   if (pluginOptions) runtime.configureTools(pluginOptions);
   app.get('/page', (_req, res) => res.send('FETCH_BODY'));
   runtime.registerRoutes(app, express);

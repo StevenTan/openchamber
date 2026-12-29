@@ -16,6 +16,9 @@ test('file skills use configured roots and automatic invocation settings', async
     return file;
   };
   const local = await write(path.join(directory, '.agents', 'skills'), 'oc-skill-test', 'PROJECT_DESCRIPTION');
+  const defaults = path.join(directory, 'defaults');
+  await write(defaults, 'oc-skill-test', 'BUNDLED_DEFAULT');
+  await write(defaults, 'oc-imagegen', 'IMAGEGEN_DEFAULT');
   await write(roots, 'oc-managed-test', 'MANAGED_DESCRIPTION');
   await write(roots, 'oc-another-test', 'SECOND_DESCRIPTION');
   const alias = await write(roots, 'oc-alias-test', 'ALIAS_DESCRIPTION', '', 'alias-directory');
@@ -29,8 +32,11 @@ test('file skills use configured roots and automatic invocation settings', async
   const previous = process.env.OPENCODE_CONFIG;
   process.env.OPENCODE_CONFIG = override;
   t.after(() => { if (previous === undefined) delete process.env.OPENCODE_CONFIG; else process.env.OPENCODE_CONFIG = previous; });
-  const skills = await listConversationSkills(directory, [roots]);
+  const skills = await listConversationSkills(directory, [roots], { defaultDirectory: defaults });
   const guidance = conversationSkillGuidance(skills);
+  assert.ok(guidance.includes('IMAGEGEN_DEFAULT'));
+  assert.ok(!guidance.includes('BUNDLED_DEFAULT'));
+  assert.ok(!conversationSkillGuidance(await listConversationSkills(directory, [roots])).includes('IMAGEGEN_DEFAULT'));
   const catalog = JSON.parse(guidance.split('\n').at(-1) ?? '');
   assert.deepEqual(catalog[roots].sort(), [['oc-another-test', 'SECOND_DESCRIPTION'], ['oc-managed-test', 'MANAGED_DESCRIPTION']]);
   assert.ok(catalog.files.some(([, , file]: string[]) => file === local));

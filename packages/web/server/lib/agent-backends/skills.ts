@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { discoverSkills, type ParsedSkillFiles } from '../opencode/skills.js';
+import type { SkillDiscoveryOptions } from '../opencode/skill-files.js';
 import { readConfig } from '../opencode/config-files.js';
 import { normalizePermissionRules, readGlobalPermissionRules } from '../opencode/config-v2.js';
 import { isRecord } from '../shared/guards.js';
@@ -10,9 +11,9 @@ import { OpenChamberControlError } from '../openchamber-control/error.js';
 import { z } from 'zod';
 import type { Application, ExpressFactory, Request, NextFunction, Response } from '../shared/http-contracts.js';
 
-export async function listConversationSkills(directory: string, additionalDirectories: readonly string[] = [], excludedFile?: string) {
+export async function listConversationSkills(directory: string, additionalDirectories: readonly string[] = [], options: Pick<SkillDiscoveryOptions, 'defaultDirectory' | 'excludedFile'> = {}) {
   const parsedFiles: ParsedSkillFiles = new Map();
-  const skills = await discoverSkills(directory, { parsedFiles, additionalDirectories, excludedFile });
+  const skills = await discoverSkills(directory, { parsedFiles, additionalDirectories, ...options });
   const config = readConfig(directory);
   const rules = [...readGlobalPermissionRules(config),
     ...normalizePermissionRules(isRecord(config.experimental) ? config.experimental.policies : undefined),
@@ -70,14 +71,14 @@ export async function readConversationSkills(skills: Awaited<ReturnType<typeof l
 
 export function registerSkillCatalogRoute(app: Application, express: Pick<ExpressFactory, 'json'>, options: {
   authorize(request: Pick<Request, 'socket' | 'headers'>): boolean;
-  directories(): readonly string[];
+  listSkills(directory: string): ReturnType<typeof listConversationSkills>;
 }) {
   const input = z.object({ directory: z.string(), rules: z.array(z.object({ action: z.string(), resource: z.string(), effect: z.enum(['allow', 'deny', 'ask']) })) });
   app.post('/api/openchamber/skills', express.json({ limit: '1mb' }), async (req: Request, res: Response, next: NextFunction) => {
     if (!options.authorize(req)) return res.status(401).json({ error: 'Unauthorized' });
     try {
       const { directory, rules } = input.parse(req.body);
-      const skills = await listConversationSkills(directory, options.directories());
+      const skills = await options.listSkills(directory);
       const permitted = skills.filter(skill => skill.enabled && skill.autoinvoke &&
         rules.findLast(rule => Wildcard.match('skill', rule.action) && Wildcard.match(skill.id, rule.resource))?.effect !== 'deny');
       res.json({

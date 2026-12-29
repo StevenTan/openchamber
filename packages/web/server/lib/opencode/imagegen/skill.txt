@@ -1,0 +1,127 @@
+---
+name: imagegen
+description: Use when asked to generate or edit raster images, including reference-based variants and cutouts. Skip code-native SVG, CSS and canvas work.
+---
+<!-- Adapted from OpenAI's Codex imagegen skill for OpenChamber's OpenCode tools. See LICENSE.txt. -->
+
+# Image generation and editing
+
+Use this workflow for requested bitmap assets. Edit existing vector icon sets, editable diagrams and native UI components in their source format. Ask first if an image would help but the user did not request one.
+
+## Prepare the prompt
+
+1. Identify the deliverables and their intended use. An image to preserve makes this an edit. Style or subject references alone describe a new generation.
+2. Inspect unseen local inputs with `tools.file.view_image`. Pass actual input paths in order. In the prompt, number each image and explain its role. For example, "Edit image 1. Replace only its title with ‘春日’. Use image 2 only for the lettering style. Preserve the position, artwork, colors and all other text in image 1."
+3. Use the schema below selectively. Quote exact copy and specify placement. For complex work, read the relevant section of [prompting principles](references/prompting.md) or find the matching heading in [examples and asset templates](references/sample-prompts.md). Keep labels inside the prompt.
+4. For transparency, request a genuinely transparent background. Verify transparent pixels in the saved file before claiming success. A checkerboard drawn into the image does not count.
+
+## Run the available tool
+
+- `experimental_image_generate` takes `prompt`, optional `images` (up to eight local paths or HTTP(S) URLs in order), and optional `path`. Set `model` only for an explicit model request and use a verified provider/model ID. Omit unused fields. Submit once per requested asset or variant.
+- The initial result gives a job ID and a path without an extension. Wait for the matching completion notice. Never poll, sleep, check for the file or resubmit while waiting. Use the saved path from the notice, including its actual extension.
+- If the available tool is `openchamber_image`, use `{"action":"image.generate","parameters":{"prompt":"…","images":["source.png"],"path":"assets/result.png"}}`. Omit `images` when there are no inputs. This tool accepts local files and uses the model selected in Settings. Read the returned image paths directly. Chat displays them automatically, so avoid duplicate embeds.
+- Use separate paths for distinct outputs. An existing destination may be overwritten. Keep originals unless the user asks to replace them. For previews, omit `path`. For project assets, use the requested destination or a suitable project path and update consuming references when required.
+- If generation is unavailable or fails, report the problem. Do not repeat the request or switch providers without the user's direction.
+
+## Check the result
+
+Inspect each saved image with `tools.file.view_image`. Check subject, composition, exact text, reference roles and preserved regions against the brief. Report mismatches. For requested revisions, make a targeted change and repeat the invariants each time. Give the final saved paths and identify the tool and prompt used.
+
+## Prompt augmentation
+
+Reformat user prompts into a structured, production-oriented spec. Make the user's goal clearer and more actionable, but do not blindly add detail.
+
+Treat this as prompt-shaping guidance, not a closed schema. Use only the lines that help, and add a short extra labeled line when it materially improves clarity.
+
+### Specificity policy
+
+Use the user's prompt specificity to decide how much augmentation is appropriate:
+
+- If the prompt is already specific and detailed, preserve that specificity and only normalize/structure it.
+- If the prompt is generic, you may add tasteful augmentation when it will materially improve the result.
+
+Allowed augmentations:
+- composition or framing hints
+- polish level or intended-use hints
+- practical layout guidance
+- reasonable scene concreteness that supports the stated request
+
+Not allowed augmentations:
+- extra characters or objects that are not implied by the request
+- brand names, slogans, palettes, or narrative beats that are not implied
+- arbitrary side-specific placement unless the surrounding layout supports it
+
+## Use-case taxonomy (exact slugs)
+
+Classify each request into one of these buckets and keep the slug consistent across prompts and references.
+
+Generate:
+- photorealistic-natural — candid/editorial lifestyle scenes with real texture and natural lighting.
+- product-mockup — product/packaging shots, catalog imagery, merch concepts.
+- ui-mockup — app/web interface mockups and wireframes; specify the desired fidelity.
+- infographic-diagram — diagrams/infographics with structured layout and text.
+- scientific-educational — classroom explainers, scientific diagrams, and learning visuals with required labels and accuracy constraints.
+- ads-marketing — campaign concepts and ad creatives with audience, brand position, scene, and exact tagline/copy.
+- productivity-visual — slide, chart, workflow, and data-heavy business visuals.
+- logo-brand — logo/mark exploration, vector-friendly.
+- illustration-story — comics, children’s book art, narrative scenes.
+- stylized-concept — style-driven concept art, 3D/stylized renders.
+- historical-scene — period-accurate/world-knowledge scenes.
+
+Edit:
+- text-localization — translate/replace in-image text, preserve layout.
+- identity-preserve — try-on, person-in-scene; lock face/body/pose.
+- precise-object-edit — remove/replace a specific element (including interior swaps).
+- lighting-weather — time-of-day/season/atmosphere changes only.
+- background-extraction — transparent background / clean cutout.
+- style-transfer — apply reference style while changing subject/scene.
+- compositing — multi-image insert/merge with matched lighting/perspective.
+- sketch-to-render — drawing/line art to photoreal render.
+
+## Shared prompt schema
+
+Choose the relevant lines for generation or editing.
+
+```text
+Use case: <taxonomy slug>
+Asset type: <where the asset will be used>
+Primary request: <user's main prompt>
+Input images: <Image 1: role; Image 2: role> (optional)
+Scene/backdrop: <environment>
+Subject: <main subject>
+Style/medium: <photo/illustration/3D/etc>
+Composition/framing: <wide/close/top-down; placement>
+Lighting/mood: <lighting + mood>
+Color palette: <palette notes>
+Materials/textures: <surface details>
+Text (verbatim): "<exact text>"
+Constraints: <must keep/must avoid>
+Avoid: <negative constraints>
+```
+
+Augmentation rules:
+- Keep it short.
+- Add only the details needed to improve the prompt materially.
+- For edits, explicitly list invariants (`change only X; keep Y unchanged`).
+- If any critical detail is missing and blocks success, ask a question; otherwise proceed.
+
+## Examples
+
+### Generation example (hero image)
+```text
+Use case: product-mockup
+Asset type: landing page hero
+Primary request: a minimal hero image of a ceramic coffee mug
+Style/medium: clean product photography
+Composition/framing: wide composition with usable negative space for page copy if needed
+Lighting/mood: soft studio lighting
+Constraints: no logos, no text, no watermark
+```
+
+### Edit example (invariants)
+```text
+Use case: precise-object-edit
+Asset type: product photo background replacement
+Primary request: replace only the background with a warm sunset gradient
+Constraints: change only the background; keep the product and its edges unchanged; no text; no watermark
+```

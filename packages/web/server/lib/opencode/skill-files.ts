@@ -22,6 +22,7 @@ export interface SkillDiscoveryOptions {
   parsedFiles?: ParsedSkillFiles;
   additionalDirectories?: readonly string[];
   excludedFile?: string | undefined;
+  defaultDirectory?: string | undefined;
 }
 const hasSkillFields = (value: unknown): value is { name?: unknown; description?: unknown } => value != null;
 const isWritableView = (value: unknown): value is NodeJS.ArrayBufferView => ArrayBuffer.isView(value);

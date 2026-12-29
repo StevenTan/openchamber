@@ -95,6 +95,22 @@ describe('managed OpenCode config file', () => {
     expect(skill).toContain('disable-model-invocation: true');
   });
 
+  it('ships the imagegen workflow and references only in OpenCode session defaults', async () => {
+    const { dataDir, runtime, readConfigFile } = await createHarness({ settings: {} });
+    await runtime.buildManagedChildEnv();
+    const defaults = path.join(dataDir, 'opencode-skill-defaults');
+    const root = path.join(defaults, 'imagegen');
+    const skill = await fs.readFile(path.join(root, 'SKILL.md'), 'utf8');
+    expect(skill).toContain('experimental_image_generate');
+    expect(skill).toContain('openchamber_image');
+    for (const file of ['references/prompting.md', 'references/sample-prompts.md', 'LICENSE.txt']) {
+      expect((await fs.stat(path.join(root, file))).size).toBeGreaterThan(0);
+    }
+    expect(runtime.opencodeSkillDefaults()).toBe(defaults);
+    expect(runtime.skillDirectories()).not.toContain(defaults);
+    expect((await readConfigFile()).skills).not.toContain(defaults);
+  });
+
   it.each([
     ['2.6.1', '2.6.1', '2.6.1'],
     ['2.6.2-canary.20261105.7', '2.6.2-canary.20261105.7', '2.6.2'],

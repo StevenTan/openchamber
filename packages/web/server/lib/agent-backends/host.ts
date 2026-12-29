@@ -52,7 +52,7 @@ interface Options {
   readInstructions(sessionID: string): Promise<Array<{ key: string; text: string }>>;
   onUserInput(sessionID: string, directory: string): void;
   processForwardedEventPayload?: ForwardEventPayload;
-  managedSkills?(): { skillDirectories(): readonly string[]; opencodeSkillFile(): string | undefined } | null;
+  managedSkills?(): { skillDirectories(): readonly string[]; opencodeSkillFile(): string | undefined; opencodeSkillDefaults(): string | undefined } | null;
   readSubagentMaxDepth?(): Promise<number | undefined>;
   queue: ReturnType<typeof createMessageQueueRuntime>;
   onSessionEvent?(event: SyncEvent): void;
@@ -78,6 +78,10 @@ export function createAgentBackendHost(options: Options) {
   const owners = new Map<string, BackendID>(storage.catalog.owners());
   const turnDiffs = createTurnDiffRuntime(options.dataDir, storage, id => history.statuses()[id] !== undefined);
   const skillDirectories = () => options.managedSkills?.()?.skillDirectories() ?? [];
+  const openCodeSkills = (directory: string) => {
+    const managed = options.managedSkills?.();
+    return listConversationSkills(directory, managed?.skillDirectories(), { defaultDirectory: managed?.opencodeSkillDefaults() });
+  };
   const backend = createAntigravityBackend({
     ...options,
     onUserInput,
@@ -86,8 +90,7 @@ export function createAgentBackendHost(options: Options) {
     recentStores: sessionID => options.tools().recentStores(sessionID),
     readInstructions: async sessionID => {
       const session = await backend.get(sessionID);
-      const managed = options.managedSkills?.();
-      const skills = await listConversationSkills(session.directory, managed?.skillDirectories(), managed?.opencodeSkillFile());
+      const skills = await listConversationSkills(session.directory, skillDirectories(), { excludedFile: options.managedSkills?.()?.opencodeSkillFile() });
       return [...await options.readInstructions(sessionID), ...await readProjectRules(session.directory), { key: 'skills', text: conversationSkillGuidance(skills) }];
     },
     turnDiffs,
@@ -152,14 +155,14 @@ export function createAgentBackendHost(options: Options) {
       ? backend.summarizeTransfer(source.id, prompt)
       : (await options.openCodeClient(source.directory, conversationFetch).session.generate({ sessionID: source.id, prompt })).text,
   });
-  const conversations = { registry, transfer, abortTools: (id: string) => options.tools().abortSession(id), permissions: { list: (directory?: string) => options.tools().permissions.list(directory) }, skillDirectories, input };
+  const conversations = { registry, transfer, abortTools: (id: string) => options.tools().abortSession(id), permissions: { list: (directory?: string) => options.tools().permissions.list(directory) }, input };
   return {
     backend, registry, stream, input,
     antigravitySearch: createAntigravitySearchSource(storage, backend),
     async directoryReferences(backendID?: BackendID) { await backend.ready; return storage.catalog.directoryReferences(backendID); },
     registerToolRoutes(app: Application) {
       options.tools().registerRoutes(app, express);
-      registerSkillCatalogRoute(app, express, { authorize: req => options.tools().authorizeRequest(req), directories: skillDirectories });
+      registerSkillCatalogRoute(app, express, { authorize: req => options.tools().authorizeRequest(req), listSkills: openCodeSkills });
       app.post('/api/openchamber/agent-tool/compaction-history', express.json({ limit: '16kb' }), async (req, res) => {
         if (!options.tools().authorizeRequest(req)) return res.status(401).json({ error: 'Unauthorized' });
         const input = z.object({ sessionID: z.string().min(1), through: z.string().min(1), userCount: z.number().int().nonnegative() }).parse(req.body);
@@ -173,12 +176,12 @@ export function createAgentBackendHost(options: Options) {
     registerRoutes(app: Application, imageGrants: Omit<Parameters<typeof registerMarkdownImageGrantRoutes>[1], 'backendRegistry'>) {
       stream.registerRoutes(app);
       registerAgentBackendRoutes(app, express, backend);
-      registerConversationRoutes(app, express, { ...conversations, phase: 'native' });
+      registerConversationRoutes(app, express, { ...conversations, phase: 'native', listSkills: directory => listConversationSkills(directory, skillDirectories()) });
       registerMarkdownImageGrantRoutes(app, { ...imageGrants, backendRegistry: registry });
     },
     registerConversations(app: Application, requestFetch: typeof fetch) {
       conversationFetch = requestFetch;
-      registerConversationRoutes(app, express, { ...conversations, phase: 'opencode', fetch: requestFetch });
+      registerConversationRoutes(app, express, { ...conversations, phase: 'opencode', fetch: requestFetch, listSkills: openCodeSkills });
     },
     archive: {
       setArchived: async (sessionID: string, archived: boolean) => { await registry.ready; return registry.forSession(sessionID).archive.setArchived(sessionID, archived); },

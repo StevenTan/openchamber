@@ -71,6 +71,7 @@ export const createManagedConfigRuntime = ({
   const filePath = path.join(instanceDir, MANAGED_CONFIG_FILE_NAME);
   let skillDirectories: string[] = [];
   let opencodeSkillFile: string | undefined;
+  let opencodeSkillDefaults: string | undefined;
 
   const ownsConfigFile = () => (env.OPENCODE_CONFIG ?? '').trim().length === 0;
 
@@ -133,7 +134,19 @@ export const createManagedConfigRuntime = ({
     const skillFile = path.join(authoring.skillsRoot, 'opencode', 'SKILL.md');
     await fsPromises.mkdir(path.dirname(skillFile), { recursive: true });
     await fsPromises.copyFile(new URL('./opencode-skill.txt', import.meta.url), skillFile);
+    const defaults = path.join(instanceDir, 'opencode-skill-defaults');
+    const imagegen = path.join(defaults, 'imagegen');
+    await fsPromises.mkdir(path.join(imagegen, 'references'), { recursive: true });
+    for (const [source, target] of [
+      ['skill.txt', 'SKILL.md'],
+      ['prompting.txt', 'references/prompting.md'],
+      ['sample-prompts.txt', 'references/sample-prompts.md'],
+      ['LICENSE.txt', 'LICENSE.txt'],
+    ] as const) {
+      await fsPromises.copyFile(new URL(`./imagegen/${source}`, import.meta.url), path.join(imagegen, target));
+    }
     opencodeSkillFile = skillFile;
+    opencodeSkillDefaults = defaults;
     const skills = [authoring.skillsRoot, workspace.skillsRoot, ...await listExtensionSkillDirectories()];
     skillDirectories = skills;
     const extensionPlugins = await listExtensionPluginDirectories();
@@ -188,5 +201,6 @@ export const createManagedConfigRuntime = ({
     refreshManagedConfigFile,
     skillDirectories: () => skillDirectories,
     opencodeSkillFile: () => opencodeSkillFile,
+    opencodeSkillDefaults: () => opencodeSkillDefaults,
   };
 };

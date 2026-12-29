@@ -35,12 +35,13 @@ interface Options {
   phase: 'native' | 'opencode';
   fetch?: typeof fetch;
   permissions: Pick<ReturnType<typeof createToolPermissions>, 'list'>;
-  skillDirectories?(): readonly string[];
+  listSkills?(directory: string): ReturnType<typeof listConversationSkills>;
   input: ConversationInput;
 }
 
 export function registerConversationRoutes(app: Application, express: Pick<ExpressFactory, 'json' | 'Router'>, options: Options) {
   const router = express.Router();
+  const listSkills = options.listSkills ?? listConversationSkills;
   const apiFor = (req: ConversationRequest) => {
     const query = catalogQuery.parse(req.query);
     const input = req.method === 'POST' && req.path === sessionRoot ? create.parse(req.body) : query;
@@ -93,7 +94,7 @@ export function registerConversationRoutes(app: Application, express: Pick<Expre
     const input = conversationPrompt.parse(req.body);
     if (input.skills.length) {
       const session = await api.get(req.params.id);
-      const skills = await listConversationSkills(session.directory, options.skillDirectories?.());
+      const skills = await listSkills(session.directory);
       input.context.push(...await readConversationSkills(skills, input.skills));
     }
     return { id: await options.input.prompt(api, req.params.id, { ...input, skills: [] }) };
@@ -117,7 +118,7 @@ export function registerConversationRoutes(app: Application, express: Pick<Expre
     const { names } = z.object({ names: z.array(z.string()) }).parse(req.body);
     if (!names.length) return { attached: [], unresolved: [] };
     const session = await api.get(req.params.id);
-    return resolveConversationSkills(await listConversationSkills(session.directory, options.skillDirectories?.()), names);
+    return resolveConversationSkills(await listSkills(session.directory), names);
   }));
   router.get(catalogRoot, handle((api, req) => { const input = catalogQuery.parse(req.query); return api.catalog(input.sessionID, input.includeProviders !== 'false', ['chat', 'image']); }));
   router.get(`${catalogRoot}/providers`, handle(api => api.providers()));
