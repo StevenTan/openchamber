@@ -2,8 +2,27 @@ import { describe, expect, test } from 'bun:test';
 import { EMPTY_SIDEBAR_SECTION_FILTER, type CustomSidebarSection, type SidebarWorkFacts } from '@/lib/sidebarSections';
 import type { SidebarWorkRef } from '../works/sidebarWorks';
 import { resolveSidebarSectionMembership, resolveVisibleSidebarSections, type VisibleSidebarSection } from './sectionMembership';
+import { indexProjectFolders, inheritedWorkVisibility, isWorkVisible } from './workVisibility';
 
 const ref = (id: string, projectId = 'p1'): SidebarWorkRef => ({ kind: 'session', key: `session:${id}`, projectId, rootSessionId: id });
+
+test('In work follows the current folder while explicit session choices survive moves', () => {
+  const folders = (member: string) => indexProjectFolders([
+    { id: 'top', name: 'Top', createdAt: 1, sessionIds: member === 'top' ? ['s'] : [] },
+    { id: 'sub', parentId: 'top', name: 'Sub', createdAt: 2, sessionIds: member === 'sub' ? ['s'] : [] },
+  ]);
+  const index = new Map([['p1', folders('sub')], ['p2', folders('top')]]);
+  const rules = { 'project:p1': false, 'folder:p1:top': true, 'folder:p1:sub': false };
+  const session = { kind: 'session', projectId: 'p1', sessionId: 's' } as const;
+  expect(isWorkVisible(ref('other'), index, rules)).toBe(false);
+  expect(isWorkVisible(ref('s'), index, { ...rules, 'session:s': true })).toBe(true);
+  expect(inheritedWorkVisibility(session, index.get('p1'), rules)).toBe(false);
+  expect(isWorkVisible(ref('s'), index, { 'folder:p1:sub': false })).toBe(false);
+  expect(isWorkVisible(ref('s', 'p2'), index, rules)).toBe(true);
+  index.set('p1', folders('top'));
+  expect(inheritedWorkVisibility(session, index.get('p1'), rules)).toBe(true);
+  expect(isWorkVisible(ref('s'), index, { ...rules, 'session:s': false })).toBe(false);
+});
 
 const facts = (overrides: Partial<SidebarWorkFacts> = {}): SidebarWorkFacts => ({
   kind: 'session', projectId: 'p1', folderId: null, pin: null, inWork: false, done: false, running: false, needsAnswer: false,

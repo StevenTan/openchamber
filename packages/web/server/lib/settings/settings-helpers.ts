@@ -297,6 +297,7 @@ export type SanitizedSettings = Partial<Record<BooleanSettingsKey, boolean>>
     subagentMaxDepth?: number | null;
     projects?: NonNullable<ReturnType<Normalization['sanitizeProjects']>>;
     sidebarSections?: SidebarSection[];
+    sidebarWorkVisibility?: Record<string, boolean>;
     sidebarPinLists?: { id: string; name: string }[];
     draftStarters?: { type: 'command' | 'skill'; name: string }[];
     fileTreeSide?: 'left' | 'right';
@@ -687,14 +688,13 @@ export const createSettingsHelpers = (dependencies: SettingsHelpersDependencies)
     if (Array.isArray(candidate.sidebarSections)) {
       result.sidebarSections = sanitizeSidebarSections(candidate.sidebarSections);
     }
+    const visibility = z.record(z.string(), z.boolean()).safeParse(candidate.sidebarWorkVisibility);
+    if (visibility.success) result.sidebarWorkVisibility = visibility.data;
     if (Array.isArray(candidate.sidebarPinLists)) {
       result.sidebarPinLists = sanitizeSidebarPinLists(candidate.sidebarPinLists);
     }
     if (Array.isArray(candidate.sidebarHiddenSections)) {
-      result.sidebarHiddenSections = [...new Set(candidate.sidebarHiddenSections.flatMap((entry) => {
-        const parsed = sidebarSectionIdSchema.safeParse(entry);
-        return parsed.success ? [parsed.data] : [];
-      }))];
+      result.sidebarHiddenSections = sidebarIds.parse(candidate.sidebarHiddenSections);
     }
 
     if (Array.isArray(candidate.securityScopedBookmarks)) {

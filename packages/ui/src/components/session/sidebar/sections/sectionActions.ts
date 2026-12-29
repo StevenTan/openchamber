@@ -55,6 +55,15 @@ export const saveSidebarSections = (sections: SidebarSectionEntry[]): void => {
   void updateDesktopSettings({ sidebarSections: useSessionDisplayStore.getState().sections });
 };
 
+export const setWorkVisibility = (key: string, visible: boolean | undefined): void => {
+  const store = useSessionDisplayStore.getState();
+  const next = { ...store.workVisibility };
+  if (visible === undefined) delete next[key];
+  else next[key] = visible;
+  store.setWorkVisibility(next);
+  void updateDesktopSettings({ sidebarWorkVisibility: next });
+};
+
 export const setSidebarSectionHidden = (id: string, hidden: boolean): void => {
   const store = useSessionDisplayStore.getState();
   const next = hidden ? [...store.hiddenSections, id] : store.hiddenSections.filter((entry) => entry !== id);

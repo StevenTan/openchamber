@@ -46,6 +46,8 @@ type SessionDisplayStore = {
   sections: SidebarSectionEntry[];
   pinLists: SidebarPinList[];
   hiddenSections: string[];
+  workVisibility: Record<string, boolean>;
+  setWorkVisibility: (visibility: Record<string, boolean>) => void;
   sectionsOwner: string | null;
   setSections: (sections: SidebarSectionEntry[]) => void;
   setPinLists: (lists: SidebarPinList[]) => void;
@@ -135,6 +137,8 @@ export const useSessionDisplayStore = create<SessionDisplayStore>()(
       sections: [...DEFAULT_SIDEBAR_SECTIONS],
       pinLists: [],
       hiddenSections: [],
+      workVisibility: {},
+      setWorkVisibility: (workVisibility) => set({ workVisibility, sectionsOwner: getRuntimeKey() }),
       sectionsOwner: null,
       setSections: (sections) => set({ sections: sidebarSectionsSchema.parse(sections), sectionsOwner: getRuntimeKey() }),
       setPinLists: (lists) => set({ pinLists: sidebarPinListsSchema.parse(lists), sectionsOwner: getRuntimeKey() }),
@@ -171,7 +175,7 @@ export type {
 export const dropSectionsOfOtherInstance = (runtimeKey: string): void => {
   const state = useSessionDisplayStore.getState();
   if (state.sectionsOwner === null || state.sectionsOwner === runtimeKey || isTransientRuntimeKey(runtimeKey)) return;
-  useSessionDisplayStore.setState({ sections: [...DEFAULT_SIDEBAR_SECTIONS], pinLists: [], hiddenSections: [], sectionsOwner: null });
+  useSessionDisplayStore.setState({ sections: [...DEFAULT_SIDEBAR_SECTIONS], pinLists: [], hiddenSections: [], workVisibility: {}, sectionsOwner: null });
 };
 subscribeRuntimeEndpointWillChange(({ runtimeKey }) => dropSectionsOfOtherInstance(runtimeKey));
 queueMicrotask(() => dropSectionsOfOtherInstance(getRuntimeKey()));

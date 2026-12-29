@@ -19,16 +19,18 @@ export const isGroupWork = (group: SessionGroup): boolean => (
   !group.isMain && group.isArchivedBucket !== true && (Boolean(group.space) || group.worktree !== null)
 );
 
-export type SidebarFolderMembership = { folderId: string; projectId: string };
-
-export const findWorkFolderId = (ref: SidebarWorkRef, folderByMember: ReadonlyMap<string, SidebarFolderMembership>): string | null => {
-  const memberId = ref.kind === 'group' ? worktreeFolderMemberId(ref.group.directory) : ref.rootSessionId;
-  const membership = memberId ? folderByMember.get(memberId) : undefined;
-  return membership?.projectId === ref.projectId ? membership?.folderId ?? null : null;
+export type SidebarProjectFolders = {
+  byMember: ReadonlyMap<string, string>;
+  parents: ReadonlyMap<string, string | null>;
 };
 
-export const isFiledInFolder = (ref: SidebarWorkRef, folderByMember: ReadonlyMap<string, SidebarFolderMembership>): boolean => (
-  findWorkFolderId(ref, folderByMember) !== null
+export const findWorkFolderId = (ref: SidebarWorkRef, foldersByProject: ReadonlyMap<string, SidebarProjectFolders>): string | null => {
+  const memberId = ref.kind === 'group' ? worktreeFolderMemberId(ref.group.directory) : ref.rootSessionId;
+  return memberId && ref.projectId ? foldersByProject.get(ref.projectId)?.byMember.get(memberId) ?? null : null;
+};
+
+export const isFiledInFolder = (ref: SidebarWorkRef, foldersByProject: ReadonlyMap<string, SidebarProjectFolders>): boolean => (
+  findWorkFolderId(ref, foldersByProject) !== null
 );
 
 export const collectSessionWorkInWork = (root: SessionNode): Session[] => {

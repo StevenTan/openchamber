@@ -15,6 +15,11 @@ with its named pin lists. How the rows are drawn stays with the row model
   draws, the section being edited included) and
   `resolveSidebarSectionMembership` (which works each section lists).
 - `workFacts.ts`, `useSidebarLiveFacts.ts`: what a filter is matched against.
+- `workVisibility.ts`, `WorkVisibilityMenu.tsx`: the profile's `sidebarWorkVisibility`
+  stores explicit choices only. In work checks the root session, its current
+  folder and ancestors, then the project, defaulting to visible. A worktree or
+  space is one work and inherits from its filing folder. Filter before section
+  claims so hiding a work leaves its original row and tracking state intact.
 - `sectionActions.ts`: the editor's device-only state (`useSidebarSectionsUiStore`)
   and every write of sections, visibility and pin lists.
 - `SidebarSectionsManager.tsx`: the manager and the editor, a popover beside the

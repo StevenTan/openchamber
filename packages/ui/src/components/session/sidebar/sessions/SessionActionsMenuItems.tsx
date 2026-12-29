@@ -31,6 +31,7 @@ import {
   useIsSessionWorktreeMovePending,
 } from '@/lib/worktrees/sessionWorktreeMove';
 import { useProjectsStore } from '@/stores/useProjectsStore';
+import { InheritedWorkVisibilityMenu } from '../sections/InheritedWorkVisibilityMenu';
 import { useSessionFoldersStore } from '@/stores/useSessionFoldersStore';
 import { useSessionWarmingStore, useSessionWarmUntil } from '@/stores/useSessionWarmingStore';
 import { useUIStore } from '@/stores/useUIStore';
@@ -508,6 +509,9 @@ export function SessionActionsMenuItems({
             {work.inWork ? t('sessions.sidebar.session.work.markDone') : t('sessions.sidebar.session.work.track')}
           </Item>
         </SessionMenuItemHint>
+      ) : null}
+      {work ? (
+        <InheritedWorkVisibilityMenu slots={slots} target={{ kind: 'session', projectId: folders?.projectId ?? projectId, sessionId: session.id }} />
       ) : null}
       {!archived && isOperatorChildSession(session) ? (
         <SessionMenuItemHint hint={t('sessions.sidebar.session.menuHint.takeOver')}>

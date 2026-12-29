@@ -398,6 +398,9 @@
     "sidebarSections": {
       "scope": "profile"
     },
+    "sidebarWorkVisibility": {
+      "scope": "profile"
+    },
     "sidebarPinLists": {
       "scope": "profile"
     },

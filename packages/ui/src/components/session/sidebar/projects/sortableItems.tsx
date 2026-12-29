@@ -1,5 +1,7 @@
 import { DisclosureChevron } from '@/components/ui/disclosure-chevron';
 import { DirectoryActionIndicator } from '../sessions/DirectoryActionIndicator';
+import { WorkVisibilityMenu } from '../sections/WorkVisibilityMenu';
+import { contextSessionMenuSlots, dropdownSessionMenuSlots, type SessionMenuSlots } from '../sessions/sessionMenuSlots';
 import React from 'react';
 import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
@@ -239,7 +241,7 @@ export const SortableProjectItem: React.FC<SortableProjectItemProps> = ({
       .catch(() => toast.error(t('sessions.sidebar.project.copyPath.error')));
   }, [projectDirectory, t]);
 
-  const renderProjectMenuItems = (Item: React.ElementType) => (
+  const renderProjectMenuItems = (Item: React.ElementType, slots: SessionMenuSlots) => (
     <>
       {showCreateButtons && !isRepo && !hideDirectoryControls && onNewSession && (
         <Item onClick={onNewSession}>
@@ -277,6 +279,7 @@ export const SortableProjectItem: React.FC<SortableProjectItemProps> = ({
           {t('sessions.sidebar.folders.newFolderEllipsis')}
         </Item>
       )}
+      <WorkVisibilityMenu slots={slots} target={{ kind: 'project', projectId: id }} />
       {onOpenFolder && (
         <Item onClick={onOpenFolder}>
           <Icon name="folder-received" className="me-1.5 h-4 w-4" />
@@ -504,7 +507,7 @@ export const SortableProjectItem: React.FC<SortableProjectItemProps> = ({
                       </button>
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="end" className="min-w-[180px]">
-                      {renderProjectMenuItems(DropdownMenuItem)}
+                      {renderProjectMenuItems(DropdownMenuItem, dropdownSessionMenuSlots)}
                     </DropdownMenuContent>
                   </DropdownMenu>
                 ) : null}
@@ -542,7 +545,7 @@ export const SortableProjectItem: React.FC<SortableProjectItemProps> = ({
             </div>
             </ContextMenuTrigger>
             <ContextMenuContent className="min-w-[180px]">
-              {renderProjectMenuItems(ContextMenuItem)}
+              {renderProjectMenuItems(ContextMenuItem, contextSessionMenuSlots)}
             </ContextMenuContent>
           </ContextMenu>
         </>

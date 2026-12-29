@@ -6,7 +6,7 @@ import { getSessionPinList } from '@/lib/sessionPins';
 import { getSessionWork, isDoneSuggested } from '@/lib/sessionWorkMetadata';
 import { DEFAULT_PIN_LIST, type SidebarWorkFacts } from '@/lib/sidebarSections';
 import type { SessionNode } from '../types';
-import { findWorkFolderId, type SidebarFolderMembership, type SidebarWorkRef } from '../works/sidebarWorks';
+import { findWorkFolderId, type SidebarProjectFolders, type SidebarWorkRef } from '../works/sidebarWorks';
 
 export type SidebarLiveFacts = {
   activeIds: ReadonlySet<string>;
@@ -61,7 +61,7 @@ type FactsContext = {
   runKeyBySessionId: ReadonlyMap<string, string>;
   live: SidebarLiveFacts;
   planSessionIds: SidebarPlanFacts;
-  folderByMember: ReadonlyMap<string, SidebarFolderMembership>;
+  foldersByProject: ReadonlyMap<string, SidebarProjectFolders>;
 };
 
 const collectWorkSessions = (ref: SidebarWorkRef, context: FactsContext) => {
@@ -105,7 +105,7 @@ export const buildSidebarWorkFacts = (ref: SidebarWorkRef, context: FactsContext
     kind,
     scheduled: topFacts.some((facts) => facts.scheduled),
     projectId: ref.projectId,
-    folderId: findWorkFolderId(ref, context.folderByMember),
+    folderId: findWorkFolderId(ref, context.foldersByProject),
     pin,
     inWork,
     done: !inWork && topFacts.some((facts) => facts.work === 'done'),

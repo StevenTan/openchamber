@@ -6,6 +6,8 @@ import { Icon } from "@/components/icon/Icon";
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from '@/components/ui/context-menu';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { InheritedWorkVisibilityMenu } from './sidebar/sections/InheritedWorkVisibilityMenu';
+import { contextSessionMenuSlots, dropdownSessionMenuSlots, type SessionMenuSlots } from './sidebar/sessions/sessionMenuSlots';
 import { CollapsedActivityIndicator } from './sidebar/sessions/collapsedActivityIndicator';
 import { FileTreeChevron } from '@/components/views/files/FileTreeRowParts';
 import { sessionTreeRowPaddingLeft } from './sidebar/sessions/sessionTreeGeometry';
@@ -47,6 +49,7 @@ interface SessionFolderItemProps<TSessionNode> {
 const SessionFolderItemBase = <TSessionNode,>({
   folder,
   memberCount,
+  projectId,
   projectLabel,
   displayName,
   sessions,
@@ -143,7 +146,7 @@ const SessionFolderItemBase = <TSessionNode,>({
     restoreMenuFocusRef.current = true;
     return restore;
   };
-  const renderMenuItems = (Item: React.ElementType) => (
+  const renderMenuItems = (Item: React.ElementType, slots: SessionMenuSlots) => (
     <>
       {!archivedBucket && onNewSession ? (
         <Item onClick={() => { restoreMenuFocusRef.current = false; onNewSession(); }}>
@@ -162,6 +165,9 @@ const SessionFolderItemBase = <TSessionNode,>({
           <Icon name="folder-add" className="me-1.5 size-4" />
           {t('sessions.sidebar.folders.newFolderEllipsis')}
         </Item>
+      ) : null}
+      {!archivedBucket && projectId ? (
+        <InheritedWorkVisibilityMenu slots={slots} target={{ kind: 'folder', projectId, folderId: folder.id }} />
       ) : null}
       <Item onClick={onDelete} className="text-destructive focus:text-destructive">
         <Icon name="delete-bin" className="me-1.5 size-4" />
@@ -344,7 +350,7 @@ const SessionFolderItemBase = <TSessionNode,>({
                   </button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" finalFocus={finalMenuFocus} onClick={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}>
-                  {renderMenuItems(DropdownMenuItem)}
+                  {renderMenuItems(DropdownMenuItem, dropdownSessionMenuSlots)}
                 </DropdownMenuContent>
               </DropdownMenu>
             </div>
@@ -352,7 +358,7 @@ const SessionFolderItemBase = <TSessionNode,>({
         ) : null}
       </ContextMenuTrigger>
       <ContextMenuContent finalFocus={finalMenuFocus}>
-        {renderMenuItems(ContextMenuItem)}
+        {renderMenuItems(ContextMenuItem, contextSessionMenuSlots)}
       </ContextMenuContent>
       </ContextMenu>
 
