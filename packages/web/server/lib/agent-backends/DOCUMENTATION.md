@@ -386,8 +386,12 @@ worker; removing a released session uses the stored record directly.
   OpenChamber's MCP services perform approvals. ACP permission callbacks admit
   the call to those services.
 - The custom agent's system prompt is loaded from `antigravity-agent-prompt.txt`.
-  It describes OpenChamber's task, file, image-generation, skill, background-command
-  and interaction behavior. Current tool definitions supply invocation names and schemas. Native
+  It follows the Codex default agent's guidance on task completion, permissions,
+  communication, skills, tool use and research. Completion includes applying the
+  project's recording policy to substantive analysis within the user's scope.
+  Antigravity keeps its own named instruction updates, native search and image
+  generation, and MCP interaction rules. Current tool definitions supply
+  invocation names and schemas. Native
   default prompt components remain excluded. The server build copies the prompt
   as a runtime text asset. Project rules, the skill catalog and host instructions
   are named context entries before the first user input and after compaction.
