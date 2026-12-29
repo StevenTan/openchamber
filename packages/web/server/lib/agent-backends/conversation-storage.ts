@@ -18,6 +18,8 @@ import { initializeFileHistory, saveFileTurn, saveFileEntry, writeFileVersion, r
 
 const messageCursor = z.object({ id: z.string(), order: z.enum(['asc', 'desc']), direction: z.literal('next') });
 
+export const HISTORICAL_FORK_CACHE_NOTICE = 'This fork starts at an earlier message. Code Mode cache values were not copied. Ignore inherited store listings and rebuild missing data from the original inputs or archives.';
+
 export function createConversationStorage(dataDir: string) {
   const directory = path.join(dataDir, 'conversations');
   const sessions = path.join(directory, 'sessions');

@@ -19,11 +19,10 @@ const turnDiffDirectory = (root) => path.join(root, 'turn-diffs', 'openchamber-t
 const quotaUsageDirectory = (root) => path.join(root, 'openchamber-quota-usage');
 const codeModeDirectory = (root) => path.join(root, 'agent-code-mode', 'openchamber-code-mode');
 const workspaceDirectory = (root) => path.join(root, 'workspace-dependencies', 'openchamber-workspace-dependencies');
-const workspaceSkills = (root) => path.join(root, 'workspace-dependencies', 'skills');
 const codexAgentDirectory = (root) => path.join(root, 'codex-agent', 'openchamber-codex-agent');
 const commandDirectory = (dataDir) => path.join(dataDir, 'agent-tool', 'openchamber-command-tool');
 
-const createHarness = async ({ settings = {}, env = {}, listExtensionSkillDirectories, listExtensionPluginDirectories, openchamberVersion, readPluginDenials } = {}) => {
+const createHarness = async ({ builtinSkillsDir, settings = {}, env = {}, listExtensionSkillDirectories, listExtensionPluginDirectories, openchamberVersion, readPluginDenials } = {}) => {
   const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'openchamber-managed-config-'));
   temporaryDirectories.push(dataDir);
   const agentToolRuntime = {
@@ -57,6 +56,7 @@ const createHarness = async ({ settings = {}, env = {}, listExtensionSkillDirect
     fsPromises: fs,
     path,
     instanceDir: dataDir,
+    builtinSkillsDir: builtinSkillsDir ?? path.join(dataDir, 'builtin-skills'),
     env,
     agentToolRuntime,
     readSettings: () => current.settings,
@@ -80,25 +80,45 @@ describe('managed OpenCode config file', () => {
     expect(childEnv.OPENCODE_CONFIG).toBe(path.join(dataDir, MANAGED_CONFIG_FILE_NAME));
     expect(childEnv.OPENCODE_CONFIG_CONTENT).toBeUndefined();
     expect(childEnv.OPENCHAMBER_AGENT_TOOL_TOKEN).toBe('token');
-    expect(runtime.skillDirectories()).toEqual([path.join(dataDir, 'skills'), workspaceSkills(dataDir)]);
+    const roots = runtime.skillDirectories();
+    expect(roots).toHaveLength(3);
+    for (const [i, name] of ['openchamber-extensions', 'opencode', 'pdf'].entries()) {
+      expect((await fs.stat(path.join(roots[i], name, 'SKILL.md'))).isFile()).toBe(true);
+    }
     expect(await readConfigFile()).toEqual({
       plugins: ['-opencode.browser', '-opencode-websearch', '-opencode.skill', '-opencode.tool.automation', path.join(dataDir, 'agent-tool', 'openchamber-agent-tool'), titleDirectory, codexAgentDirectory(dataDir), commandDirectory(dataDir), searchDirectory(dataDir), questionDirectory(dataDir), fileDirectory(dataDir), turnDiffDirectory(dataDir), quotaUsageDirectory(dataDir), codeModeDirectory(dataDir), workspaceDirectory(dataDir)],
-      skills: [path.join(dataDir, 'skills'), workspaceSkills(dataDir)],
-      commands: { 'new-extension': { description: expect.any(String), template: expect.stringContaining(path.join(dataDir, 'skills', 'openchamber-extensions', 'SKILL.md')) } },
+      skills: runtime.skillDirectories(),
+      commands: { 'new-extension': { description: expect.any(String), template: expect.stringContaining(path.join(runtime.skillDirectories()[0], 'openchamber-extensions', 'SKILL.md')) } },
     });
+  });
+
+  it('keeps skill paths across server restarts and isolates versioned extension instructions', async () => {
+    const builtinSkillsDir = await fs.mkdtemp(path.join(os.tmpdir(), 'oc-builtin-'));
+    temporaryDirectories.push(builtinSkillsDir);
+    const start = async openchamberVersion => {
+      const { runtime } = await createHarness({ builtinSkillsDir, openchamberVersion });
+      await runtime.buildManagedChildEnv();
+      return [...runtime.skillDirectories(), runtime.opencodeSkillDefaults()];
+    };
+    const [first, second] = await Promise.all([start('2.1.0'), start('2.1.0')]);
+    expect(second).toEqual(first);
+    expect(first.every(root => root.startsWith(builtinSkillsDir + path.sep))).toBe(true);
+    const updated = await start('2.2.0');
+    expect(updated[0]).not.toBe(first[0]);
+    expect(updated.slice(1)).toEqual(first.slice(1));
   });
 
   it('writes the extension-writing skill where OpenCode can scan it, out of the agent\'s own reach', async () => {
     const { dataDir, runtime } = await createHarness({ settings: {} });
     await runtime.buildManagedChildEnv();
-    const skill = await fs.readFile(path.join(dataDir, 'skills', 'openchamber-extensions', 'SKILL.md'), 'utf8');
+    const skill = await fs.readFile(path.join(runtime.skillDirectories()[0], 'openchamber-extensions', 'SKILL.md'), 'utf8');
     expect(skill).toContain('disable-model-invocation: true');
   });
 
   it('ships the imagegen workflow and references only in OpenCode session defaults', async () => {
     const { dataDir, runtime, readConfigFile } = await createHarness({ settings: {} });
     await runtime.buildManagedChildEnv();
-    const defaults = path.join(dataDir, 'opencode-skill-defaults');
+    const defaults = runtime.opencodeSkillDefaults();
     const root = path.join(defaults, 'imagegen');
     const skill = await fs.readFile(path.join(root, 'SKILL.md'), 'utf8');
     expect(skill).toContain('experimental_image_generate');
@@ -118,7 +138,7 @@ describe('managed OpenCode config file', () => {
   ])('pins the extension-writing skill to app %s', async (openchamberVersion, sdkVersion, engineFloor) => {
     const { dataDir, runtime } = await createHarness({ settings: {}, openchamberVersion });
     await runtime.buildManagedChildEnv();
-    const skill = await fs.readFile(path.join(dataDir, 'skills', 'openchamber-extensions', 'SKILL.md'), 'utf8');
+    const skill = await fs.readFile(path.join(runtime.skillDirectories()[0], 'openchamber-extensions', 'SKILL.md'), 'utf8');
     expect(skill).toContain(`bun add @openchamber/sdk@${sdkVersion}\``);
     expect(skill).toContain(`"@openchamber/sdk": "${sdkVersion}"`);
     expect(skill).toContain(`"openchamber": ">=${engineFloor}"`);
@@ -129,10 +149,11 @@ describe('managed OpenCode config file', () => {
     const skills = { current: ['/pkg/skills'] };
     const { dataDir, runtime, readConfigFile } = await createHarness({ settings: {}, listExtensionSkillDirectories: async () => skills.current });
     await runtime.buildManagedChildEnv();
-    expect((await readConfigFile()).skills).toEqual([path.join(dataDir, 'skills'), workspaceSkills(dataDir), '/pkg/skills']);
+    const builtin = runtime.skillDirectories().slice(0, 3);
+    expect((await readConfigFile()).skills).toEqual([...builtin, '/pkg/skills']);
     skills.current = [];
     await runtime.refreshManagedConfigFile();
-    expect((await readConfigFile()).skills).toEqual([path.join(dataDir, 'skills'), workspaceSkills(dataDir)]);
+    expect((await readConfigFile()).skills).toEqual(builtin);
   });
 
   it('lists the plugin folders of active extensions after its own plugins and drops them once none is', async () => {
@@ -204,6 +225,7 @@ describe('managed OpenCode config file', () => {
       fsPromises: fs,
       path,
       instanceDir: dataDir,
+      builtinSkillsDir: path.join(dataDir, 'builtin-skills'),
       env: {},
       agentToolRuntime: { configureTools: flags => flags, materializePlugin: vi.fn(), createChildEnv: () => ({}), materializeCommandPlugin: async () => commandDirectory(dataDir), materializeSearchPlugin: async () => searchDirectory(dataDir), materializeQuestionPlugin: async () => questionDirectory(dataDir) },
       limitFailoverRuntime: { materializePlugin: vi.fn(async () => failoverDirectory) },
@@ -433,7 +455,7 @@ describe('managed OpenCode config file', () => {
     expect(JSON.parse(childEnv.OPENCODE_CONFIG_CONTENT)).toEqual({
       model: 'test/model',
       plugins: ['-opencode.browser', '-opencode-websearch', '-opencode.skill', '-opencode.tool.automation', path.join(dataDir, 'agent-tool', 'openchamber-agent-tool'), titleDirectory, codexAgentDirectory(dataDir), commandDirectory(dataDir), searchDirectory(dataDir), questionDirectory(dataDir), fileDirectory(dataDir), turnDiffDirectory(dataDir), quotaUsageDirectory(dataDir), codeModeDirectory(dataDir), workspaceDirectory(dataDir)],
-      skills: [path.join(dataDir, 'skills'), workspaceSkills(dataDir)],
+      skills: runtime.skillDirectories(),
       commands: { 'new-extension': expect.any(Object) },
     });
     await expect(fs.stat(path.join(dataDir, MANAGED_CONFIG_FILE_NAME))).rejects.toThrow();

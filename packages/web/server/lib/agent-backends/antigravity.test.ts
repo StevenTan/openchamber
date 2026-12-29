@@ -405,6 +405,15 @@ test('ACP sessions retain streamed history and admit an async answer during a ru
   assert.ok(skillText?.includes('PROJECT_OPENCODE_SKILL'));
   assert.ok(skillText?.includes('SHARED_BUNDLED_SKILL'));
   assert.ok(skillText?.includes('GLOBAL_RULE_FIRST'));
+  await fs.writeFile(skillFile, '---\nname: native-host-skill\ndescription: EDITED_SKILL\n---\nUpdated body');
+  await fs.rm(projectOpenCodeSkill);
+  await host.backend.send(injected.id, { id: 'msg_skill_delta', text: 'changes', files: [], context: [{ text: '> quote' }] });
+  await host.backend.wait(injected.id, new AbortController().signal);
+  const delta = JSON.parse((await fs.readFile(path.join(directory, 'agent-backends/antigravity/profile/prompts.jsonl'), 'utf8')).trim().split('\n').at(-1) ?? '').prompt;
+  assert.match(delta[0].text, /EDITED_SKILL/);
+  assert.match(delta[0].text, /Remove by name: .*OpenCode/);
+  assert.doesNotMatch(delta[0].text, /SHARED_BUNDLED_SKILL|MANAGED_OPENCODE_SKILL/);
+  assert.equal(delta[1].text + delta[2].text, '> quote\n\n[user 3]\nchanges');
   await fs.writeFile(globalRule, 'GLOBAL_RULE_UPDATED');
   await fs.writeFile(path.join(directory, 'AGENTS.md'), 'NATIVE_HOST_AGENT_RULE');
   await fs.writeFile(path.join(directory, 'GEMINI.md'), 'NATIVE_HOST_GEMINI_RULE');
@@ -748,14 +757,14 @@ test('automatic compaction continues only unfinished work and refreshes instruct
   assert.equal(events.filter(event => event.type === 'message.updated' && event.properties.info.id === afterAnswer.id
     && event.properties.info.role === 'compaction' && event.properties.info.status === 'completed').length, 1);
   const answer = final[2]?.parts.find(part => part.type === 'text');
-  assert.equal(answer?.text, padding + 'compact after answer');
+  assert.equal(answer?.text, padding + '\n\ncompact after answer');
   assert.ok(answer?.time?.end);
   const nativeID = (await backend.get(auto.id)).nativeID;
   const native = new DatabaseSync(path.join(directory, 'agent-backends', 'antigravity', 'profile', 'antigravity-acp', 'conversations', nativeID + '.db'), { readOnly: true });
   try {
     const row = native.prepare('SELECT step_payload FROM steps WHERE step_type = 23 ORDER BY idx DESC LIMIT 1').get();
     const payload = Buffer.from(z.instanceof(Uint8Array).parse(row?.step_payload)).toString('utf8');
-    assert.match(payload, /\[assistant\]\nx{384}…\[\d+ bytes omitted\]…x+compact after answer/);
+    assert.match(payload, /\[assistant\]\nx{384}…\[\d+ bytes omitted\]…x+\n\ncompact after answer/);
   } finally { native.close(); }
   await backend.send(auto.id, { id: 'msg_next', text: 'usage', files: [], context: [] });
   await backend.wait(auto.id, t.signal);

@@ -102,6 +102,36 @@ export function createToolOutputFiles(directory: string, index: SqliteConnection
 
   return {
     root, attachment, archive,
+    checkSummary(sessionID: string, summary: string) {
+      if (!/\d\.(?:input\.json|output\.txt)\b/.test(summary)) return summary;
+      const byName = new Map<string, string[]>();
+      for (const row of index.iterate('SELECT DISTINCT file FROM tool_outputs WHERE session_id = ? ORDER BY file', [sessionID])) {
+        const file = z.string().parse(row.file);
+        const relative = path.relative(root, file).split(path.sep).join('/');
+        if (!/^\d+\/\d+\.(?:input\.json|output\.txt)$/.test(relative)) continue;
+        const name = path.basename(file);
+        const list = byName.get(name) ?? [];
+        list.push(relative);
+        byName.set(name, list);
+      }
+
+      const notes = new Set<string>();
+      const checked = summary.replace(/(?<![\w./\\-])(\d+(?:\/\d+)*)\.(input\.json|output\.txt)(?![\w/\\-]|\.\w)/g,
+        (original: string, stem: string, suffix: string) => {
+          const numbers = stem.split('/');
+          const candidates = numbers.map(id => byName.get(id + '.' + suffix) ?? []);
+          if (numbers.length === 2 && candidates[1]?.includes(original)) return original;
+          // A leading number can be a shared directory or the first of several file IDs.
+          const prefixed = numbers.slice(1).map(id => numbers[0] + '/' + id + '.' + suffix);
+          const shared = prefixed.length > 0 && prefixed.every((file, i) => candidates[i + 1]?.includes(file));
+          if (shared && !candidates[0]?.length) return prefixed.join(', ');
+          if (!shared && candidates.every(list => list.length === 1)) return candidates.flat().join(', ');
+          const matches = candidates.flat();
+          notes.add(original + (matches.length ? ' — ambiguous: ' + matches.join(', ') : ' — unverified'));
+          return original;
+        });
+      return notes.size ? [checked, '', 'Check these archive references in session.messages before use:', ...notes].join('\n') : checked;
+    },
     references(part: ToolPart) {
       const { sessionID, messageID, state } = part;
       if (state.status !== 'completed' && state.status !== 'error') return;

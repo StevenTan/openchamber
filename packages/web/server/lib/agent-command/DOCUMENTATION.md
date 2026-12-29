@@ -112,7 +112,10 @@ External OpenCode and VS Code lifecycles receive no plugin injection.
   the remaining values fit. Listing keys leaves their order unchanged.
   The conversation index stores the JSON, key
   metadata and access order across server restarts. Deleting a key or its
-  session removes the corresponding entries. Forks start with an empty store.
+  session removes the corresponding entries. Full forks copy values, descriptions and LRU
+  order into an independent store. A fork before a message starts empty
+  because the current store has no per-message versions. Its first input
+  warns the model that earlier store listings do not apply.
 
 Command tools expose their result object in MCP `structuredContent` alongside
 display text. OpenCode's native MCP tool executor preserves that object in tool

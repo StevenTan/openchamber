@@ -230,6 +230,7 @@ export function createConversationRuntime(store: ConversationStorage, notify: (e
       });
       store.copyDiffs(from, to, identities);
     },
+    copyMemory: store.copyMemory,
     importedUsers: store.importedUsers,
     hasImportedHistory: store.hasImportedHistory,
     isImported: store.isImported,

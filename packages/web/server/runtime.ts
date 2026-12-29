@@ -2413,6 +2413,7 @@ async function main(options: WebUiServerOptions = {}) {
     broadcastUiEvent: (event) => broadcastOpenChamberUiEvent(event),
   });
   managedConfigRuntime = createManagedConfigRuntime({
+    builtinSkillsDir: path.join(OPENCHAMBER_DATA_DIR, 'builtin-skills'),
     fsPromises,
     path,
     instanceDir,

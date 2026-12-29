@@ -1,3 +1,4 @@
+import { createHash, randomUUID } from 'node:crypto';
 import { appendManagedCommand, appendManagedPolicies, appendManagedPlugin, appendManagedSkills } from './managed-plugin-config.js';
 import { isLimitFailoverConfigured } from '../limit-failover/policy.js';
 import { isSharingAvailable } from '../share-pages/relay-client.js';
@@ -30,6 +31,7 @@ export interface ManagedConfigDependencies {
   fsPromises: typeof import('node:fs/promises');
   path: typeof import('node:path');
   instanceDir: string;
+  builtinSkillsDir: string;
   env?: NodeJS.ProcessEnv;
   agentToolRuntime?: Pick<ReturnType<typeof createManagedAgentTools>, 'configureTools' | 'materializePlugin' | 'createChildEnv' | 'materializeCommandPlugin' | 'materializeSearchPlugin' | 'materializeQuestionPlugin'> | null;
   limitFailoverRuntime?: { materializePlugin: () => Promise<string> } | null;
@@ -59,6 +61,7 @@ export const createManagedConfigRuntime = ({
   fsPromises,
   path,
   instanceDir,
+  builtinSkillsDir,
   env = process.env,
   agentToolRuntime = null,
   limitFailoverRuntime = null,
@@ -88,6 +91,28 @@ export const createManagedConfigRuntime = ({
       await fsPromises.rm(tmp, { force: true }).catch(() => {});
       throw error;
     }
+  };
+
+  // Include reference files in the identity so two builds can run side by side.
+  const publishSkill = async (name: string, files: Record<string, string>) => {
+    const digest = createHash('sha256').update(JSON.stringify([name, files])).digest('hex').slice(0, 24);
+    const root = path.join(builtinSkillsDir, digest);
+    for (const [relative, content] of Object.entries(files)) {
+      const file = path.join(root, name, relative);
+      const existing = await fsPromises.readFile(file, 'utf8').catch((error: NodeJS.ErrnoException) => {
+        if (error.code !== 'ENOENT') throw error;
+      });
+      if (existing === content) continue;
+      await fsPromises.mkdir(path.dirname(file), { recursive: true });
+      const temporary = file + '.' + randomUUID();
+      try {
+        await fsPromises.writeFile(temporary, content, { flag: 'wx' });
+        await fsPromises.rename(temporary, file);
+      } finally {
+        await fsPromises.rm(temporary, { force: true });
+      }
+    }
+    return root;
   };
 
   const materializeEnabledPlugins = async () => {
@@ -130,24 +155,18 @@ export const createManagedConfigRuntime = ({
       ...(includeImage ? [BUILTIN_IMAGE_PLUGIN] : []),
       ...(agentToolRuntime && includeSchedule ? [BUILTIN_AUTOMATION_PLUGIN] : []),
     ];
-    const authoring = await materializeAuthoringSkill({ fsPromises, instanceDir, openchamberVersion });
-    const skillFile = path.join(authoring.skillsRoot, 'opencode', 'SKILL.md');
-    await fsPromises.mkdir(path.dirname(skillFile), { recursive: true });
-    await fsPromises.copyFile(new URL('./opencode-skill.txt', import.meta.url), skillFile);
-    const defaults = path.join(instanceDir, 'opencode-skill-defaults');
-    const imagegen = path.join(defaults, 'imagegen');
-    await fsPromises.mkdir(path.join(imagegen, 'references'), { recursive: true });
-    for (const [source, target] of [
-      ['skill.txt', 'SKILL.md'],
-      ['prompting.txt', 'references/prompting.md'],
-      ['sample-prompts.txt', 'references/sample-prompts.md'],
-      ['LICENSE.txt', 'LICENSE.txt'],
-    ] as const) {
-      await fsPromises.copyFile(new URL(`./imagegen/${source}`, import.meta.url), path.join(imagegen, target));
-    }
-    opencodeSkillFile = skillFile;
-    opencodeSkillDefaults = defaults;
-    const skills = [authoring.skillsRoot, workspace.skillsRoot, ...await listExtensionSkillDirectories()];
+    const read = (source: string) => fsPromises.readFile(new URL(source, import.meta.url), 'utf8');
+    const authoring = await materializeAuthoringSkill(publishSkill, openchamberVersion);
+    const opencode = await publishSkill('opencode', { 'SKILL.md': await read('./opencode-skill.txt') });
+    const pdf = await publishSkill('pdf', { 'SKILL.md': await read('../workspace-dependencies/pdf-skill.txt') });
+    opencodeSkillDefaults = await publishSkill('imagegen', {
+      'SKILL.md': await read('./imagegen/skill.txt'),
+      'references/prompting.md': await read('./imagegen/prompting.txt'),
+      'references/sample-prompts.md': await read('./imagegen/sample-prompts.txt'),
+      'LICENSE.txt': await read('./imagegen/LICENSE.txt'),
+    });
+    opencodeSkillFile = path.join(opencode, 'opencode', 'SKILL.md');
+    const skills = [authoring.skillsRoot, opencode, pdf, ...await listExtensionSkillDirectories()];
     skillDirectories = skills;
     const extensionPlugins = await listExtensionPluginDirectories();
     return { disabled, directories, extensionPlugins, policies: readPluginDenials(), skills, commands: { [EXTENSION_AUTHORING_COMMAND]: authoring.command } };

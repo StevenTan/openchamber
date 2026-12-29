@@ -91,7 +91,7 @@ export function createAgentBackendHost(options: Options) {
     readInstructions: async sessionID => {
       const session = await backend.get(sessionID);
       const skills = await listConversationSkills(session.directory, skillDirectories(), { excludedFile: options.managedSkills?.()?.opencodeSkillFile() });
-      return [...await options.readInstructions(sessionID), ...await readProjectRules(session.directory), { key: 'skills', text: conversationSkillGuidance(skills) }];
+      return [...await options.readInstructions(sessionID), ...await readProjectRules(session.directory), { key: 'skills', text: conversationSkillGuidance(skills), skills: skills.filter(skill => skill.enabled && skill.autoinvoke) }];
     },
     turnDiffs,
     registerSession: (sessionID, previousID) => { if (previousID) owners.delete(previousID); owners.set(sessionID, 'antigravity'); },
@@ -163,6 +163,11 @@ export function createAgentBackendHost(options: Options) {
     registerToolRoutes(app: Application) {
       options.tools().registerRoutes(app, express);
       registerSkillCatalogRoute(app, express, { authorize: req => options.tools().authorizeRequest(req), listSkills: openCodeSkills });
+      app.post('/api/openchamber/agent-tool/compaction-summary', express.json({ limit: '1mb' }), async (req, res) => {
+        if (!options.tools().authorizeRequest(req)) return res.status(401).json({ error: 'Unauthorized' });
+        const { sessionID, summary } = z.object({ sessionID: z.string().min(1), summary: z.string() }).parse(req.body);
+        return res.json({ summary: storage.outputs.checkSummary(sessionID, summary) });
+      });
       app.post('/api/openchamber/agent-tool/compaction-history', express.json({ limit: '16kb' }), async (req, res) => {
         if (!options.tools().authorizeRequest(req)) return res.status(401).json({ error: 'Unauthorized' });
         const input = z.object({ sessionID: z.string().min(1), through: z.string().min(1), userCount: z.number().int().nonnegative() }).parse(req.body);

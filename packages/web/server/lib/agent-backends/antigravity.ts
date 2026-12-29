@@ -24,7 +24,7 @@ import { parseAntigravityQuota } from './antigravity-quota.js';
 import type { createTurnDiffRuntime } from '../turn-diffs/runtime.js';
 import { createAntigravityStorage, type StoredConversation } from './antigravity-storage.js';
 import type { MessageListOptions } from '@openchamber/sdk/conversations/http';
-import type { ConversationStorage } from './conversation-storage.js';
+import { HISTORICAL_FORK_CACHE_NOTICE, type ConversationStorage } from './conversation-storage.js';
 import { acpSession } from '@openchamber/sdk/conversations/antigravity';
 import { instructionUpdateForInput } from './antigravity-instructions.js';
 import { commitAntigravityHistory } from './antigravity-history.js';
@@ -38,6 +38,10 @@ import { recoverAntigravityTools } from './antigravity-tool-archive.js';
 import { createAntigravityTitles } from './antigravity-title.js';
 import type { StoredKey } from '../agent-command/src/session-memory.js';
 
+function forkNotice(session: StoredConversation) {
+  return session.fork?.boundary?.type === 'before' ? FORK_NOTICE + '\n' + HISTORICAL_FORK_CACHE_NOTICE : FORK_NOTICE;
+}
+
 interface Options {
   dataDir: string;
   storage: ConversationStorage;
@@ -47,7 +51,7 @@ interface Options {
   environment(): NodeJS.ProcessEnv;
   configureMcp(configDirectory: string): Promise<void>;
   initializeSession(sessionID: string, directory: string, source?: { id: string; directory: string }): Promise<void>;
-  readInstructions(sessionID: string): Promise<Array<{ key: string; text: string }>>;
+  readInstructions(sessionID: string): Promise<Parameters<typeof instructionUpdateForInput>[1]>;
   onUserInput?(sessionID: string, directory: string): void;
   publish(event: AcpConversationEvent): void;
   registerSession?(sessionID: string, previousID?: string): void;
@@ -286,7 +290,7 @@ export function createAntigravityBackend(options: Options) {
     }
     const reverted = await commitAntigravityHistory(options.storage, id,
       path.join(root, 'profile', 'antigravity-acp', 'conversations', `${session.nativeID}.db`), boundary.messageID, `msg_fork_notice_${id}`);
-    const notice = reverted.forkNotice && { id: reverted.forkNotice, text: FORK_NOTICE, description: 'Fork notice' };
+    const notice = reverted.forkNotice && { id: reverted.forkNotice, text: forkNotice(session), description: 'Fork notice' };
     if (notice) options.runtime.stageContext(id, notice);
     session.turns = history().summaries(id);
     delete session.revert;
@@ -382,13 +386,13 @@ export function createAntigravityBackend(options: Options) {
       const prompt: AcpPrompt = input.context.map(({ origin, metadata, text }) => {
         if (origin === 'agent' && isString(metadata?.senderID)) {
           hasAgentMail = true;
-          text = `\nAgent message: ${JSON.stringify({ from: metadata.senderID, text })}\n`;
+          text = `Agent message: ${JSON.stringify({ from: metadata.senderID, text })}`;
         }
-        return { type: 'text', text };
+        return { type: 'text', text: text + '\n\n' };
       });
       const text = input.role === 'synthetic' ? input.text
         : `[user ${options.storage.session(sessionID, db => userMessageCount(db, sessionID))}]\n${input.text}`;
-      prompt.push({ type: 'text', text: hasAgentMail ? `\nCurrent input:\n${text}` : text });
+      prompt.push({ type: 'text', text: hasAgentMail ? `Current input:\n${text}` : text });
       for (const file of input.files) {
         const data = /^data:([^;,]+);base64,(.*)$/s.exec(file.url);
         if (file.mime.startsWith('image/') && data) prompt.push({ type: 'image', mimeType: file.mime, data: z.string().parse(data[2]) });
@@ -596,7 +600,7 @@ export function createAntigravityBackend(options: Options) {
       conversations.set(session.id, session);
       options.registerSession?.(session.id);
       await options.initializeSession(session.id, session.directory, { id, directory: source.directory });
-      const notice = { id: `msg_fork_notice_${session.id}`, text: FORK_NOTICE, description: 'Fork notice' };
+      const notice = { id: `msg_fork_notice_${session.id}`, text: forkNotice(session), description: 'Fork notice' };
       options.runtime.stageContext(session.id, { ...notice, resume: false });
       options.runtime.publish([{ type: 'message.updated', properties: { info: { ...notice, sessionID: session.id, role: 'synthetic', origin: 'host', time: { created: now } } } }], session.directory);
       options.publish({ type: 'forked', session, parentID: id });

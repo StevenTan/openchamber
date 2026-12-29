@@ -126,7 +126,7 @@ export function checkpointText(summary: string, recent: string) {
 
 export function buildCompactionMessage(storage: ConversationStorage, sessionID: string, nativePath: string,
   input: AcpTurn['inputs'][number], chunks: string[], reported: Usage | undefined): CompactionMessage {
-  const summary = chunks.join('').trim();
+  const summary = storage.outputs.checkSummary(sessionID, chunks.join('').trim());
   if (!summary) throw new Error('Antigravity returned an empty compaction summary');
   const info = storage.messageInfo(sessionID, input.assistantID);
   if (info?.role !== 'compaction') throw new Error('Active compaction not found');

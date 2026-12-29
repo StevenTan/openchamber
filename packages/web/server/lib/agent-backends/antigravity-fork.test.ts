@@ -100,7 +100,11 @@ test('native forks copy history and file diffs with independent identities and l
   const folders = registerSessionFoldersRoutes(express(), { fsPromises: fs, path, openchamberDataDir: directory });
   const catalog = createConversationCatalog(storage.catalog, { opencode: { ...adapter, id: 'opencode' }, antigravity: adapter }, () => {}, folders.inheritFork);
   const api = catalog.adapters.antigravity.conversations({ directory });
+  storage.memory.store({ key: 'checks', value: [1], description: 'test results' }, source.id);
   const named = await api.fork(source.id);
+  assert.deepEqual(storage.memory.list(named.id), storage.memory.list(source.id));
+  storage.memory.store({ key: 'checks', value: [2] }, source.id);
+  assert.deepEqual(storage.memory.load({ key: 'checks' }, named.id), { value: [1], storeDescription: 'test results' });
   assert.equal(named.title, 'Parent (2)');
   assert.equal((await api.get(named.id)).title, 'Parent (2)');
   const fork = await backend.get(named.id);
@@ -135,6 +139,8 @@ test('native forks copy history and file diffs with independent identities and l
   assert.deepEqual(metadataAtPublication.at(-1), { ...source.metadata, ...sideChat });
   assert.equal((await backend.messages(cut.id, {})).items.length, 3);
   assert.deepEqual(cut.fork, { sessionID: source.id, boundary: { type: 'before', messageID: 'user_1' } });
+  assert.deepEqual(storage.memory.list(cut.id), []);
+  assert.match(runtime.pendingContext(cut.id)[0]?.text ?? '', /cache.*not copied/);
   assert.equal((await backend.messages(source.id, {})).items.length, 4);
   const executable = path.join(directory, 'agy');
   const fixture = fileURLToPath(new URL('./antigravity.fixture.mjs', import.meta.url));
@@ -162,8 +168,8 @@ test('native forks copy history and file diffs with independent identities and l
   }
   const promptRecords = (await fs.readFile(path.join(directory, 'agent-backends', 'antigravity', 'profile', 'prompts.jsonl'), 'utf8')).trim().split('\n').map(line => JSON.parse(line));
   assert.deepEqual(promptRecords.map(record => record.prompt), [
-    [{ type: 'text', text: FORK_NOTICE }, { type: 'text', text: 'First child input' }],
-    [{ type: 'text', text: 'Second child input' }],
+    [{ type: 'text', text: FORK_NOTICE + '\n\n' }, { type: 'text', text: '[user 3]\nFirst child input' }],
+    [{ type: 'text', text: '[user 4]\nSecond child input' }],
   ]);
   assert.equal(runtime.pendingContext(nested.id).length, 0);
   const nestedNative = new DatabaseSync(path.join(nativeFolder, `${nested.nativeID}.db`));
@@ -176,7 +182,7 @@ test('native forks copy history and file diffs with independent identities and l
   await backend.wait(nested.id, AbortSignal.timeout(10_000));
   const editedRecords = (await fs.readFile(path.join(directory, 'agent-backends', 'antigravity', 'profile', 'prompts.jsonl'), 'utf8')).trim().split('\n');
   const editedPrompt = JSON.parse(editedRecords[editedRecords.length - 1] ?? 'null');
-  assert.deepEqual(editedPrompt.prompt, [{ type: 'text', text: FORK_NOTICE }, { type: 'text', text: 'Edited child input' }]);
+  assert.deepEqual(editedPrompt.prompt, [{ type: 'text', text: FORK_NOTICE + '\n\n' }, { type: 'text', text: '[user 3]\nEdited child input' }]);
   assert.equal(runtime.pendingContext(nested.id).length, 0);
   assert.equal((await backend.messages(nested.id, {})).items.filter(record => record.info.id === `msg_fork_notice_${nested.id}`).length, 1);
   const editedNative = new DatabaseSync(path.join(nativeFolder, `${nested.nativeID}.db`));
@@ -188,7 +194,7 @@ test('native forks copy history and file diffs with independent identities and l
   await input.deliver(nested.id, directory, { type: 'prompt', prompt: conversationPrompt.parse({ id: 'replacement', text: 'Replacement', files: [], context: [], agents: [], skills: [] }) });
   await backend.wait(nested.id, AbortSignal.timeout(10_000));
   const replacementRecords = (await fs.readFile(path.join(directory, 'agent-backends', 'antigravity', 'profile', 'prompts.jsonl'), 'utf8')).trim().split('\n');
-  assert.deepEqual(JSON.parse(replacementRecords[replacementRecords.length - 1] ?? 'null').prompt, [{ type: 'text', text: FORK_NOTICE }, { type: 'text', text: 'Replacement' }]);
+  assert.deepEqual(JSON.parse(replacementRecords[replacementRecords.length - 1] ?? 'null').prompt, [{ type: 'text', text: FORK_NOTICE + '\n\n' }, { type: 'text', text: '[user 3]\nReplacement' }]);
   assert.equal(runtime.pendingContext(nested.id).length, 0);
   step(2);
   const update = new Promise<void>(resolve => { streamed = resolve; });
@@ -214,7 +220,7 @@ test('native forks copy history and file diffs with independent identities and l
   assert.equal(inheritedQuote?.role === 'synthetic' && inheritedQuote.text, 'Quoted source');
   assert.deepEqual(inheritedHistory.at(-3)?.parts.map(part => part.type === 'text' && part.text), ['working']);
   const activeReply = inheritedHistory.at(-2);
-  assert.ok(activeReply?.parts.some(part => part.type === 'text' && part.text === 'Quoted sourceworking'));
+  assert.ok(activeReply?.parts.some(part => part.type === 'text' && part.text === 'Quoted source\n\nworking'));
   assert.ok(activeReply?.parts.some(part => part.type === 'tool' && part.state.status === 'completed' && part.state.output === 'Edited during active turn'));
   const activeCopy = new DatabaseSync(path.join(nativeFolder, `${btw.nativeID}.db`));
   assert.equal(activeCopy.prepare('SELECT COUNT(*) AS count FROM steps').get()?.count, 6);
@@ -231,14 +237,14 @@ test('native forks copy history and file diffs with independent identities and l
   const cutFollowup = await backend.fork(source.id, 'steering');
   const retained = (await backend.messages(cutFollowup.id, { order: 'asc' })).items;
   assert.equal(retained.length, 8);
-  assert.equal(retained.at(-2)?.parts.some(part => part.type === 'text' && part.text === 'Quoted sourceworking'), true);
+  assert.equal(retained.at(-2)?.parts.some(part => part.type === 'text' && part.text === 'Quoted source\n\nworking'), true);
   assert.equal(retained.some(record => record.info.role === 'synthetic' && record.info.text === 'Follow-up quote'), false);
   await backend.stageRevert(source.id, 'followup_quote');
   await backend.commitRevert(source.id);
   const original = await backend.turn(source.id, 'running');
   assert.ok(original);
   assert.equal(original.inputs.length, 1);
-  assert.ok((await backend.message(source.id, original.inputs[0]?.assistantID ?? ''))?.parts.some(part => part.type === 'text' && part.text === 'Quoted sourceworking'));
+  assert.ok((await backend.message(source.id, original.inputs[0]?.assistantID ?? ''))?.parts.some(part => part.type === 'text' && part.text === 'Quoted source\n\nworking'));
   assert.equal((await backend.messages(source.id, {})).items.flatMap(record => record.parts).some(part => part.type === 'tool' && part.state.status === 'completed' && part.state.output === 'Edited during active turn'), true);
   assert.equal((await backend.messages(source.id, {})).items.length, 7);
   assert.equal(native.prepare('SELECT COUNT(*) AS count FROM steps').get()?.count, 6);

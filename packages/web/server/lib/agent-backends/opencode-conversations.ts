@@ -3,6 +3,7 @@ import { projectSession, projectMessages, projectInboxMessage, projectAgent, mer
 import { compact } from '@openchamber/sdk/conversations/identities';
 import type { ConversationApi, ConversationContextOptions } from './conversation-contract.js';
 import { shellMessageRecords } from '../opencode/message-shells.js';
+import { HISTORICAL_FORK_CACHE_NOTICE } from './conversation-storage.js';
 import type { ConversationRuntime } from './conversation-runtime.js';
 import { createOpenCodeInput } from './opencode-input.js';
 import { OpenChamberControlError } from '../openchamber-control/error.js';
@@ -110,6 +111,8 @@ export function createOpenCodeConversations({ client, directory }: ConversationC
     commitRevert: async id => { await client.session.revert.commit({ sessionID: id }); },
     async fork(id, before, _metadata, register) {
       const child = projectSession(await client.session.fork({ sessionID: id, before }));
+      if (before) history.stageContext(child.id, { origin: 'host', text: HISTORICAL_FORK_CACHE_NOTICE, description: 'Fork cache', resume: false });
+      else history.copyMemory(id, child.id);
       register?.(child);
       const messages = async (sessionID: string, after?: string) => {
         const page = await client.message.list({ sessionID, limit: 100, order: after ? undefined : 'asc', cursor: after });

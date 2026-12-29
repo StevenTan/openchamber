@@ -94,5 +94,6 @@ export function copyAntigravityHistory(storage: ConversationStorage, from: strin
     });
     storage.copyDiffs(from, to, ids);
     storage.outputs.fork(from, to, ids);
+    if (!before) storage.copyMemory(from, to);
   });
 }

@@ -67,6 +67,13 @@ and tool-call deadlines. New and restored sessions pass an empty ACP server
 list. Code Mode shows command and file signatures inline. Scripts can look
 up the full schemas for all available tools in `ALL_TOOLS`.
 
+AGY sends the complete enabled skill catalog on first input and after
+compaction. The instruction journal keeps per-name hashes of descriptions
+and paths. Later inputs carry additions, replacements and removals. A rewind
+restores the earlier catalog state with the other instruction hashes.
+The ACP text blocks include blank lines between context and numbered input
+because the receiver concatenates them.
+
 The shared recent context includes a `stored-values` block for up to 20 keys
 most recently saved or read in the current session. It records keys, JSON byte
 sizes and optional descriptions. The checkpoint marks individual keys and
@@ -131,6 +138,13 @@ The checkpoint replaces history through its own index. Protobuf field 30.5
 holds the text. Field 30.30 is omitted because it would replay old inputs.
 It separates the model's `<summary>` from the host's chronological `<recent-context>`
 inside `<conversation-checkpoint>`. Both hold historical text in CDATA.
+Before storing readable summaries for AGY, managed OpenCode and transfers,
+the host checks numeric tool archive references against that session's
+index. Unique matches can restore omitted directories. Ambiguous or
+unknown references stay visible with a warning for history lookup.
+Managed OpenCode uses the authenticated `agent-tool/compaction-summary`
+route for this step. Encrypted provider data stays intact.
+
 The seven-section summary merges prior decisions with newer evidence. It
 preserves goals, constraints, verified milestones, rationale and the point
 reached even when a request spans several checkpoints. It quotes wording

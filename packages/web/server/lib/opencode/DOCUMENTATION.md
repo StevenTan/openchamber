@@ -1624,6 +1624,13 @@ Managed configuration disables `opencode.skill`, the provider of OpenCode's
 embedded `OpenCode` and `Report` skills. Filesystem skill discovery and the native
 `skill` tool remain enabled.
 
+Managed launches publish each bundled skill under
+`<data-dir>/builtin-skills/<content-hash>/<name>/`. The hash covers the
+skill and its references. Restarting the server leaves the catalog stable,
+and concurrent versions can read their own bundles. Only the selected
+roots enter discovery. The per-process directory still owns plugin code
+and the managed config.
+
 The managed skills directory contains a local `opencode/SKILL.md`, with the
 description and body copied from OpenCode 2.2.7's
 [OpenCode skill](https://github.com/anomalyco/opencode/blob/fedc6f208aa2bd54c1019227214568083f6380ad/packages/core/src/plugin/skill/opencode.md).
@@ -1638,8 +1645,8 @@ image jobs and the returned paths for the optional OpenChamber image tool.
 
 The managed config includes the workspace dependency locator plugin and its
 `pdf` skill root. The [workspace dependencies module](../workspace-dependencies/DOCUMENTATION.md)
-owns runtime paths, preparation and package versions. These entries follow the
-managed process lifecycle; external OpenCode configurations are not modified.
+owns runtime paths, preparation and package versions. The locator plugin follows the managed process lifecycle.
+External OpenCode configurations remain unchanged.
 
 ### Bundled coding agent
 

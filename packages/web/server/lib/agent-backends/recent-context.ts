@@ -85,7 +85,7 @@ function createTurnWindow() {
       remaining -= item.cost;
     }
     const outside = newest.slice(kept.size);
-    const candidates = [...outside.filter(item => item.priority !== 3).map(progressLine), ...groups.flatMap(group => group.items)];
+    const candidates = [...outside.filter(item => item.priority !== 3).map(item => progressLine(item)), ...groups.flatMap(group => group.items)];
     candidates.sort((a, b) => a.priority - b.priority || b.index - a.index);
     let progress = Math.min(remaining, PROGRESS_BYTES);
     for (const item of candidates) {

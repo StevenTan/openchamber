@@ -79,7 +79,7 @@ export function createConversationTransfer({ registry, storage, history, summari
       if (last !== await boundary(reader, sourceID)) throw new Error('The source conversation changed. Start a new transfer.');
       const context = history.pendingContext(sourceID).find(entry => entry.metadata?.transferCheckpoint)?.text;
       const instruction = context ? request.replace('</openchamber_compaction>', () => context + '\n</openchamber_compaction>') : request;
-      const summary = (await summarize(source, instruction.trim())).trim();
+      const summary = storage.outputs.checkSummary(target.id, (await summarize(source, instruction.trim())).trim());
       if (!summary) throw new Error('The source model returned an empty summary');
       const completed: CompactionMessage = { ...info, status: 'completed', summary, metadata: { transferredFrom: adapter.id } };
       if (!storage.messageInfo(target.id, info.id)) return;

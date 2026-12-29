@@ -88,13 +88,10 @@ const pinAuthoringSkill = (template: string, openchamberVersion = '') => {
     .replaceAll('{{engineFloor}}', core ? `${core.major}.${core.minor}.${core.patch}` : '0.0.0');
 };
 
-export const materializeAuthoringSkill = async ({ fsPromises, instanceDir, openchamberVersion }: { fsPromises: typeof fs; instanceDir: string; openchamberVersion?: string | undefined }) => {
-  const skillsRoot = path.join(instanceDir, 'skills');
-  const directory = path.join(skillsRoot, AUTHORING_SKILL_NAME);
-  const target = path.join(directory, 'SKILL.md');
-  await fsPromises.mkdir(directory, { recursive: true });
-  const template = await fsPromises.readFile(AUTHORING_SKILL_SOURCE, 'utf8');
-  await fsPromises.writeFile(target, pinAuthoringSkill(template, openchamberVersion), 'utf8');
+export const materializeAuthoringSkill = async (publish: (name: string, files: Record<string, string>) => Promise<string>, openchamberVersion?: string) => {
+  const template = await fs.readFile(AUTHORING_SKILL_SOURCE, 'utf8');
+  const skillsRoot = await publish(AUTHORING_SKILL_NAME, { 'SKILL.md': pinAuthoringSkill(template, openchamberVersion) });
+  const target = path.join(skillsRoot, AUTHORING_SKILL_NAME, 'SKILL.md');
   return {
     skillsRoot,
     command: {

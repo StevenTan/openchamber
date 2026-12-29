@@ -21,6 +21,27 @@ import { createBackendRegistry } from './registry.js';
 import express from 'express';
 import { registerSessionFoldersRoutes } from '../session-folders/routes.js';
 
+test('summary references resolve only against archives owned by the conversation', async t => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'summary-archives-'));
+  const storage = createConversationStorage(directory);
+  t.after(async () => { storage.close(); await fs.rm(directory, { recursive: true }); });
+  for (const stem of ['3/468', '5/468', '5/592', '5/563', '5/565', '5/566', '8/592', '0/5']) {
+    const file = path.join(storage.outputs.root, stem + '.output.txt');
+    storage.index.run('INSERT INTO tool_outputs(session_id,message_id,file) VALUES (?,?,?)',
+      [stem === '8/592' ? 'other' : 'session', stem, file]);
+  }
+  const checked = storage.outputs.checkSummary('session',
+    '5/468.output.txt 468.output.txt 592.output.txt 563/565/566.output.txt /tmp/592.output.txt');
+  assert.ok(checked.startsWith('5/468.output.txt 468.output.txt 5/592.output.txt 5/563.output.txt, 5/565.output.txt, 5/566.output.txt /tmp/592.output.txt'));
+  assert.match(checked, /ambiguous: 3\/468.output.txt, 5\/468.output.txt/);
+  assert.doesNotMatch(checked, /8\/592/);
+  const check = (s: string) => storage.outputs.checkSummary('session', s);
+  assert.equal(check('563/565.output.txt'), '5/563.output.txt, 5/565.output.txt');
+  assert.match(check('5/563/565/566.output.txt'), /^5\/563\/565\/566\.output\.txt\n[\s\S]*ambiguous/);
+  const unrelated = 'C:\\logs\\563.output.txt 563.output.txt.bak ./563.output.txt';
+  assert.equal(check(unrelated), unrelated);
+});
+
 test('OpenCode rebuilds numbered history through the compacted message and archives tool calls and images', async t => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'opencode-checkpoint-'));
   const storage = createConversationStorage(directory);
@@ -99,6 +120,11 @@ test('both checkpoints preserve the request, earlier work and prior dialogue as 
     assert.equal(opencode, '<recent-context>\n<![CDATA[' + agy + ']]>\n</recent-context>');
     return agy;
   };
+  const progress = Array.from({ length: 180 }, (_, i) => message('step' + i, 'assistant', 'p'.repeat(1200)));
+  const sampled = await openCodeCheckpoint({ async messages() { return { items: progress, cursor: {} }; } },
+    storage.outputs, sessionID, 'step0', 0);
+  assert.match(sampled, /p{384}…\[432 bytes omitted\]…p{384}/);
+  assert.doesNotMatch(sampled, /…\[1200 bytes omitted\]/);
   const request = message('current', 'user', 'begin' + '测'.repeat(15000) + 'middle' + '试'.repeat(15000) + 'end');
   request.parts.push({ sessionID, messageID: 'current', id: 'image', type: 'file', mime: 'image/png', url: 'data:image/png;base64,YQ==' });
   const work = message('work', 'assistant', 'initial plan');
@@ -234,10 +260,14 @@ for (const kind of ['ordinary', 'side chat', 'subagent'] as const) test(`${kind}
   }, folders.inheritFork);
   const api = catalog.adapters.opencode.conversations({ directory });
   const application = createApplicationSessions({ openCode: async () => client, registry: createBackendRegistry(catalog.adapters, new Map(), Promise.resolve(), catalog.list) });
+  storage.memory.store({ key: 'checks', value: [1] }, parent.id);
   const child = kind === 'ordinary' ? await application.fork(parent.id) : await api.fork(parent.id, undefined, metadata, kind === 'subagent' ? session => storage.catalog.change(session.id, session, {
     delegation: { parentID: parent.id, name: 'worker' }, title: 'worker',
   }) : undefined);
   assert.deepEqual(child.metadata, metadata);
+  assert.deepEqual(storage.memory.load({ key: 'checks' }, child.id), { value: [1] });
+  storage.memory.clear(child.id);
+  assert.deepEqual(storage.memory.load({ key: 'checks' }, parent.id), { value: [1] });
   assert.equal(child.title, kind === 'subagent' ? 'worker' : 'Parent (2)');
   const filed = JSON.parse(await fs.readFile(path.join(directory, 'sessions-directories.json'), 'utf8'));
   assert.deepEqual(filed.foldersMap[directory][0].sessionIds, kind === 'subagent' ? [parent.id] : [parent.id, child.id]);
