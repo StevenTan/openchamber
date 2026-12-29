@@ -9,6 +9,7 @@ import type { InstalledGuest } from '@/lib/guests/types';
 import { useGitStore } from '@/stores/useGitStore';
 import { useProjectsStore } from '@/stores/useProjectsStore';
 import { useGlobalSessionsStore } from '@/stores/useGlobalSessionsStore';
+import { useSessionUIStore } from '@/sync/session-ui-store';
 import type { SessionNodeItemProps } from './SessionNodeItem';
 
 const surfaces: Array<{ mode: string; directory: string | null }> = [];
@@ -132,6 +133,7 @@ const descriptors = new Map<string, PropertyDescriptor | undefined>();
 const originalProjects = useProjectsStore.getState();
 const originalGit = useGitStore.getState();
 const originalSessions = useGlobalSessionsStore.getState();
+const originalSessionUI = useSessionUIStore.getState();
 
 const showMarks = (guests: InstalledGuest[], entries: GuestMarkEntry[]): void => {
   useGuestMarksStore.getState().setGuests(guests);
@@ -167,6 +169,7 @@ afterEach(async () => {
   useProjectsStore.setState(originalProjects, true);
   useGitStore.setState(originalGit, true);
   useGlobalSessionsStore.setState(originalSessions, true);
+  useSessionUIStore.setState(originalSessionUI, true);
   surfaces.length = 0;
   links.length = 0;
   selected.length = 0;
@@ -176,6 +179,25 @@ afterEach(async () => {
     else Reflect.deleteProperty(globalThis, key);
   }
 });
+
+for (const detailed of [false, true]) {
+  test(`only the ${detailed ? 'detailed' : 'compact'} project row enters rename and both rows stay highlighted`, async () => {
+    useSessionUIStore.setState({ currentSessionId: 'ses_row' });
+    const work = rowProps({ rowKey: 'work', renderContext: 'mixed-compact' });
+    const project = rowProps({ rowKey: 'project', detailed, editingId: 'ses_row', editingRowKey: 'project', editTitle: 'New title' });
+    await act(async () => root.render(
+      <I18nProvider>
+        <SessionNodeItem {...work} />
+        <SessionNodeItem {...project} />
+      </I18nProvider>,
+    ));
+    expect(host.querySelectorAll('[data-session-row-box].oc-selected')).toHaveLength(2);
+    expect(host.querySelectorAll('[data-session-rename-form]')).toHaveLength(1);
+    expect(host.querySelector('[data-session-rename-form="project"] input')).not.toBeNull();
+    await act(async () => { useSessionUIStore.setState({ currentSessionId: 'ses_other' }); });
+    expect(host.querySelectorAll('[data-session-row-box].oc-selected')).toHaveLength(0);
+  });
+}
 
 test('a row draws two marks in catalog order, each named by its extension', async () => {
   showMarks(

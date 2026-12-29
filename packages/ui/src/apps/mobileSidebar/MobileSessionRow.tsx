@@ -192,7 +192,7 @@ export const MobileSessionRow: React.FC<{
     ? <Icon name="check" className="size-3.5 shrink-0 text-muted-foreground" aria-label={t('sessions.sidebar.session.work.doneSuggested')} />
     : null;
   const titleText = (
-    <span dir="auto" className={cn('block min-w-0 flex-1 truncate oc-ui-start-align typography-ui-label', mobileSessionTitleClass({ active, repeat: row.repeat, unread: showUnread, running: isStreaming, pending: pendingRequests }))}>
+    <span dir="auto" className={cn('block min-w-0 flex-1 truncate oc-ui-start-align typography-ui-label', mobileSessionTitleClass({ active, unread: showUnread, running: isStreaming, pending: pendingRequests }))}>
       {title}
     </span>
   );
@@ -333,7 +333,7 @@ export const MobileSessionRow: React.FC<{
       onRevealedChange={setRevealed}
       dataActiveSession={active}
       sessionId={session.id}
-      contentClassName={cn('relative flex w-full items-center bg-background transition-colors', active && !row.repeat && MOBILE_ACTIVE_ROW_CLASS)}
+      contentClassName={cn('relative flex w-full items-center bg-background transition-colors', active && MOBILE_ACTIVE_ROW_CLASS)}
       actions={(
         <MobileSessionRowActions
           sessionId={session.id}

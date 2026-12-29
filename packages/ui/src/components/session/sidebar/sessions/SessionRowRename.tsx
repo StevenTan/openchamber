@@ -15,7 +15,6 @@ type SessionRowRenameProps = {
   isTwoLineRow: boolean;
   isOneLineTimelineRow: boolean;
   isActive: boolean;
-  repeat: boolean;
   timelineProject: ProjectEntry | null;
   tooltipProjectLabel: string | null;
   tooltipBranchLabel: string | null;
@@ -37,7 +36,6 @@ export function SessionRowRename({
   isTwoLineRow,
   isOneLineTimelineRow,
   isActive,
-  repeat,
   timelineProject,
   tooltipProjectLabel,
   tooltipBranchLabel,
@@ -53,6 +51,7 @@ export function SessionRowRename({
   inputRef,
 }: SessionRowRenameProps): React.ReactNode {
   const { t } = useI18n();
+  const selectionClass = isActive && 'oc-selected text-interactive-selection-foreground';
   const renameForm = (
     <form
       ref={formRef}
@@ -99,7 +98,7 @@ export function SessionRowRename({
         className={cn(
           'group relative my-0.5 flex items-center rounded-md pe-2.5',
           'py-1.5',
-          isActive && !repeat && 'oc-selected text-interactive-selection-foreground',
+          selectionClass,
         )}
       >
         <SessionTimelineRowBody
@@ -135,9 +134,9 @@ export function SessionRowRename({
   }
   return (
     <div
-          data-session-row-box=""
+      data-session-row-box=""
       style={{ paddingInlineStart: sessionTreeRowPaddingLeft(depth) }}
-      className="group relative my-0.5 flex items-center gap-1.5 rounded-md py-[5px] pe-2.5"
+      className={cn('group relative my-0.5 flex items-center gap-1.5 rounded-md py-[5px] pe-2.5', selectionClass)}
     >
       <span aria-hidden className="h-3.5 w-3.5 flex-shrink-0" />
       <div className="flex min-w-0 flex-1 flex-col gap-0">

@@ -86,7 +86,6 @@ function SessionNodeItemComponent(props: SessionNodeItemProps): React.ReactNode 
     secondaryMeta,
     renderContext = 'project',
     detailed = false,
-    repeat = false,
     blockingBadgeSessionScopes: timelineBadgeSessionScopes,
     rowKey,
     dragKey,
@@ -214,6 +213,7 @@ function SessionNodeItemComponent(props: SessionNodeItemProps): React.ReactNode 
     handleSessionSelect,
   });
   const { isRowSelected, selectionModeEnabled } = interactions;
+  const highlighted = isActive || isRowSelected;
   const sessionRecapEnabled = useUIStore((state) => state.sessionRecapEnabled);
 
   const sessionTimestamp = getSessionActivityTime(session) || Date.now();
@@ -229,7 +229,6 @@ function SessionNodeItemComponent(props: SessionNodeItemProps): React.ReactNode 
         isTwoLineRow={isTwoLineRow}
         isOneLineTimelineRow={isOneLineTimelineRow}
         isActive={isActive}
-        repeat={repeat}
         timelineProject={timelineProject}
         tooltipProjectLabel={tooltipProjectLabel}
         tooltipBranchLabel={tooltipBranchLabel}
@@ -304,11 +303,9 @@ function SessionNodeItemComponent(props: SessionNodeItemProps): React.ReactNode 
       project={timelineProject}
       projectLabel={tooltipProjectLabel}
       title={sessionTitle}
-      titleClassName={isRowSelected || (isActive && !repeat)
+      titleClassName={highlighted
         ? 'text-interactive-selection-foreground'
-        : isActive
-          ? 'text-foreground'
-          : showUnreadStatus || hasPendingPermission || hasPendingForm
+        : showUnreadStatus || hasPendingPermission || hasPendingForm
           ? 'font-semibold text-foreground'
           : isStreaming ? 'text-foreground' : 'oc-title-rest'}
       branchLabel={tooltipBranchLabel}
@@ -356,8 +353,7 @@ function SessionNodeItemComponent(props: SessionNodeItemProps): React.ReactNode 
                   'group relative my-0.5 flex cursor-pointer items-center rounded-md pe-2.5',
                   !isTwoLineRow && 'gap-1.5',
                   isTwoLineRow ? 'py-1.5' : 'py-[5px]',
-                  !(isRowSelected || (isActive && !repeat)) && 'hover:bg-interactive-hover/60',
-                  (isRowSelected || (isActive && !repeat)) && 'oc-selected text-interactive-selection-foreground',
+                  highlighted ? 'oc-selected text-interactive-selection-foreground' : 'hover:bg-interactive-hover/60',
                   isRowSelected && 'ring-1 ring-inset ring-border',
                 )}
               />

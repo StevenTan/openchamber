@@ -227,7 +227,9 @@ once it waits to be read, warning while it waits on the user; the pin and
 other non-state marks are muted. A session
 row's title carries its state too: semibold at full strength while a finished
 turn is unseen or a permission or question waits on the user, full strength
-while it runs, a step below otherwise (`oc-title-rest`); the active row keeps the selection colors. The display
+while it runs, a step below otherwise (`oc-title-rest`). Every visible row for
+the open session keeps the selection colors, including during inline rename.
+Only the row that started the rename shows the input. The display
 store is at version 10 (v10 dropped the Recent toggle): missing preferences inherit the default during hydration,
 while an explicitly saved choice survives reload.
 
