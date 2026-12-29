@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { createSessionPredictionCache, type PredictionTarget } from './sessionPrediction';
 
-const target = (revision = 1, key = 'session'): PredictionTarget => ({ key, revision, sessionID: key, directory: '/project' });
+const target = (revision = 1, key = 'session'): PredictionTarget => ({ key, revision, sessionID: key, directory: '/project', trigger: 'live' });
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 function controlled() {

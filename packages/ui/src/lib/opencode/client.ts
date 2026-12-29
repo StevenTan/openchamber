@@ -5,6 +5,7 @@ import { normalizeConversationError, RuntimeRoutingResponseError } from '../agen
 import { sendConversationMessage } from '../agent/send-message'
 import { normalizeFilePart } from '../agent/files'
 import { OpencodeApiError } from "./api-error"
+import { generateSessionText, type SessionPrompt } from "./session-generation"
 
 import { AgentUnavailableError } from "./agent-unavailable-error"
 import { isLocationNotFoundError } from "./location-errors"
@@ -1005,11 +1006,8 @@ class OpencodeService implements ConversationClient {
   }
 
   /** Transient text generated from the session's context; never enters history. */
-  async generateSessionText(sessionId: string, prompt: string, directory?: string | null, signal?: AbortSignal): Promise<string> {
-    const result = await call("session.generate", () =>
-      this.clientFor(directory).session.generate({ sessionID: sessionId, prompt }, { signal }),
-    )
-    return result.text
+  generateSessionText(sessionId: string, prompt: SessionPrompt, directory?: string | null, signal?: AbortSignal): Promise<string> {
+    return call("session.generate", () => generateSessionText(this.clientFor(directory), sessionId, prompt, signal))
   }
 
   async getRecordedTurnDiff(sessionId: string, turnId: string, directory?: string | null) {

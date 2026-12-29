@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, jest, mock, test } from "bun:test"
 import { z } from "zod"
+import { SESSION_PREDICTION_PROMPT } from "../sessionPrediction"
 import { isAmbiguousSendFailure } from '@/sync/send-failure-classification'
 import { adoptRelayTunnel, deactivateRelayTunnel } from "@/lib/relay/runtime-tunnel"
 import type { RelayTunnelClient } from "@/lib/relay/tunnel-client"
@@ -108,6 +109,23 @@ beforeEach(() => {
   runtimeKey = "test-runtime"
   opencodeClient.setDirectory(undefined)
   opencodeClient.clearConfigCache()
+})
+
+test("only composer predictions mark transient generation requests", async () => {
+  const text = '{"suggestion":"Check the diff"}'
+  for (const prediction of ["live", "catch_up"] as const) {
+    responses.push(json({ data: { text } }))
+    expect(await opencodeClient.generateSessionText("ses_1", { prediction }, "/repo/app", new AbortController().signal)).toBe(text)
+  }
+  responses.push(json({ data: { text: "Git summary" } }))
+  await opencodeClient.generateSessionText("ses_1", "Summarize the diff", "/repo/app")
+  expect(requests.map(r => r.url.pathname)).toEqual(Array(3).fill("/api/session/ses_1/generate"))
+  expect(requests.map(r => r.headers.get("x-openchamber-composer-prediction"))).toEqual(["live", "catch_up", null])
+  expect(requests.map(r => r.body)).toEqual([
+    { prompt: SESSION_PREDICTION_PROMPT },
+    { prompt: SESSION_PREDICTION_PROMPT },
+    { prompt: "Summarize the diff" },
+  ])
 })
 
 describe('runtime routing responses', () => {

@@ -12,6 +12,7 @@ const predictionSchema = z.object({ suggestion: z.string().trim().max(240).nulla
 const CACHE_LIMIT = 64;
 
 export interface PredictionTarget {
+  trigger: 'live' | 'catch_up';
   key: string;
   revision: number;
   sessionID: string;

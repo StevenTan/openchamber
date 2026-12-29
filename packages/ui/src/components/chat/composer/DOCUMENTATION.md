@@ -275,8 +275,9 @@ review loop and, once it ends, its result until dismissed, a dispute unfolding i
 the "looks done" hint or the review offer. BTW hides all of them. A new-session
 draft also hides the queue.
 
-`useSessionPrediction` requests one next-message prediction per session idle
-boundary through `generateSessionText`. OpenCode supplies the current session's
+`useSessionPrediction` requests one next-message prediction per OpenCode idle
+boundary through `generateSessionText`. Antigravity sessions never request or
+display suggestions. OpenCode supplies the current session's
 model context without writing history or executing tools. Results, including
 null and dismissed predictions, are cached by runtime, directory, session and
 idle timestamp. New activity, revert and runtime changes cancel pending work.

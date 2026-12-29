@@ -206,6 +206,13 @@ generic rendering.
 
 ## Decisions
 
+### Why composer predictions carry a purpose header
+
+Only the OpenCode composer passes a prediction trigger to `generateSessionText`. The bundled server reads
+`x-openchamber-composer-prediction` on `session.generate` to distinguish live
+and catch-up predictions from other work such as Git summaries. The prompt stays editable without
+affecting routing. External servers can ignore the header and use the same body.
+
 ### Why unchanged catalog and form types use domain aliases
 
 Integration configuration retains its SDK shape in `model.ts`. Conversation

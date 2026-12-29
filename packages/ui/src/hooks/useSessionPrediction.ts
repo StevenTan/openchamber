@@ -3,10 +3,10 @@ import { useSession, useSessionStatus, useSessionStatusSnapshotReady } from '@/s
 import { useUIStore } from '@/stores/useUIStore';
 import { opencodeClient } from '@/lib/opencode/client';
 import { getRuntimeKey, subscribeRuntimeEndpointWillChange } from '@/lib/runtime-switch';
-import { createSessionPredictionCache, SESSION_PREDICTION_PROMPT } from '@/lib/sessionPrediction';
+import { createSessionPredictionCache } from '@/lib/sessionPrediction';
 
-const predictions = createSessionPredictionCache((target, signal) =>
-  opencodeClient.generateSessionText(target.sessionID, SESSION_PREDICTION_PROMPT, target.directory,
+const predictions = createSessionPredictionCache(({ sessionID, directory, trigger }, signal) =>
+  opencodeClient.generateSessionText(sessionID, { prediction: trigger }, directory,
     AbortSignal.any([signal, AbortSignal.timeout(30_000)])));
 
 export function useSessionPrediction(sessionID: string | null, directory: string | undefined, enabled: boolean, agent: string | null | undefined) {
@@ -17,9 +17,11 @@ export function useSessionPrediction(sessionID: string | null, directory: string
   const runtimeKey = getRuntimeKey();
   const ownedDirectory = directory ?? session?.directory ?? '';
   const key = JSON.stringify([runtimeKey, ownedDirectory, sessionID]);
+  const busyKey = React.useRef<string | null>(null);
   const revision = session?.time.idle ?? 0;
   const isPlan = agent === 'plan' || session?.agent === 'plan';
-  const eligible = enabled && settingEnabled && !isPlan && statusReady && Boolean(sessionID && session && revision)
+  const isOpenCode = session?.backendID ? session.backendID === 'opencode' : !sessionID?.startsWith('ses_ag_');
+  const eligible = enabled && settingEnabled && isOpenCode && !isPlan && statusReady && Boolean(sessionID && session && revision)
     && (!status || status.type === 'idle') && !session?.parentID && !session?.revert
     && session?.time.archived === undefined;
   const snapshot = React.useSyncExternalStore(predictions.subscribe,
@@ -28,17 +30,23 @@ export function useSessionPrediction(sessionID: string | null, directory: string
 
   React.useEffect(() => subscribeRuntimeEndpointWillChange(() => predictions.clear()), []);
   React.useEffect(() => {
+    if (busyKey.current !== key || !settingEnabled || !isOpenCode || isPlan) busyKey.current = null;
     if (!sessionID) return;
     if (!settingEnabled) {
       predictions.clear();
       return;
     }
-    if (isPlan || session?.revert || session?.time.archived !== undefined || (statusReady && status && status.type !== 'idle')) {
+    const busy = statusReady && status && status.type !== 'idle';
+    if (!isOpenCode || isPlan || session?.revert || session?.time.archived !== undefined || busy) {
+      if (busy && isOpenCode && !isPlan) busyKey.current = key;
       predictions.invalidate(key);
       return;
     }
-    if (eligible) predictions.load({ key, revision, sessionID, directory: ownedDirectory });
-  }, [eligible, isPlan, key, ownedDirectory, revision, sessionID, session?.revert, session?.time.archived, settingEnabled, status, statusReady]);
+    if (eligible) {
+      predictions.load({ key, revision, sessionID, directory: ownedDirectory, trigger: busyKey.current === key ? 'live' : 'catch_up' });
+      busyKey.current = null;
+    }
+  }, [eligible, isOpenCode, isPlan, key, ownedDirectory, revision, sessionID, session?.revert, session?.time.archived, settingEnabled, status, statusReady]);
 
   const dismiss = React.useCallback(() => predictions.dismiss(key, revision), [key, revision]);
   return { text: eligible ? snapshot?.text ?? null : null, dismiss };
