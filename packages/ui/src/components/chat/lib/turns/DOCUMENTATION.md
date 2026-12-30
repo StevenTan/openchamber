@@ -27,8 +27,8 @@ height estimates.
   their object identity, and unchanged row arrays retain theirs. Display
   normalization and row memoization depend on these references. Earlier
   assistant text is cached by its settled parts array so live updates do not
-  reread every completed step; the last assistant record carries that text for
-  whole-reply copy and export.
+  reread every completed step. The last assistant record carries that text for
+  whole-reply image export.
 - Projection cache entries hold weak references because projections contain
   message and part references and must not retain evicted transcripts. Cache
   versions use each message's info reference and parts-array reference; store

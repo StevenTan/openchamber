@@ -46,8 +46,8 @@ OpenCode access.
 - Non-active message rows avoid context-store updates. Extension actions read
   their record at click time so part updates do not rebuild action lists.
 - Long-answer slices share their message identity for search and quoting while
-  only the first slice owns the navigation anchor. Turn-level copy includes the
-  earlier assistant steps before the final answer.
+  only the first slice owns the navigation anchor. Copying the final answer
+  includes all its text parts and excludes earlier assistant steps.
 - A recovered assistant step can carry a connection error while the turn
   continues in another step. That superseded step error cannot label the whole
   turn as failed.

@@ -29,7 +29,6 @@ export interface MessageBodyProps {
     shouldShowHeader?: boolean;
     hasTextContent?: boolean;
     onCopyMessage?: () => void | boolean | Promise<void | boolean>;
-    onCopyTurn?: () => Promise<boolean>;
     copiedMessage?: boolean;
     onCopyLink?: () => void;
     onSaveAsSnippet?: () => void;

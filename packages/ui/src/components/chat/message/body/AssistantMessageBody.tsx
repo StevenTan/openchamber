@@ -65,7 +65,6 @@ export const AssistantMessageBody = React.memo(({
     allowAnimation: _allowAnimation,
     hasTextContent = false,
     onCopyMessage,
-    onCopyTurn,
     onCopyLink,
     showReasoningTraces = false,
     turnGroupingContext,
@@ -180,8 +179,6 @@ export const AssistantMessageBody = React.memo(({
         />
     ), [assistantPlanText, extraActions, hasCopyableText, isTouchContext, messageId, onCopyLink, onCopyMessage, reviewTransferAction, shareShownMessageAsImage]);
 
-    const onCopyFooter = onCopyTurn ?? onCopyMessage;
-
     const lastRenderableTextPartIndex = React.useMemo(() => {
         if (!shouldShowStandaloneMessageActions) {
             return -1;
@@ -266,7 +263,7 @@ export const AssistantMessageBody = React.memo(({
         isFooterTTSPlaying,
         isMiniChatSurface,
         isReviewSessionView,
-        onCopyFooter,
+        onCopyFooter: onCopyMessage,
         onCopyLink,
         onSelectMessages,
         onToggleContextPin,
@@ -281,7 +278,7 @@ export const AssistantMessageBody = React.memo(({
 
     const finalTurnActionButtons = (
         <AssistantTurnActionButtons
-            onCopyFooter={onCopyFooter}
+            onCopyFooter={onCopyMessage}
             hasCopyableText={hasCopyableText}
             isTouchContext={isTouchContext}
             isFooterTTSPlaying={isFooterTTSPlaying}

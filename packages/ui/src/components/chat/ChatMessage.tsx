@@ -450,8 +450,6 @@ const ChatMessage: React.FC<ChatMessageProps> = ({
 
     const hasTextContent = messageTextContent.length > 0;
 
-    const earlierAssistantText = isUser ? undefined : turnGroupingContext?.earlierAssistantText;
-
     const handleCopyMessage = React.useCallback(async () => {
         let result;
         if (isUser) {
@@ -472,12 +470,6 @@ const ChatMessage: React.FC<ChatMessageProps> = ({
     const handleSaveAsSnippet = React.useCallback(() => {
         useSnippetsStore.getState().openQuickCreate({ content: messageTextContent });
     }, [messageTextContent]);
-
-    const handleCopyTurn = React.useCallback(async () => {
-        const turnText = [...(earlierAssistantText ?? []), messageTextContent].filter((text) => text.length > 0).join('\n\n');
-        const result = await copyAssistantText(turnText);
-        return result.ok;
-    }, [earlierAssistantText, messageTextContent]);
 
     const handleRevert = React.useCallback(() => {
         if (!sessionId || !message.info.id) return;
@@ -690,7 +682,6 @@ const ChatMessage: React.FC<ChatMessageProps> = ({
                                 shouldShowHeader={shouldShowHeader}
                                 hasTextContent={hasTextContent}
                                 onCopyMessage={handleCopyMessage}
-                                onCopyTurn={earlierAssistantText ? handleCopyTurn : undefined}
                                 onCopyLink={handleCopyLink}
                                 copiedMessage={copiedMessage}
                                 showReasoningTraces={showReasoningTraces}

@@ -237,11 +237,11 @@ or the DOM text nodes.
 
 ### Turn footer copy and image
 
-The footer under a turn's last assistant message copies and saves the whole
-reply: the text parts of every assistant message in the turn, in order, with
-tool output and reasoning left out. `MessageList` hands the earlier text to the
-last message as `earlierAssistantText`; per-message copy buttons keep copying
-only their own text. Earlier messages may be folded or not mounted, so
+The footer copies only the final assistant message, whether Activity is open
+or closed. Each earlier step's copy button copies that step's text.
+Saving the turn as an image includes earlier assistant text in order.
+Both actions omit tool output and reasoning. `MessageList` supplies
+`earlierAssistantText` for image export. Earlier messages may be folded or unmounted, so
 `buildTurnImageExportSource` renders each text part through
 `markdown/renderMarkdownForExport.tsx`. Whole-message rich clipboard content
 uses that helper too. It mounts the same `MarkdownContent` component used on
