@@ -228,6 +228,9 @@ export function createConversationStorage(dataDir: string) {
       patchDrafts.remove(id);
       memory.clear(id);
       fs.rmSync(file(id), { force: true });
+      if (catalog.copyingFork(id)) {
+        for (const suffix of ['-wal', '-shm', '-journal']) fs.rmSync(file(id) + suffix, { force: true });
+      }
       fs.rmSync(path.join(dataDir, 'tool-activity', `${id}.jsonl`), { force: true });
       index.run('DELETE FROM sessions WHERE id = ?', [id]);
       index.run('DELETE FROM conversations WHERE id = ?', [id]);

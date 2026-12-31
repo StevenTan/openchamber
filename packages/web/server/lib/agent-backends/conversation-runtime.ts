@@ -226,11 +226,20 @@ export function createConversationRuntime(store: ConversationStorage, notify: (e
       } while (cursor);
       store.session(to, db => {
         store.outputs.fork(from, to, identities);
-        for (const [oldID, newID] of identities) db.run("UPDATE message_parts SET data = json_set(data, '$.state.metadata.openchamberTurnDiff.turnID', ?) WHERE json_extract(data, '$.state.metadata.openchamberTurnDiff.turnID') = ?", [newID, oldID]);
+        if (!identities.size) return;
+        db.transaction(() => {
+          db.exec('CREATE TEMP TABLE fork_ids (source TEXT PRIMARY KEY, target TEXT NOT NULL) WITHOUT ROWID');
+          for (const [source, target] of identities) db.run('INSERT INTO fork_ids VALUES (?, ?)', [source, target]);
+          db.exec(`UPDATE message_parts AS part
+            SET data = json_set(part.data, '$.state.metadata.openchamberTurnDiff.turnID', ids.target)
+            FROM fork_ids AS ids WHERE ids.source = json_extract(part.data, '$.state.metadata.openchamberTurnDiff.turnID');
+            DROP TABLE fork_ids;`);
+        });
       });
       store.copyDiffs(from, to, identities);
     },
     copyMemory: store.copyMemory,
+    copyingFork: store.catalog.copyingFork,
     importedUsers: store.importedUsers,
     hasImportedHistory: store.hasImportedHistory,
     isImported: store.isImported,

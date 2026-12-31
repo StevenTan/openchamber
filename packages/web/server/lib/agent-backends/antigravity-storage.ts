@@ -68,7 +68,7 @@ export function createAntigravityStorage(messages: ConversationStorage) {
   return {
     save,
     metadata,
-    sessions: (): StoredConversation[] => messages.index.all("SELECT data FROM sessions WHERE backend_id = 'antigravity'").map(row => {
+    sessions: (): StoredConversation[] => messages.index.all("SELECT data FROM sessions WHERE backend_id = 'antigravity' AND id NOT IN (SELECT id FROM fork_copies)").map(row => {
       const session: StoredConversation = JSON.parse(z.string().parse(row.data));
       if (session.tokens) session.tokens.output -= session.tokens.reasoning;
       return metadata(session);

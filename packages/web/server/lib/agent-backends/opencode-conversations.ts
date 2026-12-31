@@ -4,6 +4,7 @@ import { compact } from '@openchamber/sdk/conversations/identities';
 import type { ConversationApi, ConversationContextOptions } from './conversation-contract.js';
 import { shellMessageRecords } from '../opencode/message-shells.js';
 import { HISTORICAL_FORK_CACHE_NOTICE } from './conversation-storage.js';
+import { hasTag } from '../openchamber-sessions/contracts.js';
 import type { ConversationRuntime } from './conversation-runtime.js';
 import { createOpenCodeInput } from './opencode-input.js';
 import { OpenChamberControlError } from '../openchamber-control/error.js';
@@ -61,7 +62,13 @@ export function createOpenCodeConversations({ client, directory }: ConversationC
       return { sessions: page.data.map(projectSession), cursor: cursor(page.cursor), ...spacesSchema.parse(page) };
     },
     get: async (id, options) => projectSession(await client.session.get({ sessionID: id }, options)),
-    remove: async id => { await client.session.remove({ sessionID: id }); history.remove(id); },
+    async remove(id) {
+      try { await client.session.remove({ sessionID: id }); }
+      catch (error) {
+        if (!history.copyingFork(id) || !hasTag(error) || error._tag !== 'SessionNotFoundError') throw error;
+      }
+      history.remove(id);
+    },
     rename: async (id, title) => { await client.session.update({ sessionID: id, title }); },
     view: async (id, idle) => { await client.session.view({ sessionID: id, idle }); },
     async userMessageID(id, number) {
@@ -111,9 +118,9 @@ export function createOpenCodeConversations({ client, directory }: ConversationC
     commitRevert: async id => { await client.session.revert.commit({ sessionID: id }); },
     async fork(id, before, _metadata, register) {
       const child = projectSession(await client.session.fork({ sessionID: id, before }));
+      register?.(child);
       if (before) history.stageContext(child.id, { origin: 'host', text: HISTORICAL_FORK_CACHE_NOTICE, description: 'Fork cache', resume: false });
       else history.copyMemory(id, child.id);
-      register?.(child);
       const messages = async (sessionID: string, after?: string) => {
         const page = await client.message.list({ sessionID, limit: 100, order: after ? undefined : 'asc', cursor: after });
         return { items: projectMessages(page.data, sessionID).map(item => ({ info: item.message, parts: item.parts })), cursor: cursor(page.cursor) };

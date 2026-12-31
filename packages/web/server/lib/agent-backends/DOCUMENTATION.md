@@ -316,6 +316,11 @@ worker; removing a released session uses the stored record directly.
   last access. `file-history.ts` owns registered input sequence numbers and
   message-attributed file entry versions. Fork copies remap the copied message
   prefix and share compressed content only within each independent session file.
+  OpenCode remaps tool diff turn IDs in one pass using an indexed temporary table.
+  The catalog hides new forks while history is copied, starting when OpenCode
+  returns the child ID or before Antigravity copies its native database. A failed
+  copy removes the child. If the host exits during copying, Antigravity startup
+  and OpenCode catalog synchronization discard marked copies whose owner exited.
   SQL callbacks are synchronous; async operations acquire a
   connection only when they read or write. The index stays open separately.
   OpenCode reads native transcript pages with the caller's limit, order and cursor.
@@ -485,8 +490,12 @@ worker; removing a released session uses the stored record directly.
   sends the context with its replacement. Creating a fork runs no model turn.
   Native SQLite history receives fresh conversation and trajectory identities;
   the adapter copies
-  host messages and file diffs with fresh message identities. A message boundary
-  cuts the copied history; a running parent's HEAD fork includes the current user
+  host messages and file diffs with fresh message identities. A cut before a
+  compaction removes its owning input, including a manual `/compact` request.
+  A cancelled compaction can leave no native step. Its input index then marks
+  either the end of native history or the first later input to discard.
+  A failed copy or initialization removes both child databases before publication.
+  A running parent's HEAD fork includes the current user
   message and all content produced so far in its active turn.
   The parent keeps running. Fork permissions inherit the source's effective mode.
   BTW creates a fork through this route and uses the shared side-chat metadata

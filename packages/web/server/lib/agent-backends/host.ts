@@ -95,6 +95,7 @@ export function createAgentBackendHost(options: Options) {
     },
     turnDiffs,
     registerSession: (sessionID, previousID) => { if (previousID) owners.delete(previousID); owners.set(sessionID, 'antigravity'); },
+    unregisterSession: sessionID => { owners.delete(sessionID); },
     publish: event => {
       if (event.type === 'control') { options.publish({ type: 'openchamber:acp', properties: event }); return; }
       if (event.type === 'turn' || event.type === 'update') return;

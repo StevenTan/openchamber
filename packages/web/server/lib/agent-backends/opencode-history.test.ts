@@ -250,6 +250,7 @@ for (const kind of ['ordinary', 'side chat', 'subagent'] as const) test(`${kind}
       return Response.json({ data: { ...parent, id: 'child' } });
     }
     if (kind === 'subagent') assert.equal(storage.catalog.get('child')?.parentID, parent.id);
+    assert.deepEqual(storage.catalog.list({}).sessions.map(session => session.id), [parent.id]);
     return Response.json({ location: { directory }, data: [], cursor: {} });
   } });
   const adapter = createOpenCodeAdapter(history, () => client);
@@ -275,6 +276,50 @@ for (const kind of ['ordinary', 'side chat', 'subagent'] as const) test(`${kind}
     { type: 'session.patched', properties: { sessionID: child.id, patch: { title: 'Parent (2)' } } }, event,
   ]);
   assert.equal(catalog.project(event, 'live'), event);
+});
+
+for (const retry of [false, true]) test(`a failed OpenCode fork discards the child and withheld event ${retry ? 'on reconnect' : 'immediately'}`, async t => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'opencode-failed-fork-'));
+  t.after(() => fs.rm(directory, { recursive: true }));
+  const storage = createConversationStorage(directory);
+  const history = createConversationRuntime(storage);
+  t.after(() => history.close());
+  const parent = { id: 'parent', projectID: 'project', title: 'Parent', location: { directory }, agent: 'build', model: { providerID: 'test', id: 'test' }, cost: 0, tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } }, time: { created: 1, updated: 1 } };
+  storage.catalog.save(projectSession(parent), 'opencode');
+  storage.memory.store({ key: 'checks', value: [1] }, parent.id);
+  const removed: string[] = [];
+  const published: SyncEvent[] = [];
+  const client = OpenCode.make({ baseUrl: 'http://127.0.0.1', fetch: async (request, init) => {
+    const url = new URL(String(request));
+    if (url.pathname.endsWith('/fork')) {
+      catalog.project({ type: 'session.forked', properties: { sessionID: 'child', parentID: parent.id } }, 'live');
+      return Response.json({ data: { ...parent, id: 'child' } });
+    }
+    if (init?.method === 'DELETE') {
+      removed.push(url.pathname.split('/').at(-1) ?? '');
+      if (retry && removed.length === 1) throw new Error('offline');
+      return new Response(null, { status: 204 });
+    }
+    if (removed.length) return Response.json({ data: [parent], cursor: {} });
+    storage.beginDiff('child', 'partial', directory);
+    throw new Error('copy interrupted');
+  } });
+  const adapter = createOpenCodeAdapter(history, () => client);
+  const catalog = createConversationCatalog(storage.catalog, { opencode: adapter, antigravity: { ...adapter, id: 'antigravity' } }, events => published.push(...events));
+  await assert.rejects(catalog.adapters.opencode.conversations({ directory }).fork(parent.id), retry ? /Failed to copy and discard fork/ : /copy interrupted/);
+  assert.deepEqual(removed, ['child']);
+  if (retry) {
+    assert.deepEqual(storage.catalog.list({}).sessions.map(session => session.id), [parent.id]);
+    assert.equal(catalog.project({ type: 'session.forked', properties: { sessionID: 'child', parentID: parent.id } }, 'replay'), undefined);
+    await catalog.refresh();
+    assert.deepEqual(removed, ['child', 'child']);
+  }
+  assert.deepEqual(published, []);
+  assert.equal(storage.catalog.get('child'), undefined);
+  assert.equal(storage.catalog.copyingFork('child'), false);
+  assert.equal(storage.readSession('child', () => true), undefined);
+  assert.deepEqual(storage.memory.load({ key: 'checks' }, 'child'), {});
+  assert.deepEqual(storage.memory.load({ key: 'checks' }, parent.id), { value: [1] });
 });
 
 test('Host activity retains live output and reopens from disk', async t => {
@@ -370,6 +415,8 @@ test('OpenCode forks retain host tool results and diff content after deleting th
   const copy = history.mergeMessages([child])[0];
   assert.deepEqual(copy?.parts.map(part => part.type === 'tool' && part.state.status === 'completed' && part.state.output), ['Edited', 'Nested edit']);
   assert.ok(copy?.parts.every(part => part.sessionID === 'child' && part.messageID === 'child_reply'));
+  const nested = copy?.parts[1];
+  assert.deepEqual(nested?.type === 'tool' && nested.state.status === 'completed' && nested.state.metadata?.openchamberTurnDiff, { turnID: 'child_turn' });
   assert.equal(storage.diff('child', 'child_turn')?.entries[0]?.patch, '-before\n+after');
   assert.deepEqual(storage.diff('child', 'copy-empty')?.entries, []);
 });

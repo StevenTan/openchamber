@@ -18,11 +18,14 @@ export function truncateNativeHistory(db: SqliteConnection, inputIndex: number) 
 }
 
 export function rewindAntigravityHistory(db: SqliteConnection, nativePath: string, messageID: string, forkNoticeID?: string) {
-  const row = z.object({ sequence: z.number(), data: z.string() }).parse(db.get(`SELECT sequence, data FROM turns WHERE EXISTS
-    (SELECT 1 FROM json_each(turns.data, '$.inputs') AS input WHERE json_extract(input.value, '$.id') = ?
-      OR EXISTS (SELECT 1 FROM json_each(input.value, '$.contextIDs') WHERE value = ?))`, [messageID, messageID]));
+  const checkpoint = db.get("SELECT id FROM messages WHERE id = ? AND json_extract(data, '$.info.role') = 'compaction'", [messageID]);
+  const match = db.get(`SELECT turns.sequence, turns.data, input.key AS position FROM turns, json_each(turns.data, '$.inputs') AS input
+    WHERE json_extract(input.value, '$.id') = ? OR json_extract(input.value, '$.assistantID') = ?
+      OR EXISTS (SELECT 1 FROM json_each(input.value, '$.contextIDs') WHERE value = ?)`, [messageID, checkpoint?.id ?? null, messageID]);
+  if (!match) throw new OpenChamberControlError('History input not found', 404);
+  const row = z.object({ sequence: z.number(), data: z.string(), position: z.number() }).parse(match);
   const turn: AcpTurn = JSON.parse(row.data);
-  const inputPosition = turn.inputs.findIndex(input => input.id === messageID || input.contextIDs.includes(messageID));
+  const inputPosition = row.position;
   const input = turn.inputs[inputPosition];
   if (!input) throw new OpenChamberControlError('History input not found', 404);
   const forkNotice = input.contextIDs.find(id => id === forkNoticeID);
@@ -32,7 +35,9 @@ export function rewindAntigravityHistory(db: SqliteConnection, nativePath: strin
   db.run('ATTACH DATABASE ? AS native_history', [nativePath]);
   try {
     const removed = db.transaction(() => {
-      truncateNativeHistory(db, inputIndex);
+      const hostOnlyTail = input.nativeInput === false
+        && db.get('SELECT COUNT(*) AS count FROM native_history.steps WHERE step_type = 14')?.count === inputIndex;
+      if (!hostOnlyTail) truncateNativeHistory(db, inputIndex);
       db.run('DELETE FROM agy_instruction_state WHERE input_index >= ?', [inputIndex]);
       db.run(`INSERT OR IGNORE INTO context_inputs(id, data)
         SELECT id, json_extract(data, '$.info') FROM messages

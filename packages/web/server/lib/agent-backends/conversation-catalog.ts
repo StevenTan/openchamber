@@ -15,11 +15,19 @@ export function createConversationCatalog(index: ConversationIndex, runtimes: Re
   const project = (event: SyncEvent, phase: 'live' | 'replay') => {
     if (event.type !== 'session.forked') return event;
     const pending = pendingForks.get(event.properties.parentID);
-    if (!pending) return event;
-    if (phase === 'live') pending.events.set(event.properties.sessionID, event);
-    return pending.events.has(event.properties.sessionID) ? undefined : event;
+    const id = event.properties.sessionID;
+    if (phase === 'live') pending?.events.set(id, event);
+    return pending?.events.has(id) || index.copyingFork(id) ? undefined : event;
   };
   const prepare = () => imported ??= (async () => {
+    for (const fork of index.interruptedForks('opencode')) {
+      try {
+        await runtimes.opencode.conversations({ directory: fork.directory }).remove(fork.id);
+        index.finishFork(fork.id);
+      } catch (error) {
+        console.warn('[conversations] Failed to discard interrupted fork', fork.id, error);
+      }
+    }
     const api = runtimes.opencode.conversations({});
     let cursor: string | undefined;
     do {
@@ -76,9 +84,14 @@ export function createConversationCatalog(index: ConversationIndex, runtimes: Re
             const pending = pendingForks.get(id) ?? { count: 0, directory: source.directory, events: new Map<string, SyncEvent>() };
             pending.count++;
             pendingForks.set(id, pending);
+            let copying: string | undefined;
             try {
               let title: string | null = null;
               const registerChild = (session: Session) => {
+                if (runtime.id === 'opencode') {
+                  copying = session.id;
+                  index.beginFork(session.id, runtime.id, source.directory);
+                }
                 const child = index.save(session, runtime.id);
                 if (register) return register(child);
                 title = nextForkTitle({ id, title: source.title, forkedFromId: source.fork?.sessionID ?? null }, index.forkTitleEntries().filter(entry => entry.id !== child.id));
@@ -87,16 +100,34 @@ export function createConversationCatalog(index: ConversationIndex, runtimes: Re
               const child = index.save(await api.fork(id, before, metadata, registerChild), runtime.id);
               const result = metadata ? index.change(child.id, child, { metadata: { ...child.metadata, ...metadata } }) : child;
               if (!register) await inheritForkFolder?.(id, child.id);
+              if (copying) {
+                index.finishFork(copying);
+                copying = undefined;
+              }
               const event = pending.events.get(child.id);
               pending.events.delete(child.id);
               if (title !== null) publish([{ type: 'session.patched', properties: { sessionID: child.id, patch: { title } } }], result.directory);
               if (event) publish([event], result.directory);
               return result;
+            } catch (error) {
+              if (copying) {
+                try {
+                  await api.remove(copying);
+                  index.finishFork(copying);
+                } catch (cleanupError) {
+                  index.abandonFork(copying);
+                  throw new AggregateError([error, cleanupError], 'Failed to copy and discard fork', { cause: error });
+                } finally {
+                  pending.events.delete(copying);
+                }
+              }
+              throw error;
             } finally {
               pending.count--;
               if (pending.count === 0) {
                 pendingForks.delete(id);
-                if (pending.events.size) publish([...pending.events.values()], pending.directory);
+                const remaining = [...pending.events].filter(([childID]) => !index.copyingFork(childID));
+                if (remaining.length) publish(remaining.map(([, event]) => event), pending.directory);
               }
             }
           },

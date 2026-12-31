@@ -49,6 +49,41 @@ test('forked steering records retain the identities used by subsequent projectio
   assert.equal(records.some(record => ['user', 'assistant', 'steer', 'steer_assistant'].includes(record.info.id)), false);
 });
 
+test('startup removes abandoned fork databases and skips copies still in progress', async t => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'antigravity-recover-fork-'));
+  t.after(() => fs.rm(directory, { recursive: true }));
+  const native = path.join(directory, 'agent-backends', 'antigravity', 'profile', 'antigravity-acp', 'conversations');
+  await fs.mkdir(native, { recursive: true });
+  const initial = createConversationStorage(directory);
+  const history = createAntigravityHistoryFixture(initial);
+  for (const id of ['parent', 'partial', 'active']) {
+    if (id !== 'parent') initial.catalog.beginFork(id, 'antigravity', directory, id);
+    history.save({ id, nativeID: id, directory, title: id, created: 1, updated: 2, draft: false, config: [], forms: [], turns: [] });
+    await fs.writeFile(path.join(native, id + '.db'), '');
+  }
+  initial.catalog.abandonFork('partial');
+  initial.beginDiff('partial', 'turn', directory);
+  initial.close();
+  const sessions = path.join(directory, 'conversations', 'sessions');
+  await fs.writeFile(path.join(sessions, 'partial.sqlite-wal'), '');
+  await fs.writeFile(path.join(native, 'partial.db-shm'), '');
+  const storage = createConversationStorage(directory);
+  const registered: string[] = [];
+  const backend = createAntigravityBackend({
+    storage, runtime: createConversationRuntime(storage), dataDir: directory,
+    turnDiffs: { begin: async () => {}, finish: async () => {}, remove: async () => {} },
+    environment: () => process.env, configureMcp: async () => {}, readInstructions: async () => [],
+    initializeSession: async () => {}, registerSession: id => registered.push(id), publish: () => {}, publishForm: () => {},
+  });
+  t.after(async () => { await backend.close(); storage.catalog.finishFork('active'); storage.close(); });
+  await backend.ready;
+  assert.deepEqual(registered, ['parent']);
+  assert.deepEqual((await fs.readdir(native)).sort(), ['active.db', 'parent.db']);
+  assert.equal((await fs.readdir(sessions)).some(file => file.startsWith('partial.')), false);
+  assert.equal(storage.catalog.copyingFork('partial'), false);
+  assert.equal(storage.catalog.copyingFork('active'), true);
+});
+
 test('native forks copy history and file diffs with independent identities and leave a running parent active', async t => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'antigravity-fork-'));
   t.after(() => fs.rm(directory, { recursive: true }));
@@ -83,12 +118,21 @@ test('native forks copy history and file diffs with independent identities and l
   };
   step(0); step(1);
   const inherited: Array<[string, string | undefined]> = [];
+  const registered = new Set<string>();
+  let failInitialization = false;
   const forks: string[] = [];
   const metadataAtPublication: Array<import('@openchamber/sdk/agent-backends').AcpConversation['metadata']> = [];
   let streamed = () => {};
   const runtime = createConversationRuntime(storage);
   const backend = createAntigravityBackend({ runtime, storage, dataDir: directory, turnDiffs: { begin: async () => {}, finish: async () => {}, remove: async () => {} },
-    environment: () => process.env, configureMcp: async () => {}, initializeSession: async (id, _folder, parent) => { inherited.push([id, parent?.id]); }, readInstructions: async () => [],
+    environment: () => process.env, configureMcp: async () => {}, readInstructions: async () => [],
+    registerSession: id => { registered.add(id); },
+    unregisterSession: id => { registered.delete(id); },
+    initializeSession: async (id, _folder, parent) => {
+      assert.ok(registered.has(id));
+      if (failInitialization) throw new Error('Initialization failed');
+      inherited.push([id, parent?.id]);
+    },
     publish: event => {
       if (event.type === 'update' && event.update.sessionUpdate === 'agent_message_chunk') streamed();
       if (event.type === 'forked') { metadataAtPublication.push(event.session.metadata); forks.push(event.session.id); assert.deepEqual(antigravityEvents(event).map(item => item.type), ['session.created', 'session.forked']); }
@@ -100,6 +144,15 @@ test('native forks copy history and file diffs with independent identities and l
   const folders = registerSessionFoldersRoutes(express(), { fsPromises: fs, path, openchamberDataDir: directory });
   const catalog = createConversationCatalog(storage.catalog, { opencode: { ...adapter, id: 'opencode' }, antigravity: adapter }, () => {}, folders.inheritFork);
   const api = catalog.adapters.antigravity.conversations({ directory });
+  const databaseFiles = async () => Promise.all([nativeFolder, path.join(directory, 'conversations', 'sessions')].map(async folder =>
+    (await fs.readdir(folder)).filter(name => /\.(db|sqlite)$/.test(name)).sort()));
+  const originalFiles = await databaseFiles();
+  await assert.rejects(api.fork(source.id, 'missing_boundary'), /History input not found/);
+  failInitialization = true;
+  await assert.rejects(api.fork(source.id), /Initialization failed/);
+  failInitialization = false;
+  assert.deepEqual([...registered], [source.id]);
+  assert.deepEqual(await databaseFiles(), originalFiles);
   storage.memory.store({ key: 'checks', value: [1], description: 'test results' }, source.id);
   const named = await api.fork(source.id);
   assert.deepEqual(storage.memory.list(named.id), storage.memory.list(source.id));

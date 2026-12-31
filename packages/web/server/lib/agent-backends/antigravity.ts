@@ -24,25 +24,21 @@ import { parseAntigravityQuota } from './antigravity-quota.js';
 import type { createTurnDiffRuntime } from '../turn-diffs/runtime.js';
 import { createAntigravityStorage, type StoredConversation } from './antigravity-storage.js';
 import type { MessageListOptions } from '@openchamber/sdk/conversations/http';
-import { HISTORICAL_FORK_CACHE_NOTICE, type ConversationStorage } from './conversation-storage.js';
+import type { ConversationStorage } from './conversation-storage.js';
 import { acpSession } from '@openchamber/sdk/conversations/antigravity';
 import { instructionUpdateForInput } from './antigravity-instructions.js';
 import { commitAntigravityHistory } from './antigravity-history.js';
 import { buildCompactionMessage, finalReplyIDs, finishAntigravityCheckpoint, userMessageCount } from './antigravity-checkpoint.js';
 import { OpenChamberControlError } from '../openchamber-control/error.js';
 import { configureSelection, summarizeTransfer } from './antigravity-transfer.js';
-import { copyAntigravityDatabase, copyAntigravityHistory, FORK_NOTICE } from './antigravity-fork.js';
+import { createAntigravityForks, forkNotice } from './antigravity-fork.js';
 import type { ConversationRuntime } from './conversation-runtime.js';
 import { antigravityChunk, nativeToolEvents } from './antigravity-events.js';
 import { recoverAntigravityTools } from './antigravity-tool-archive.js';
 import { createAntigravityTitles } from './antigravity-title.js';
 import type { StoredKey } from '../agent-command/src/session-memory.js';
 
-function forkNotice(session: StoredConversation) {
-  return session.fork?.boundary?.type === 'before' ? FORK_NOTICE + '\n' + HISTORICAL_FORK_CACHE_NOTICE : FORK_NOTICE;
-}
-
-interface Options {
+export interface AntigravityOptions {
   dataDir: string;
   storage: ConversationStorage;
   runtime: ConversationRuntime;
@@ -55,6 +51,7 @@ interface Options {
   onUserInput?(sessionID: string, directory: string): void;
   publish(event: AcpConversationEvent): void;
   registerSession?(sessionID: string, previousID?: string): void;
+  unregisterSession?(sessionID: string): void;
   publishForm(type: 'form.created' | 'form.replied' | 'form.cancelled', data: { form?: Parameters<QuestionSessionApi['form']['create']>[0]; id?: string; sessionID?: string; answer?: Parameters<QuestionSessionApi['form']['reply']>[0]['answer'] }, directory: string): void;
 }
 type ResumeInput = {
@@ -67,7 +64,7 @@ const MAX_RESIDENT_SESSIONS = 5;
 const errorMessage = (cause: unknown) => cause instanceof Error ? cause.message : String(cause);
 const run = promisify(execFile);
 
-export function createAntigravityBackend(options: Options) {
+export function createAntigravityBackend(options: AntigravityOptions) {
   const root = path.join(options.dataDir, 'agent-backends', 'antigravity');
   const conversations = new Map<string, StoredConversation>();
   const active = new Map<string, AcpTurn>();
@@ -83,11 +80,13 @@ export function createAntigravityBackend(options: Options) {
   let process: ReturnType<typeof spawn> | undefined;
   let settings = { binary: 'agy' };
   let storage: ReturnType<typeof createAntigravityStorage> | undefined;
-  const usagePath = (session: StoredConversation) => path.join(root, 'profile', 'antigravity-acp', 'conversations', `${session.nativeID}.db`);
+  const usagePath = (session: Pick<StoredConversation, 'nativeID'>) => path.join(root, 'profile', 'antigravity-acp', 'conversations', `${session.nativeID}.db`);
+  const forks = createAntigravityForks(options, conversations, usagePath);
   const ready = (async () => {
     await fs.mkdir(root, { recursive: true });
     const history = createAntigravityStorage(options.storage);
     storage = history;
+    await forks.recover();
     for (const session of history.sessions()) {
       session.turns = history.summaries(session.id);
       history.save(session);
@@ -582,29 +581,7 @@ export function createAntigravityBackend(options: Options) {
       flushActive(source);
       const running = active.get(id);
       if (running) recoverTurnTools(source, running);
-      const nativeID = randomUUID();
-      const nativeDirectory = path.join(root, 'profile', 'antigravity-acp', 'conversations');
-      const nativePath = path.join(nativeDirectory, `${nativeID}.db`);
-      copyAntigravityDatabase(path.join(nativeDirectory, `${source.nativeID}.db`), nativePath, nativeID);
-      const now = Date.now();
-      const session: StoredConversation = { id: `ses_ag_${randomUUID().replaceAll('-', '')}`, nativeID, directory: source.directory, title: source.title, created: now, updated: now, draft: false, config: structuredClone(source.config), metadata: structuredClone(source.metadata), forms: [], turns: [] };
-      if (metadata) session.metadata = { ...session.metadata, ...metadata };
-      copyAntigravityHistory(options.storage, id, session.id, nativePath, before);
-      const last = history().messages(id, { limit: 1 }).items[0]?.info;
-      session.fork = { sessionID: id, ...before ? { boundary: { type: 'before', messageID: before } } : last ? { boundary: { type: 'through', messageID: last.id } } : {} };
-      session.turns = history().summaries(session.id);
-      const usage = readAntigravityUsage(nativePath);
-      if (usage) session.tokens = usage.sessionTokens;
-      register?.(acpSession(session));
-      await save(session);
-      conversations.set(session.id, session);
-      options.registerSession?.(session.id);
-      await options.initializeSession(session.id, session.directory, { id, directory: source.directory });
-      const notice = { id: `msg_fork_notice_${session.id}`, text: forkNotice(session), description: 'Fork notice' };
-      options.runtime.stageContext(session.id, { ...notice, resume: false });
-      options.runtime.publish([{ type: 'message.updated', properties: { info: { ...notice, sessionID: session.id, role: 'synthetic', origin: 'host', time: { created: now } } } }], session.directory);
-      options.publish({ type: 'forked', session, parentID: id });
-      return session;
+      return forks.copy(history(), source, before, metadata, register);
     },
     finalReplyIDs: (id: string) => options.storage.readSession(id, db => finalReplyIDs(db, id)) ?? new Set<string>(),
     toolFiles: options.storage.outputs.references,

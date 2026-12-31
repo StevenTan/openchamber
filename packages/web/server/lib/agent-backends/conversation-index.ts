@@ -9,6 +9,7 @@ import type { BackendID } from './contracts.js';
 import type { ForkTitleEntry } from './fork-title.js';
 
 const cursorSchema = z.object({ updated: z.number(), id: z.string(), order: z.enum(['asc', 'desc']) });
+const activeForks = new Set<string>();
 type Owned = { delegation?: { parentID: string; name: string }; title?: string; archived?: number | null; metadata?: Metadata | null };
 export type ConversationListing = SessionListOptions & { backendID?: BackendID | undefined; archived?: boolean | undefined; project?: string | undefined; subpath?: string | undefined };
 
@@ -46,6 +47,9 @@ export function createConversationIndex(db: SqliteConnection) {
     directory TEXT GENERATED ALWAYS AS (json_extract(data, '$.directory')) VIRTUAL,
     parent_id TEXT GENERATED ALWAYS AS (json_extract(data, '$.parentID')) VIRTUAL,
     updated INTEGER GENERATED ALWAYS AS (json_extract(data, '$.time.updated')) VIRTUAL
+  );
+  CREATE TABLE IF NOT EXISTS fork_copies (
+    id TEXT PRIMARY KEY, backend_id TEXT NOT NULL, native_id TEXT NOT NULL, directory TEXT NOT NULL, pid INTEGER NOT NULL
   );
   CREATE INDEX IF NOT EXISTS conversation_order ON conversations(draft, updated, id);
   CREATE INDEX IF NOT EXISTS conversation_directory ON conversations(directory, draft, updated, id);
@@ -86,10 +90,29 @@ export function createConversationIndex(db: SqliteConnection) {
       ...'archived' in fields && { time: { ...patch.time, archived: fields.archived ?? null } },
     } } };
   };
+  const copyingFork = (id: string) => !!db.get('SELECT 1 FROM fork_copies WHERE id = ?', [id]);
   return {
-    get, save, project, preparingTransfers,
+    get, save, project, preparingTransfers, copyingFork,
+    beginFork(id: string, backendID: BackendID, directory: string, nativeID = id) {
+      db.run('INSERT INTO fork_copies VALUES (?, ?, ?, ?, ?)', [id, backendID, nativeID, directory, process.pid]);
+      activeForks.add(id);
+    },
+    finishFork(id: string) {
+      db.run('DELETE FROM fork_copies WHERE id = ?', [id]);
+      activeForks.delete(id);
+    },
+    abandonFork: (id: string) => activeForks.delete(id),
+    interruptedForks(backendID: BackendID) {
+      return db.all('SELECT id, native_id AS nativeID, directory, pid FROM fork_copies WHERE backend_id = ?', [backendID])
+        .map(row => z.object({ id: z.string(), nativeID: z.string(), directory: z.string(), pid: z.number() }).parse(row))
+        .filter(({ id, pid }) => {
+          if (pid === process.pid) return !activeForks.has(id);
+          try { process.kill(pid, 0); return false; }
+          catch (error) { return error instanceof Error && 'code' in error && error.code === 'ESRCH'; }
+        });
+    },
     visible(event: SyncEvent) {
-      return event.type !== 'session.created' || !preparingTransfers.has(event.properties.info.id);
+      return event.type !== 'session.created' || (!preparingTransfers.has(event.properties.info.id) && !copyingFork(event.properties.info.id));
     },
     hasOwnedTitle: (id: string) => owned(id).title !== undefined,
     async createDelegated(id: string, delegation: NonNullable<Owned['delegation']>, create: () => Promise<Session>) {
@@ -112,7 +135,7 @@ export function createConversationIndex(db: SqliteConnection) {
       const position = input.cursor ? cursorSchema.parse(JSON.parse(Buffer.from(input.cursor, 'base64url').toString())) : undefined;
       const order = position?.order ?? input.order ?? 'desc';
       const direction = order === 'asc' ? 'ASC' : 'DESC';
-      const where = ["draft = 0", "COALESCE(json_extract(data, '$.metadata.hidden'), 0) = 0"];
+      const where = ["draft = 0", "COALESCE(json_extract(data, '$.metadata.hidden'), 0) = 0", 'id NOT IN (SELECT id FROM fork_copies)'];
       const params: SQLInputValue[] = [];
       for (const id of preparingTransfers) { where.push('id != ?'); params.push(id); }
       for (const [column, value] of [['backend_id', input.backendID], ['directory', input.global ? undefined : input.directory], ["json_extract(data, '$.projectID')", input.project], ["json_extract(data, '$.subpath')", input.subpath]]) {

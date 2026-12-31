@@ -1,3 +1,10 @@
+import fs from 'node:fs/promises';
+import { acpSession } from '@openchamber/sdk/conversations/antigravity';
+import type { AcpConversation } from '@openchamber/sdk/agent-backends';
+import { HISTORICAL_FORK_CACHE_NOTICE } from './conversation-storage.js';
+import type { AntigravityOptions } from './antigravity.js';
+import type { StoredConversation, createAntigravityStorage } from './antigravity-storage.js';
+import { readAntigravityUsage } from './antigravity-usage.js';
 import { DatabaseSync } from 'node:sqlite';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
@@ -96,4 +103,71 @@ export function copyAntigravityHistory(storage: ConversationStorage, from: strin
     storage.outputs.fork(from, to, ids);
     if (!before) storage.copyMemory(from, to);
   });
+}
+
+export function forkNotice(session: StoredConversation) {
+  return session.fork?.boundary?.type === 'before' ? FORK_NOTICE + '\n' + HISTORICAL_FORK_CACHE_NOTICE : FORK_NOTICE;
+}
+
+export function createAntigravityForks(
+  options: AntigravityOptions,
+  conversations: Map<string, StoredConversation>,
+  usagePath: (session: Pick<StoredConversation, 'nativeID'>) => string,
+) {
+  async function discardFork(id: string, nativeID: string) {
+    options.unregisterSession?.(id);
+    conversations.delete(id);
+    options.storage.remove(id);
+    for (const suffix of ['', '-wal', '-shm', '-journal']) await fs.rm(usagePath({ nativeID }) + suffix, { force: true });
+    options.storage.catalog.finishFork(id);
+  }
+  async function recover() {
+    for (const fork of options.storage.catalog.interruptedForks('antigravity')) {
+      try { await discardFork(fork.id, fork.nativeID); }
+      catch (error) { console.warn('[conversations] Failed to discard interrupted fork', fork.id, error); }
+    }
+  }
+  async function copy(
+    history: ReturnType<typeof createAntigravityStorage>,
+    source: StoredConversation,
+    before?: string,
+    metadata?: AcpConversation['metadata'],
+    register?: (child: ReturnType<typeof acpSession>) => void,
+  ) {
+    const id = source.id;
+    const nativeID = randomUUID();
+    const now = Date.now();
+    const session: StoredConversation = { id: `ses_ag_${randomUUID().replaceAll('-', '')}`, nativeID, directory: source.directory, title: source.title, created: now, updated: now, draft: false, config: structuredClone(source.config), metadata: structuredClone(source.metadata), forms: [], turns: [] };
+    if (metadata) session.metadata = { ...session.metadata, ...metadata };
+    const nativePath = usagePath(session);
+    const last = history.messages(id, { limit: 1 }).items[0]?.info;
+    session.fork = { sessionID: id, ...before ? { boundary: { type: 'before', messageID: before } } : last ? { boundary: { type: 'through', messageID: last.id } } : {} };
+    const notice = { id: `msg_fork_notice_${session.id}`, text: forkNotice(session), description: 'Fork notice' };
+    options.storage.catalog.beginFork(session.id, 'antigravity', session.directory, nativeID);
+    try {
+      copyAntigravityDatabase(usagePath(source), nativePath, nativeID);
+      copyAntigravityHistory(options.storage, id, session.id, nativePath, before);
+      session.turns = history.summaries(session.id);
+      const usage = readAntigravityUsage(nativePath);
+      if (usage) session.tokens = usage.sessionTokens;
+      register?.(acpSession(session));
+      history.save(session);
+      conversations.set(session.id, session);
+      options.registerSession?.(session.id);
+      await options.initializeSession(session.id, session.directory, { id, directory: source.directory });
+      options.runtime.stageContext(session.id, { ...notice, resume: false });
+      options.storage.catalog.finishFork(session.id);
+    } catch (error) {
+      try { await discardFork(session.id, nativeID); }
+      catch (cleanupError) {
+        options.storage.catalog.abandonFork(session.id);
+        throw new AggregateError([error, cleanupError], 'Failed to copy and discard fork', { cause: error });
+      }
+      throw error;
+    }
+    options.runtime.publish([{ type: 'message.updated', properties: { info: { ...notice, sessionID: session.id, role: 'synthetic', origin: 'host', time: { created: now } } } }], session.directory);
+    options.publish({ type: 'forked', session, parentID: id });
+    return session;
+  }
+  return { copy, recover };
 }

@@ -13,6 +13,7 @@ import { acpSession } from '@openchamber/sdk/conversations/antigravity';
 import { createAntigravityBackend } from './antigravity.js';
 import { recentAntigravityContext } from './antigravity-checkpoint.js';
 import { rewindAntigravityHistory } from './antigravity-history.js';
+import { readAntigravityInputCount } from './antigravity-usage.js';
 import { parseProto } from './vendor/protobuf.js';
 import { copyAntigravityHistory } from './antigravity-fork.js';
 import { createBackendMcpIdentity } from './mcp-identity.js';
@@ -724,6 +725,38 @@ test('native tool archives survive auto compaction and live forks without a sepa
   await backend.abort(running.id);
   await backend.wait(running.id, t.signal);
   assert.deepEqual(archived(running.id), inherited);
+});
+
+test('fork after an answer cuts a manual compaction even when its native input was rolled back', async t => {
+  const { backend, directory, storage } = await checkpointFixture();
+  const source = await backend.create(directory, 'Parent');
+  const profile = path.join(directory, 'agent-backends', 'antigravity', 'profile');
+  const native = path.join(profile, 'antigravity-acp', 'conversations');
+  const count = (id: string) => readAntigravityInputCount(path.join(native, `${id}.db`));
+  await backend.send(source.id, { id: 'msg_first', text: 'usage', files: [], context: [] });
+  await backend.wait(source.id, t.signal);
+  await fs.writeFile(path.join(profile, 'fail-compaction'), '');
+  await assert.rejects(backend.compact(source.id), /Compaction request failed/);
+  await fs.unlink(path.join(profile, 'fail-compaction'));
+  const failed = storage.messages(source.id, { order: 'asc' }).items.at(-1)?.info;
+  assert.ok(failed?.role === 'compaction' && failed.status === 'failed');
+  assert.equal(count(source.nativeID), 1);
+  const checkCut = async (before: string) => {
+    const fork = await backend.fork(source.id, before);
+    const messages = storage.messages(fork.id, { order: 'asc' }).items;
+    assert.deepEqual(messages.map(m => m.info.role), ['user', 'assistant', 'synthetic']);
+    assert.equal(messages.at(-1)?.info.id, `msg_fork_notice_${fork.id}`);
+    assert.equal(count(fork.nativeID), 1);
+  };
+  await checkCut(failed.id);
+  await backend.compact(source.id);
+  const completed = storage.messages(source.id, { order: 'asc' }).items.at(-1)?.info;
+  assert.ok(completed?.role === 'compaction' && completed.status === 'completed');
+  await checkCut(failed.id);
+  const branch = await backend.fork(source.id, completed.id);
+  assert.equal(count(branch.nativeID), 1);
+  assert.equal(storage.messages(branch.id, { order: 'asc' }).items.at(-2)?.info.role, 'compaction');
+  assert.equal(count(source.nativeID), 2);
 });
 
 test('automatic compaction continues only unfinished work and refreshes instructions within the turn', async t => {
