@@ -121,7 +121,6 @@ export function createToolOutputFiles(directory: string, index: SqliteConnection
           const numbers = stem.split('/');
           const candidates = numbers.map(id => byName.get(id + '.' + suffix) ?? []);
           if (numbers.length === 2 && candidates[1]?.includes(original)) return original;
-          // A leading number can be a shared directory or the first of several file IDs.
           const prefixed = numbers.slice(1).map(id => numbers[0] + '/' + id + '.' + suffix);
           const shared = prefixed.length > 0 && prefixed.every((file, i) => candidates[i + 1]?.includes(file));
           if (shared && !candidates[0]?.length) return prefixed.join(', ');

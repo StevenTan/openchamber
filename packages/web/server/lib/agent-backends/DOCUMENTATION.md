@@ -12,6 +12,8 @@ or `.bin`. The counter survives restarts and deletions.
 Forks share the files of inherited messages, even through session ID changes.
 Reverting or deleting messages releases their references. Only the last
 reference removes a file. Older logs retain their original paths.
+When a summary shortens several archive references, the first number can be
+a shared directory or a file ID. Resolution checks the registered paths.
 
 Editable failed patches live in `conversations/patch-drafts/`. The
 `patch_drafts` index records the owning session, path and whether the file
@@ -71,6 +73,7 @@ AGY sends the complete enabled skill catalog on first input and after
 compaction. The instruction journal keeps per-name hashes of descriptions
 and paths. Later inputs carry additions, replacements and removals. A rewind
 restores the earlier catalog state with the other instruction hashes.
+Legacy journal entries with a single digest require a full catalog on the next input.
 The ACP text blocks include blank lines between context and numbered input
 because the receiver concatenates them.
 

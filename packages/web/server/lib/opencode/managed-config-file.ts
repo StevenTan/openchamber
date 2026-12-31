@@ -93,7 +93,6 @@ export const createManagedConfigRuntime = ({
     }
   };
 
-  // Include reference files in the identity so two builds can run side by side.
   const publishSkill = async (name: string, files: Record<string, string>) => {
     const digest = createHash('sha256').update(JSON.stringify([name, files])).digest('hex').slice(0, 24);
     const root = path.join(builtinSkillsDir, digest);

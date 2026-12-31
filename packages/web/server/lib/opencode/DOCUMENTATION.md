@@ -29,7 +29,8 @@ request identity into the shared `ResolveMcpContext` contract used by tool servi
 permission policy and event delivery, and file activity capture for shared tools.
 `managed-config-file.ts` configures the shared tool catalog before registering
 plugins. `agent-tool-plugin.ts` materializes OpenCode policy plugins separately
-from MCP catalog configuration.
+from MCP catalog configuration. The directory for a built-in skill is keyed by
+its name and all its files, so different builds can publish their own references.
 
 Diagnostic logging for the timeline export (`proxy.js` error lines, the lifecycle journal, the local diagnostics route in `../server-frame/core-routes.js`) is described in `../diagnostics/DOCUMENTATION.md`.
 

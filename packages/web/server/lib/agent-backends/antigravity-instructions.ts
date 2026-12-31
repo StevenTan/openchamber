@@ -24,7 +24,6 @@ export function instructionUpdateForInput(db: SqliteConnection, entries: Instruc
     }
     const rows = skills.map(skill => [skill.name, skill.description, skill.path] as const);
     const current = Object.fromEntries(rows.map(row => [row[0], digest(JSON.stringify(row))]));
-    // Keep the existing string-valued journal. Legacy digests and checkpoint resets need a full catalog.
     hashes[key] = JSON.stringify(current);
     if (!prior?.startsWith('{')) {
       changes.push(`[${key}]\n${text}`);
