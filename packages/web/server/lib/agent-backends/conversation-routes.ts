@@ -26,7 +26,7 @@ const formCancel = z.object({ message: z.string().optional() });
 const runtimeRoot = '/api/conversation-runtime';
 
 type ConversationRequest = Request<unknown, { id: string; messageID: string; requestID: string; formID: string }>;
-type ConversationResponse = Exclude<Awaited<ReturnType<ConversationApi[Exclude<keyof ConversationApi, 'form' | 'finalReplyIDs' | 'toolFiles' | 'attachment'>]>>, void> | boolean | null | { id: string } | ConversationSkills | ConversationContext[];
+type ConversationResponse = Exclude<Awaited<ReturnType<NonNullable<ConversationApi[Exclude<keyof ConversationApi, 'form' | 'finalReplyIDs' | 'toolFiles' | 'attachment'>]>>>, void> | boolean | null | { id: string } | ConversationSkills | ConversationContext[];
 
 interface Options {
   transfer: ReturnType<typeof import('./conversation-transfer.js').createConversationTransfer>;
@@ -85,6 +85,8 @@ export function registerConversationRoutes(app: Application, express: Pick<Expre
   router.post(`${sessionRoot}/:id/view`, express.json({ limit: '1mb' }), handle(async (api, req) => { await api.view(req.params.id, z.object({ idle: z.number() }).parse(req.body).idle); return null; }));
   router.get(`${sessionRoot}/:id/message`, handle((api, req) => api.messages(req.params.id, page.parse(req.query))));
   router.get(`${sessionRoot}/:id/message/:messageID`, handle((api, req) => api.message(req.params.id, req.params.messageID)));
+  router.get(`${sessionRoot}/:id/message/:messageID/checkpoint`, handle(async (api, req) =>
+    api.checkpoint?.(req.params.id, req.params.messageID) ?? null));
   router.get(`${sessionRoot}/:id/inbox`, handle((api, req) => options.input.inbox(api, req.params.id)));
   router.delete(`${sessionRoot}/:id/inbox/:messageID`, handle(async (api, req) => { await options.input.cancel(api, req.params.id, req.params.messageID); return true; }));
   router.post(`${sessionRoot}/:id/model`, express.json({ limit: '1mb' }), handle(async (api, req) => { await api.model(req.params.id, model.parse(req.body)); return null; }));

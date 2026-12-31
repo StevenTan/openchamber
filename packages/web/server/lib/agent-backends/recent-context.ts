@@ -1,19 +1,46 @@
+import { createRequire } from 'node:module';
 import type { Part, SyntheticMessage } from '@openchamber/sdk/conversations/model';
+import type { CheckpointSpan } from '@openchamber/sdk/conversations/http';
 import type { ConversationStorage } from './conversation-storage.js';
 import { attachmentReference, createToolTimeline, excerpt } from './tool-history.js';
 import { isRecord, isString } from '../shared/object-guards.js';
 import type { StoredKey } from '../agent-command/src/session-memory.js';
 
-const RECENT_BYTES = 24_000 * 4;
-const PROGRESS_BYTES = 3_000 * 4;
+const RECENT_TOKENS = 24_000;
+const PROGRESS_TOKENS = 3_000;
 const REQUEST_PREVIEW_BYTES = 16 * 1024;
-const DIALOGUE_BYTES = 14_000 * 4;
-const REQUEST_BYTES = 2_000 * 4;
+const DIALOGUE_TOKENS = 14_000;
+const REQUEST_TOKENS = 2_000;
+const HISTORY_TOKENS = RECENT_TOKENS + DIALOGUE_TOKENS + REQUEST_TOKENS;
 const STORE_FIELD_BYTES = 512;
 type Archives = ConversationStorage['outputs'];
 
+const load = createRequire(import.meta.url);
+let encoding: typeof import('@openchamber/sdk/conversations/o200k') | undefined;
+function tokenizer() {
+  // SAFETY: The SDK exports the same o200k module for synchronous loading and the type import.
+  return encoding ??= load('@openchamber/sdk/conversations/o200k') as typeof import('@openchamber/sdk/conversations/o200k');
+}
+
+function escapeHistory(text: string) {
+  return text.replaceAll(']]>', ']]]]><![CDATA[>');
+}
+
+function rowCost(line: string) {
+  return tokenizer().countText(escapeHistory(line)) + 1;
+}
+
+export function recentBlock(text: string) {
+  return text ? `<recent-context>\n${historicalText(text)}\n</recent-context>` : '';
+}
+
+export function checkpointUsage(text: string, summary: string, recent: string, spans: CheckpointSpan[]) {
+  return tokenizer().measureCheckpoint(text, summary, spans.map(([section, start, length]) =>
+    ({ section, text: recent.slice(start, start + length) })));
+}
+
 function storedKeyLine({ key, bytes, description }: StoredKey) {
-  const fits = (value: string) => Buffer.byteLength(JSON.stringify(value).replaceAll('<', '\\u003c')) <= STORE_FIELD_BYTES;
+  const fits = (value: string) => Buffer.byteLength(escapeHistory(JSON.stringify(value).replaceAll('<', '\\u003c'))) <= STORE_FIELD_BYTES;
   return JSON.stringify({
     ...fits(key) ? { key } : { keyOmitted: true },
     bytes,
@@ -37,57 +64,60 @@ interface HistoryEntry {
   final(part: Part): boolean;
 }
 
-type TurnLine = { index: number; line: string; cost: number; priority: 0 | 1 | 2 | 3; brief?: string };
+type Section = CheckpointSpan[0];
+type TurnLine = { index: number; section: Section; line: string; cost: number; priority: 0 | 1 | 2 | 3; brief?: string };
 
-function progressLine(item: TurnLine, previewBytes = 768) {
-  if (item.brief) return { ...item, line: item.brief, cost: Buffer.byteLength(item.brief) + 1 };
-  if (!item.line.startsWith('[') || item.cost <= previewBytes) return item;
+function progressLine(item: TurnLine, budget?: number) {
+  if (item.brief) return { ...item, line: item.brief, cost: rowCost(item.brief) };
+  if (item.section === 'tool') return item;
   const split = item.line.indexOf('\n') + 1;
-  const line = item.line.slice(0, split) + excerpt(item.line.slice(split), previewBytes);
-  return { ...item, line, cost: Buffer.byteLength(line) + 1 };
+  const body = item.line.slice(split);
+  const previewBytes = budget === undefined ? 768 : Math.floor(Buffer.byteLength(body) * budget / item.cost);
+  const line = item.line.slice(0, split) + excerpt(body, previewBytes);
+  return { ...item, line, cost: rowCost(line) };
 }
 
 function createTurnWindow() {
   const newest: TurnLine[] = [];
-  const bucket = () => ({ items: new Array<TurnLine>(), bytes: 0 });
+  const bucket = () => ({ items: new Array<TurnLine>(), tokens: 0 });
   const groups = [bucket(), bucket(), bucket()] as const;
   let count = 0;
-  let bytes = 0;
+  let tokens = 0;
 
   function sample(item: TurnLine) {
-    if (item.priority === 3 || item.cost > PROGRESS_BYTES) return;
+    if (item.priority === 3 || item.cost > PROGRESS_TOKENS) return;
     const group = groups[item.priority];
     group.items.push(item);
-    group.bytes += item.cost;
-    if (group.bytes > PROGRESS_BYTES * 2) {
+    group.tokens += item.cost;
+    if (group.tokens > PROGRESS_TOKENS * 2) {
       group.items = group.items.filter((_, i, all) => i % 2 === 0 || i === all.length - 1);
-      group.bytes = group.items.reduce((sum, row) => sum + row.cost, 0);
+      group.tokens = group.items.reduce((sum, row) => sum + row.cost, 0);
     }
   }
 
-  function push(line: string, priority: TurnLine['priority'], brief?: string) {
-    const cost = Buffer.byteLength(line) + 1;
-    const raw = { index: count++, line, cost, priority, ...brief && { brief } };
-    const item = cost > RECENT_BYTES ? progressLine(raw) : raw;
-    bytes += item.cost;
-    if (bytes <= RECENT_BYTES) newest.push(item);
+  function push(section: Section, line: string, priority: TurnLine['priority'], brief?: string) {
+    const cost = rowCost(line);
+    const raw = { index: count++, section, line, cost, priority, ...brief && { brief } };
+    const item = cost > RECENT_TOKENS ? progressLine(raw) : raw;
+    tokens += item.cost;
+    if (tokens <= RECENT_TOKENS) newest.push(item);
     else sample(progressLine(item));
   }
 
   function select(budget: number, capacity: number) {
-    if (bytes <= budget) return newest;
-    if (count === 1 && bytes <= capacity && newest[0]?.line.startsWith('[assistant]')) return newest;
+    if (tokens <= budget) return newest;
+    if (count === 1 && tokens <= capacity && newest[0]?.section === 'assistant') return newest;
     const kept = new Map<number, TurnLine>();
     let remaining = budget;
     for (const item of newest) {
-      if (item.cost > remaining - PROGRESS_BYTES) break;
+      if (item.cost > remaining - PROGRESS_TOKENS) break;
       kept.set(item.index, item);
       remaining -= item.cost;
     }
     const outside = newest.slice(kept.size);
     const candidates = [...outside.filter(item => item.priority !== 3).map(item => progressLine(item)), ...groups.flatMap(group => group.items)];
     candidates.sort((a, b) => a.priority - b.priority || b.index - a.index);
-    let progress = Math.min(remaining, PROGRESS_BYTES);
+    let progress = Math.min(remaining, PROGRESS_TOKENS);
     for (const item of candidates) {
       if (item.cost > progress) continue;
       kept.set(item.index, item);
@@ -105,7 +135,7 @@ function createTurnWindow() {
     return [...kept.values()].sort((a, b) => a.index - b.index);
   }
 
-  return { push, select, get bytes() { return bytes; } };
+  return { push, select, get tokens() { return tokens; } };
 }
 
 export function createRecentContext(sessionID: string, files: Archives, userCount: number, stores: readonly StoredKey[] = []) {
@@ -121,13 +151,12 @@ export function createRecentContext(sessionID: string, files: Archives, userCoun
       '</stored-values>',
     ] : [],
   ].join('\n');
-  let remaining = RECENT_BYTES - Buffer.byteLength(header) - 1;
-  const lines: string[] = [];
+  let remaining = RECENT_TOKENS - tokenizer().countText(recentBlock(header));
+  const lines: { section: Section; line: string }[] = [];
   let layer: 'recent' | 'dialogue' | 'requests' = 'recent';
-  const keep = (line: string) => {
-    const cost = Buffer.byteLength(line) + 1;
+  const keep = (section: Section, line: string, cost = rowCost(line)) => {
     if (cost > remaining) return false;
-    lines.push(line);
+    lines.push({ section, line });
     remaining -= cost;
     return true;
   };
@@ -136,33 +165,33 @@ export function createRecentContext(sessionID: string, files: Archives, userCoun
   let turn: ReturnType<typeof createTurnWindow> | undefined = createTurnWindow();
   let original: { index: number; line: string; extra: number } | undefined;
 
-  function retain(line: string, request: boolean) {
-    if (keep(line)) return true;
+  function retain(section: Section, line: string, request: boolean, cost = rowCost(line)) {
+    if (keep(section, line, cost)) return true;
     if (layer === 'recent') {
       layer = 'dialogue';
-      remaining += DIALOGUE_BYTES;
-      if (keep(line)) return true;
+      remaining += DIALOGUE_TOKENS;
+      if (keep(section, line, cost)) return true;
     }
     if (layer === 'dialogue') {
       layer = 'requests';
-      remaining += REQUEST_BYTES;
-      return !request || keep(line);
+      remaining += REQUEST_TOKENS;
+      return !request || keep(section, line, cost);
     }
     return false;
   }
 
-  const available = () => remaining + (layer === 'recent' ? DIALOGUE_BYTES : 0) + (layer !== 'requests' ? REQUEST_BYTES : 0);
+  const available = () => remaining + (layer === 'recent' ? DIALOGUE_TOKENS : 0) + (layer !== 'requests' ? REQUEST_TOKENS : 0);
 
-  function finishTurn(request: string, full = request) {
+  function finishTurn(requestCost = 0, shortened = false) {
     if (!turn) return;
-    const room = remaining - (request ? Buffer.byteLength(request) + 1 : 0);
+    const room = remaining - requestCost;
     const items = turn.select(Math.max(0, room), remaining);
-    const reduced = turn.bytes > room || request !== full;
-    for (const item of items) keep(item.line);
+    const reduced = turn.tokens > room || shortened;
+    for (const item of items) keep(item.section, item.line, item.cost);
     turn = undefined;
     if (reduced) {
       layer = 'dialogue';
-      remaining += DIALOGUE_BYTES;
+      remaining += DIALOGUE_TOKENS;
     }
   }
 
@@ -174,20 +203,21 @@ export function createRecentContext(sessionID: string, files: Archives, userCoun
       if (kind && message.text) {
         const line = `[context: ${kind}]\n${message.text}`;
         if (turn) {
-          turn.push(line, 0);
+          turn.push('other', line, 0);
           return true;
         }
-        if (Buffer.byteLength(line) + 1 <= available()) return retain(line, true);
+        const cost = rowCost(line);
+        if (cost <= available()) return retain('other', line, true, cost);
         const budget = Math.min(1024, available() - 80);
-        if (budget > 1) retain(`[context: ${kind}, see session.messages]\n${excerpt(message.text, budget)}`, true);
+        if (budget > 1) retain('other', `[context: ${kind}, see session.messages]\n${excerpt(message.text, budget)}`, true);
         return true;
       }
       if (layer === 'recent' && !(message.origin === 'host' && message.text === '/compact') && message.text) {
         const line = `[context: ${message.origin}]\n${message.text}`;
-        if (turn) turn.push(line, 2);
-        else if (!keep(line)) {
+        if (turn) turn.push('other', line, 2);
+        else if (!keep('other', line)) {
           layer = 'dialogue';
-          remaining += DIALOGUE_BYTES;
+          remaining += DIALOGUE_TOKENS;
         }
       }
       return true;
@@ -217,67 +247,85 @@ export function createRecentContext(sessionID: string, files: Archives, userCoun
           const outcome = entry.status === 'running' || entry.status === 'failed' || entry.childIssues?.length || entry.finished?.length;
           const described = part.state.input.summary || part.state.input.toolSummary;
           const line = JSON.stringify(entry);
-          const brief = entry.error && Buffer.byteLength(line) > PROGRESS_BYTES
+          const brief = entry.error && rowCost(line) > PROGRESS_TOKENS
             ? JSON.stringify({ ...entry, error: excerpt(entry.error) }) : undefined;
-          turn.push(line, outcome ? 0 : change || entry.images?.length ? 1 : described ? 2 : 3, brief);
+          turn.push('tool', line, outcome ? 0 : change || entry.images?.length ? 1 : described ? 2 : 3, brief);
           continue;
         }
-        if (keep(JSON.stringify(entry))) continue;
+        if (keep('tool', JSON.stringify(entry))) continue;
       } else if (part.type === 'text') {
         const text = part.text;
         if (!text) continue;
         if (user) { body.push(text); continue; }
         if (turn) {
-          turn.push('[assistant]\n' + text, 2);
+          turn.push('assistant', '[assistant]\n' + text, 2);
           continue;
         }
-        if (layer === 'recent' && keep('[assistant]\n' + text)) continue;
+        if (layer === 'recent' && keep('assistant', '[assistant]\n' + text)) continue;
         if (message.final(part)) body.push(text);
       } else continue;
       if (layer === 'recent') {
         layer = 'dialogue';
-        remaining += DIALOGUE_BYTES;
+        remaining += DIALOGUE_TOKENS;
       }
       break;
     }
     if (!body.length) {
-      if (user) finishTurn('');
+      if (user) finishTurn();
       return true;
     }
     const text = body.reverse().map(item => isString(item) ? item : item.reference).join('\n');
     let line = user ? `[user ${userNumber}]\n${text}` : '[assistant]\n' + excerpt(text, 768);
+    let cost = rowCost(line);
     if (user && turn) {
       const full = line;
+      const fullCost = cost;
       const refs = body.flatMap(item => isString(item) ? [] : [item.reference]);
       const input = body.filter(isString).join('\n');
-      if (Buffer.byteLength(input) > REQUEST_PREVIEW_BYTES && Buffer.byteLength(full) + 1 + turn.bytes > remaining) {
+      if (Buffer.byteLength(input) > REQUEST_PREVIEW_BYTES && fullCost + turn.tokens > remaining) {
         line = [`[user ${userNumber}]`, excerpt(input, REQUEST_PREVIEW_BYTES), ...refs].join('\n');
+        cost = rowCost(line);
       }
-      finishTurn(line, full);
-      if (line !== full && Buffer.byteLength(full) <= RECENT_BYTES + DIALOGUE_BYTES + REQUEST_BYTES) {
-        original = { index: lines.length, line: full, extra: Buffer.byteLength(full) - Buffer.byteLength(line) };
+      finishTurn(cost, line !== full);
+      if (line !== full && fullCost <= HISTORY_TOKENS) {
+        original = { index: lines.length, line: full, extra: fullCost - cost };
       }
     }
-    if (user && Buffer.byteLength(line) + 1 > available()) {
+    if (user && cost > available()) {
       const refs = body.flatMap(item => isString(item) ? [] : [item.reference]).join('\n');
-      const budget = Math.min(1024, available() - Buffer.byteLength(refs) - 80);
+      const budget = Math.min(1024, available() - rowCost(refs) - 80);
       const preview = budget >= 2 ? excerpt(body.filter(isString).join('\n'), budget) : '';
       line = [`[user ${userNumber}]`, preview || '[see session.messages]', refs].filter(Boolean).join('\n');
+      cost = rowCost(line);
     }
-    return retain(line, user);
+    return retain(message.role, line, user, cost);
   }
 
   return {
     add,
     get layer() { return layer; },
-    text() {
-      finishTurn('');
-      if (original && original.extra <= available()) lines[original.index] = original.line;
-      return lines.length ? header + '\n' + lines.toReversed().join('\n') : stores.length ? header : '';
+    text(spans?: CheckpointSpan[]) {
+      finishTurn();
+      if (original && original.extra <= available()) lines[original.index] = { section: 'user', line: original.line };
+      if (!lines.length && !stores.length) return '';
+      const ordered = lines.toReversed();
+      let text = [header, ...ordered.map(item => item.line)].join('\n');
+      while (ordered.length && tokenizer().countText(recentBlock(text)) > HISTORY_TOKENS) {
+        ordered.shift();
+        text = [header, ...ordered.map(item => item.line)].join('\n');
+      }
+      if (!spans) return text;
+      spans.push(['other', 0, header.length]);
+      let start = header.length + 1;
+      for (const { section, line } of ordered) {
+        spans.push([section, start, line.length]);
+        start += line.length + 1;
+      }
+      return text;
     },
   };
 }
 
 export function historicalText(value: string) {
-  return '<![CDATA[' + value.replaceAll(']]>', ']]]]><![CDATA[>') + ']]>';
+  return '<![CDATA[' + escapeHistory(value) + ']]>';
 }

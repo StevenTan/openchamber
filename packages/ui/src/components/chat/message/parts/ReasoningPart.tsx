@@ -92,6 +92,7 @@ type ReasoningTimelineBlockProps = {
         collapseLabel: string;
         markdownVariant: MarkdownVariant;
         maxHeightClassName: string;
+        renderBody?: (summary: React.ReactNode) => React.ReactNode;
     };
 };
 
@@ -327,7 +328,7 @@ export const ReasoningTimelineBlock: React.FC<ReasoningTimelineBlockProps> = ({
         };
     }, []);
 
-    if (!isStreaming && isInvisibleText(text)) {
+    if (!isStreaming && !presentation?.renderBody && isInvisibleText(text)) {
         return null;
     }
 
@@ -439,7 +440,7 @@ export const ReasoningTimelineBlock: React.FC<ReasoningTimelineBlockProps> = ({
                             transition: 'opacity 180ms ease-out, transform 180ms ease-out',
                         }}
                     >
-                        <ScrollableOverlay
+                        {presentation?.renderBody ? presentation.renderBody(reasoningBody) : <ScrollableOverlay
                             ref={scrollBoxRef}
                             as="div"
                             outerClassName={presentation?.maxHeightClassName ?? 'max-h-80'}
@@ -453,7 +454,7 @@ export const ReasoningTimelineBlock: React.FC<ReasoningTimelineBlockProps> = ({
                             onScroll={handleBoxScroll}
                         >
                             <div>{reasoningBody}</div>
-                        </ScrollableOverlay>
+                        </ScrollableOverlay>}
                     </BlockBody>
                 </div>
             ) : null}

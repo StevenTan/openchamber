@@ -1,6 +1,7 @@
 import type { ConversationApi } from './conversation-contract.js';
+import type { CheckpointSpan } from '@openchamber/sdk/conversations/http';
 import type { ConversationStorage } from './conversation-storage.js';
-import { createRecentContext, historicalText } from './recent-context.js';
+import { checkpointUsage, createRecentContext, recentBlock } from './recent-context.js';
 import type { StoredKey } from '../agent-command/src/session-memory.js';
 
 export async function openCodeCheckpoint(api: Pick<ConversationApi, 'messages'>, files: ConversationStorage['outputs'],
@@ -27,6 +28,8 @@ export async function openCodeCheckpoint(api: Pick<ConversationApi, 'messages'>,
     cursor = page.cursor.next;
   } while (cursor);
   if (!started) throw new Error('OpenCode compaction boundary not found');
-  const text = recent.text();
-  return text ? `<recent-context>\n${historicalText(text)}\n</recent-context>` : '';
+  const spans: CheckpointSpan[] = [];
+  const body = recent.text(spans);
+  const text = recentBlock(body);
+  return { text, spans, counts: checkpointUsage(text, '', body, spans) };
 }

@@ -19,6 +19,8 @@ import type { createManagedSessionKnowledgeRuntime } from '../session-knowledge/
 import { createBackendRegistry } from './registry.js';
 import { createOpenCodeAdapter } from './opencode-adapter.js';
 import { openCodeCheckpoint } from './opencode-checkpoint.js';
+import { openCodeSummaryBlock } from '@openchamber/sdk/conversations/opencode';
+import { checkpointUsage } from './recent-context.js';
 import { createAntigravityAdapter } from './antigravity-adapter.js';
 import type { BackendID } from './contracts.js';
 import express from 'express';
@@ -167,16 +169,17 @@ export function createAgentBackendHost(options: Options) {
       app.post('/api/openchamber/agent-tool/compaction-summary', express.json({ limit: '1mb' }), async (req, res) => {
         if (!options.tools().authorizeRequest(req)) return res.status(401).json({ error: 'Unauthorized' });
         const { sessionID, summary } = z.object({ sessionID: z.string().min(1), summary: z.string() }).parse(req.body);
-        return res.json({ summary: storage.outputs.checkSummary(sessionID, summary) });
+        const checked = storage.outputs.checkSummary(sessionID, summary);
+        return res.json({ summary: checked, counts: checkpointUsage(openCodeSummaryBlock(checked), checked, '', []) });
       });
       app.post('/api/openchamber/agent-tool/compaction-history', express.json({ limit: '16kb' }), async (req, res) => {
         if (!options.tools().authorizeRequest(req)) return res.status(401).json({ error: 'Unauthorized' });
         const input = z.object({ sessionID: z.string().min(1), through: z.string().min(1), userCount: z.number().int().nonnegative() }).parse(req.body);
         const api = catalog.adapters.opencode.conversations({ fetch: conversationFetch });
         const stores = await options.tools().recentStores(input.sessionID);
-        const text = await openCodeCheckpoint(api, storage.outputs, input.sessionID, input.through, input.userCount + storage.importedUsers(input.sessionID), stores);
+        const checkpoint = await openCodeCheckpoint(api, storage.outputs, input.sessionID, input.through, input.userCount + storage.importedUsers(input.sessionID), stores);
         const prompt = await readFile(new URL('./antigravity-compaction-prompt.txt', import.meta.url), 'utf8');
-        return res.json({ text, prompt: prompt.trim() });
+        return res.json({ ...checkpoint, prompt: prompt.trim() });
       });
     },
     registerRoutes(app: Application, imageGrants: Omit<Parameters<typeof registerMarkdownImageGrantRoutes>[1], 'backendRegistry'>) {

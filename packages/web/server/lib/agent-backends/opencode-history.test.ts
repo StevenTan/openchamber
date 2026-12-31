@@ -1,9 +1,10 @@
 import { test } from 'node:test';
+import { countText } from '@openchamber/sdk/conversations/o200k';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import type { MessageRecord } from '@openchamber/sdk/conversations/http';
+import type { CheckpointSpan, MessageRecord } from '@openchamber/sdk/conversations/http';
 import type { JsonValue, ToolPart } from '@openchamber/sdk/conversations/model';
 import { createConversationStorage } from './conversation-storage.js';
 import { createConversationRuntime } from './conversation-runtime.js';
@@ -64,12 +65,12 @@ test('OpenCode rebuilds numbered history through the compacted message and archi
       { ...owner, id: 'end', type: 'text', text: 'finished' },
     ],
   };
-  const read = () => openCodeCheckpoint({
+  const read = async () => (await openCodeCheckpoint({
     async messages(_, { cursor }) {
       return cursor ? { items: [answer, request], cursor: {} }
         : { items: [user('pending', 'queued'), user('latest', 'follow-up')], cursor: { next: 'older' } };
     },
-  }, storage.outputs, sessionID, 'latest', 125);
+  }, storage.outputs, sessionID, 'latest', 125)).text;
   const text = await read();
   assert.match(text, /\[user 124\]\nfirst \]\]\]\]><!\[CDATA\[> request\n\[image: \d+\/\d+.png\]/);
   assert.match(text, /working[\s\S]*exec_command[\s\S]*finished\n\[user 125\]\nfollow-up/);
@@ -81,15 +82,21 @@ test('OpenCode rebuilds numbered history through the compacted message and archi
   assert.equal(await read(), text);
   const large = user('large', 'start' + '🌏'.repeat(42000) + 'end');
   large.parts.push({ sessionID, messageID: 'large', id: 'doc', type: 'file', mime: 'text/plain', url: 'file:///tmp/data.txt' });
-  const overflow = await openCodeCheckpoint({
+  const { text: overflow } = await openCodeCheckpoint({
     async messages() { return { items: [user('last', 'latest'), large, request], cursor: {} }; },
   }, storage.outputs, sessionID, 'last', 3);
   assert.match(overflow, /\[user 1\][\s\S]*\[user 2\]\nstart🌏+…\[\d+ bytes omitted\]…🌏+end\n.*data.txt.*\n\[user 3\]\nlatest/u);
-  assert.ok(Buffer.byteLength(overflow) < 160000);
+  assert.ok(countText(overflow) <= 40_000);
+  const stores = Array.from({ length: 20 }, (_, i) => ({ key: i + ']]>'.repeat(169), description: ']]>'.repeat(170), bytes: 2 }));
+  const escaped = await openCodeCheckpoint({
+    async messages() { return { items: [user('last', 'latest')], cursor: {} }; },
+  }, storage.outputs, sessionID, 'last', 1, stores);
+  assert.ok(escaped.counts.total <= 40_000);
+  assert.match(escaped.text, /\[user 1\]\nlatest/);
   const context = (text: string, metadata: Record<string, JsonValue>): MessageRecord => ({
     info: { sessionID, id: text, role: 'synthetic', origin: 'host', text, metadata, time: { created: 1 } }, parts: [],
   });
-  const older = await openCodeCheckpoint({
+  const { text: older } = await openCodeCheckpoint({
     async messages() {
       return { items: [user('last', 'z'.repeat(153000)), context('hidden', {}), context('option', { source: 'openchamber-async-question' }),
         request, context('quote', { openchamberContext: { kind: 'chat-quote' } })], cursor: {} };
@@ -112,16 +119,22 @@ test('both checkpoints preserve the request, earlier work and prior dialogue as 
   const records = [message('old', 'user', 'original constraint'), message('answer', 'assistant', 'previous decision')];
   const read = async () => {
     storage.saveMessages(records, 0);
-    const agy = storage.session(sessionID, db => recentAntigravityContext(db, sessionID, storage.outputs));
-    const opencode = await openCodeCheckpoint({
+    const spans: CheckpointSpan[] = [];
+    const agy = storage.session(sessionID, db => recentAntigravityContext(db, sessionID, storage.outputs, undefined, [], spans));
+    const { text: opencode, spans: native, counts } = await openCodeCheckpoint({
       async messages() { return { items: records.toReversed(), cursor: {} }; },
     }, storage.outputs, sessionID, 'work', 2);
-    assert.ok(Buffer.byteLength(agy) <= 160_000);
+    assert.deepEqual(spans, native);
+    assert.deepEqual(spans.slice(0, 4).map(([section]) => section), ['other', 'user', 'assistant', 'user']);
+    assert.ok(spans.some(([section]) => section === 'tool'));
+    assert.equal(spans.map(([, start, length]) => agy.slice(start, start + length)).join('\n'), agy);
+    assert.equal(counts.total, countText(opencode));
+    assert.ok(counts.total <= 40_000);
     assert.equal(opencode, '<recent-context>\n<![CDATA[' + agy + ']]>\n</recent-context>');
     return agy;
   };
   const progress = Array.from({ length: 180 }, (_, i) => message('step' + i, 'assistant', 'p'.repeat(1200)));
-  const sampled = await openCodeCheckpoint({ async messages() { return { items: progress, cursor: {} }; } },
+  const { text: sampled } = await openCodeCheckpoint({ async messages() { return { items: progress, cursor: {} }; } },
     storage.outputs, sessionID, 'step0', 0);
   assert.match(sampled, /p{384}…\[432 bytes omitted\]…p{384}/);
   assert.doesNotMatch(sampled, /…\[1200 bytes omitted\]/);
@@ -168,7 +181,7 @@ test('long answers to async questions and the latest reply survive the recent hi
     { info: { sessionID, role: 'user', id: 'request', time: { created: 1 } },
       parts: [{ sessionID, messageID: 'request', id: 'text', type: 'text', text: 'hi' }] },
   ];
-  const read = () => openCodeCheckpoint({ async messages() { return { items, cursor: {} }; } }, storage.outputs, sessionID, 'reply', 1);
+  const read = async () => (await openCodeCheckpoint({ async messages() { return { items, cursor: {} }; } }, storage.outputs, sessionID, 'reply', 1)).text;
   const history = await read();
   assert.ok(history.includes('[user 1]\nhi\n[context: answer]\noption'));
   assert.ok(history.includes('confirmed\n[assistant]\n' + reply));
@@ -179,7 +192,7 @@ test('long answers to async questions and the latest reply survive the recent hi
   }
   const crowded = await read();
   assert.ok(crowded.includes('confirmed') && crowded.includes('work'));
-  assert.ok(crowded.includes('[assistant]\n' + 'r'.repeat(40_000)) && Buffer.byteLength(crowded) <= 96_100);
+  assert.ok(crowded.includes('[assistant]\n' + 'r'.repeat(40_000)) && countText(crowded) <= 24_000);
 });
 
 test('checkpoints keep the latest command outcome, mixed work and recoverable script previews', async t => {
@@ -216,7 +229,7 @@ test('checkpoints keep the latest command outcome, mixed work and recoverable sc
   script('again', 'again', 'exec_command');
   script('failed', 'failed', 'write_stdin', '', 2);
   script('latest', 'latest', 'exec_command');
-  const result = await openCodeCheckpoint({ async messages() { return { items: messages, cursor: {} }; } },
+  const { text: result } = await openCodeCheckpoint({ async messages() { return { items: messages, cursor: {} }; } },
     storage.outputs, sessionID, 'latest', 1);
   const entries = result.split(']]>')[0]?.split('\n').filter(line => line.startsWith('{"tool":')).map(line => JSON.parse(line)) ?? [];
   assert.deepEqual(entries.slice(12).map(row => row.input.summary), ['start', 'page', 'input', 'mixed', 'end', 'again', 'failed', 'latest']);

@@ -3,7 +3,7 @@ import type { SpaceMark } from '@/lib/spaces/spaces-store';
 import type { Agent } from './catalog';
 import type { FormValue } from './requests';
 import type { Message, Metadata, ModelSelection, Part, Session, SyntheticMessage, UserMessage } from './model';
-import type { MessagePage, ProviderCatalog, SessionPage as ConversationPage } from '@openchamber/sdk/conversations/http';
+import type { CheckpointDetails, MessagePage, ProviderCatalog, SessionPage as ConversationPage } from '@openchamber/sdk/conversations/http';
 
 export type SessionPage = ConversationPage & {
   spaces?: SpaceMark[];
@@ -55,6 +55,7 @@ export interface ConversationClient {
   viewSession(id: string, idle: number, directory?: string | null): Promise<void>;
   getSessionMessages(id: string, options?: { limit?: number; cursor?: string; order?: 'asc' | 'desc'; partShells?: boolean }, directory?: string | null): Promise<MessagePage>;
   getSessionMessage(id: string, messageID: string, directory?: string | null): Promise<{ info: Message; parts: Part[] }>;
+  getCheckpoint?(id: string, messageID: string, directory?: string | null): Promise<CheckpointDetails | null>;
   getToolContentMessage(id: string, messageID: string, directory: string): Promise<{ info: Message; parts: Part[] }>;
   getSessionInbox(id: string, directory?: string | null): Promise<readonly PendingInboxMessage[]>;
   cancelSessionInbox(id: string, messageID: string, directory?: string | null): Promise<void>;

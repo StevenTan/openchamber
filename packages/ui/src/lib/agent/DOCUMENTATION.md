@@ -9,7 +9,10 @@ registers the application's backend factories. Managed clients share the host's
 conversation HTTP API for creation, history, sends, selection and interruption.
 The host selects the recorded owner and returns the shared conversation model,
 including the combined session list and model catalogs. VS Code uses the direct
-OpenCode SDK client. Managed backends share the host's normalized live event
+OpenCode SDK client. Checkpoint details use the owning session's client and
+load separately from the message page. The direct client projects OpenCode
+checkpoints through the same SDK helper as the host.
+Managed backends share the host's normalized live event
 stream. Pending permission and form lists use `/api/conversation-requests`, and
 replies and cancellation use `/api/conversations/:id`. The host aggregates the
 directory's pending cards and dispatches replies to their owner. Sync owns

@@ -1,5 +1,6 @@
 import type { ConversationClient, ProviderCatalog } from './client'
-import type { ConversationContext, ConversationPrompt, ConversationSkills, CreateConversation } from '@openchamber/sdk/conversations/http'
+import { z } from 'zod'
+import { checkpointSpans, checkpointTokens, type ConversationContext, type ConversationPrompt, type ConversationSkills, type CreateConversation } from '@openchamber/sdk/conversations/http'
 import type { ModelSelection } from './model'
 import type { Agent, Provider } from './catalog'
 import type { AgentRuntime } from './runtime'
@@ -19,6 +20,15 @@ import { readMessageThroughAncestors } from '../opencode/message-ownership'
 import type { FormRequest, PermissionRequest, FormValue } from './requests'
 
 const root = '/api/conversations'
+const checkpointSchema = z.object({
+  items: z.array(z.union([
+    z.object({ role: z.string(), text: z.string(), spans: checkpointSpans.optional(), tokens: checkpointTokens.optional() }),
+    z.object({ role: z.string(), encryptedBytes: z.number().int().nonnegative() }),
+  ])).min(1),
+  pending: z.boolean().optional(),
+  partial: z.boolean().optional(),
+  reconstructed: z.boolean().optional(),
+}).nullable()
 const catalogRoot = '/api/conversation-catalog'
 const runtimeRoot = '/api/conversation-runtime'
 type RuntimeClient = Pick<AgentRuntime, 'listPendingForms' | 'listPendingPermissions' | 'getLocation' | 'getConfiguration' | 'listProjects' | 'getVcs' | 'getActiveSessionStatuses' | 'getFilesystemHome'>
@@ -90,6 +100,8 @@ export function createConversationHttpClient(backendID: string, runtime: Pick<Ag
     viewSession: async (id, idle, directory) => { await request(sessionPath(id, '/view'), directoryOf(directory), 'POST', { idle }) },
     getSessionMessages: (id, options, directory) => request(sessionPath(id, '/message'), directoryOf(directory), 'GET', undefined, options),
     getSessionMessage: (id, messageID, directory) => request(sessionPath(id, `/message/${encodeURIComponent(messageID)}`), directoryOf(directory)),
+    getCheckpoint: async (id, messageID, directory) => checkpointSchema.parse(
+      await request(sessionPath(id, `/message/${encodeURIComponent(messageID)}/checkpoint`), directoryOf(directory))),
     async getToolContentMessage(id, messageID, directory) {
       const key = getRuntimeKey()
       const result = await readMessageThroughAncestors(id, {

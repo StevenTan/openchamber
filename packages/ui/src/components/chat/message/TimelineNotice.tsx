@@ -31,6 +31,7 @@ import { cn } from '@/lib/utils';
 import { readAsyncQuestionAnswer } from '@/lib/opencode/async-question';
 import { SimpleMarkdownRenderer } from '../MarkdownRenderer';
 import { readSubagentTask } from '../lib/timelineRoles';
+import { CheckpointPanel } from './CheckpointPanel';
 
 const NoticeRow: React.FC<{ children: React.ReactNode; spacingClassName?: string }> = ({ children, spacingClassName = 'pb-2' }) => (
     <div className={cn('w-full', spacingClassName)}>
@@ -106,15 +107,16 @@ const CompactionNotice: React.FC<{ message: Extract<Message, { role: 'compaction
                     collapseLabel: t('chat.compaction.hideSummary'),
                     markdownVariant: 'assistant',
                     maxHeightClassName: 'max-h-[60vh]',
+                    ...message.status === 'completed' && {
+                        renderBody: (body: React.ReactNode) => (
+                            <CheckpointPanel key={`${message.sessionID}:${message.id}`} message={message}>{body}</CheckpointPanel>
+                        ),
+                    },
                 }}
             />
-            {!running && !summary ? (
+            {failed && !summary ? (
                 <div className="flex items-center gap-1.5 py-1.5 ps-px typography-meta" style={{ color: 'var(--tools-description)' }}>
-                    <Icon
-                        name={failed ? 'error-warning' : 'scissors'}
-                        className={cn('h-3.5 w-3.5 shrink-0', failed && 'text-[var(--status-error)]')}
-                        style={failed ? undefined : { color: 'var(--tools-icon)' }}
-                    />
+                    <Icon name="error-warning" className="h-3.5 w-3.5 shrink-0 text-[var(--status-error)]" />
                     <span>{title}</span>
                     {retry ? (
                         <Button type="button" size="sm" variant="outline" disabled={retrying} onClick={retrySummary}>

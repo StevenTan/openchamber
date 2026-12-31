@@ -14,6 +14,11 @@ const synthetic = (description: string | undefined, metadata?: Metadata, text = 
   return message
 }
 
+test("a transfer checkpoint belongs to the transfer card, not a second plugin notice", () => {
+  expect(readSessionNotice(synthetic("Conversation transfer", { transferCheckpoint: true }))).toBeUndefined()
+  expect(readSessionNotice(synthetic("Conversation transfer"))?.kind).toBe("plugin")
+})
+
 const instructionsUpdate = (sources: string[], text = "updated"): Message => ({
   id: "msg_2",
   sessionID: "ses_1",

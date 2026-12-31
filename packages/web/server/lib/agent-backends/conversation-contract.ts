@@ -1,6 +1,6 @@
 import type { Agent, Provider } from '@openchamber/sdk/conversations/catalog';
 import type { Session, ModelSelection, SessionStatus } from '@openchamber/sdk/conversations/model';
-import type { CreateConversation, MessageListOptions, MessagePage, MessageRecord, ProviderCatalog, SessionListOptions, SessionPage } from '@openchamber/sdk/conversations/http';
+import type { CheckpointDetails, CreateConversation, MessageListOptions, MessagePage, MessageRecord, ProviderCatalog, SessionListOptions, SessionPage } from '@openchamber/sdk/conversations/http';
 import type { FormField, FormRequest, FormValue, PermissionRequest } from '@openchamber/sdk/conversations/requests';
 import type { ConversationConfiguration } from '@openchamber/sdk/conversations/http';
 import type { ConversationDeliveryApi } from './conversation-delivery.js';
@@ -20,6 +20,7 @@ export interface ConversationForms {
 }
 
 export interface ConversationApi extends ConversationDeliveryApi {
+  checkpoint?(id: string, messageID: string): Promise<CheckpointDetails | null>;
   create(input: CreateConversation & { parentID?: string; permissions?: Session['permissions'] }): Promise<Session>;
   list(input: SessionListOptions): Promise<SessionPage>;
   get(id: string, options?: { signal: AbortSignal }): Promise<Session>;

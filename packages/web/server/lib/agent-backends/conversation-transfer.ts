@@ -2,7 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { SessionID } from '@opencode/schema/session-id';
 import fs from 'node:fs/promises';
 import { z } from 'zod';
-import type { MessageRecord } from '@openchamber/sdk/conversations/http';
+import type { CheckpointSpan, MessageRecord } from '@openchamber/sdk/conversations/http';
+import { checkpointUsage } from './recent-context.js';
 import type { CompactionMessage, Session } from '@openchamber/sdk/conversations/model';
 import { isRecord, isString } from '../shared/object-guards.js';
 import { createMessageId } from '../dispatch-results/runtime.js';
@@ -81,16 +82,20 @@ export function createConversationTransfer({ registry, storage, history, summari
       const instruction = context ? request.replace('</openchamber_compaction>', () => context + '\n</openchamber_compaction>') : request;
       const summary = storage.outputs.checkSummary(target.id, (await summarize(source, instruction.trim())).trim());
       if (!summary) throw new Error('The source model returned an empty summary');
-      const completed: CompactionMessage = { ...info, status: 'completed', summary, metadata: { transferredFrom: adapter.id } };
+      const spans: CheckpointSpan[] = [];
       if (!storage.messageInfo(target.id, info.id)) return;
-      storage.session(target.id, db => {
-        const recent = recentAntigravityContext(db, target.id, storage.outputs, undefined, storage.memory.list(target.id, 20));
+      return storage.session(target.id, db => {
+        const recent = recentAntigravityContext(db, target.id, storage.outputs, undefined, storage.memory.list(target.id, 20), spans);
+        const text = checkpointText(summary, recent);
+        const completed: CompactionMessage = { ...info, status: 'completed', summary, metadata: {
+          transferredFrom: adapter.id, openchamberHistorySpans: spans, openchamberHistoryO200k: checkpointUsage(text, summary, recent, spans),
+        } };
         db.transaction(() => {
-          history.stageContext(target.id, { origin: 'host', text: checkpointText(summary, recent), description: 'Conversation transfer', metadata: { transferCheckpoint: true } });
+          history.stageContext(target.id, { origin: 'host', text, description: 'Conversation transfer', metadata: { transferCheckpoint: true } });
           save(completed);
         });
+        return completed;
       });
-      return completed;
     };
     void run().catch(error => {
       if (!storage.messageInfo(target.id, info.id)) return;

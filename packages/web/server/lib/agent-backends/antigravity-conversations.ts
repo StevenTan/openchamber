@@ -66,6 +66,7 @@ export function createAntigravityConversations(backend: ReturnType<typeof create
     finalReplyIDs: backend.finalReplyIDs,
     toolFiles: backend.toolFiles,
     attachment: backend.attachment,
+    checkpoint: backend.checkpoint,
     messages: (id, input) => backend.messages(id, input),
     async message(id, messageID) {
       const message = await backend.message(id, messageID);

@@ -99,6 +99,19 @@ layered history commit together. The next input consumes it. Transfer itself sta
 Another transfer before that input includes the pending checkpoint in the
 summary request.
 
+`GET /api/conversations/:id/message/:messageID/checkpoint` returns the readable
+checkpoint items in order, or null when the payload is unavailable. A transfer
+reads the matching synthetic input or the staged input before first send.
+Antigravity reads the checkpoint step for that native input and checks the
+summary. OpenCode projects its replacement window and marks reconstructed
+summary blocks. Encrypted parts contribute a byte count only.
+
+The shared history builder indexes the final chronological entries after
+sampling, truncation and restoration. The compaction or transfer notice owns
+`metadata.openchamberHistorySpans`. The bundled OpenCode runner persists it
+with the replacement window even if summary generation fails. These offsets
+stay outside model input and do not count against the history budget.
+
 Sequence zero holds the read-only transcript and the transfer notice before
 the target's native turns. Each copy owns its message IDs, diffs and Code Mode
 store. Archive references keep shared files alive until their last owner is
@@ -152,11 +165,20 @@ The seven-section summary merges prior decisions with newer evidence. It
 preserves goals, constraints, verified milestones, rationale and the point
 reached even when a request spans several checkpoints. It quotes wording
 when precision matters and cites explicit user numbers for retrieval.
+Binding constraints and the reasons for confirmed decisions survive topic
+changes. Corrections replace superseded details. Findings retain their scope,
+evidence and source references. Open issues retain failed attempts, outcomes
+and remaining checks, with hypotheses kept separate from verified causes.
 It retains hard-to-recover facts, Git state and up to 15 relevant paths.
 The checkpoint describes earlier conversation
 as history. The internal continuation resumes the unfinished request without
 announcing the summary process or suggesting a change of agent.
-The history budget uses four UTF-8 bytes per token. Unused space carries
+OpenCode, Antigravity and transfers share a 40,000-token history budget.
+`gpt-tokenizer` counts escaped rows with `o200k_base` and checks the complete
+`<recent-context>` block, including its header and wrappers, before saving
+section offsets. Checkpoint metadata stores the readable text counts so
+opening a card does not require tokenizing the same history again.
+Unused space carries
 over to the next older layer. In all three layers, `[user N]` matches
 `session.messages` with `messageNumber: N`. Numbers count user messages from
 the start of the retained session, including attachment-only messages and
@@ -216,7 +238,7 @@ chronological order. These records share the user's turn number.
   512 bytes per end alongside the attachment references. Use `session.messages`
   to read the complete text by number.
 
-The 160,000-byte history budget excludes the summary. The archive
+The history budget excludes the summary. The archive
 root appears once. Successful tool output, reasoning and attachment bytes
 stay out of the history block. Compaction archives missing inputs and inline attachments from
 older records on demand. For managed calls without an original log, a

@@ -1,5 +1,27 @@
+import { z } from 'zod';
+import { parseMetadata } from './metadata.js';
 import type { Model, Provider } from './catalog.js';
 import type { Message, Metadata, ModelSelection, Part, Session, InputOrigin } from './model.js';
+
+export const checkpointSpans = z.array(z.tuple([
+  z.enum(['user', 'assistant', 'tool', 'other']), z.number().int().nonnegative(), z.number().int().positive(),
+]));
+export type CheckpointSpan = z.infer<typeof checkpointSpans>[number];
+const count = z.number().int().nonnegative();
+export const checkpointTokens = z.object({ summary: count, user: count, assistant: count, tool: count, total: count });
+export type CheckpointTokens = z.infer<typeof checkpointTokens>;
+type CheckpointIndex = { spans?: CheckpointSpan[]; tokens?: CheckpointTokens };
+export function checkpointIndex(metadata?: Metadata) {
+  const spans = parseMetadata(checkpointSpans, metadata?.openchamberHistorySpans).data;
+  const tokens = parseMetadata(checkpointTokens, metadata?.openchamberHistoryO200k).data;
+  const index: CheckpointIndex = {};
+  if (spans) index.spans = spans;
+  if (tokens) index.tokens = tokens;
+  return index;
+}
+
+export type CheckpointItem = { role: string } & (({ text: string } & CheckpointIndex) | { encryptedBytes: number });
+export type CheckpointDetails = { items: CheckpointItem[]; pending?: boolean; partial?: boolean; reconstructed?: boolean };
 
 export type ProviderCatalog = { providers: Provider[]; models: Model[]; default?: ModelSelection | undefined };
 export type MessageRecord = { info: Message; parts: Part[] };

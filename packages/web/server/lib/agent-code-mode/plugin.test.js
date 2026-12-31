@@ -11,6 +11,7 @@ import express from 'express';
 import { listConversationSkills, registerSkillCatalogRoute } from '../agent-backends/skills.js';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { countText } from '@openchamber/sdk/conversations/o200k';
 import { afterEach, expect, it, vi } from 'vitest';
 import { Effect, Exit, Predicate, Schema, Scope, Stream } from 'effect';
 import { materializeCodeModePlugin } from './runtime.js';
@@ -333,7 +334,7 @@ it('lets JS parse long single-line JSON before applying the model preview budget
     expect(part.state.output).toBe('');
     expect(part.state.metadata.openchamberContentShell.chars).toBe(full.state.output.length);
   }
-  const oc = await openCodeCheckpoint({ messages: async () => detailed }, f.history.outputs, 'session', 'message', 0);
+  const { text: oc } = await openCodeCheckpoint({ messages: async () => detailed }, f.history.outputs, 'session', 'message', 0);
   const agy = f.history.session('session', db => recentAntigravityContext(db, 'session', f.history.outputs));
   for (const text of [oc, agy]) {
     const calls = Array.from(text.matchAll(/^\{"tool":"([^"]+)"/gm), match => match[1]);
@@ -370,7 +371,7 @@ it('keeps child command outcomes and user attachments in compact history and exp
   const expected = { tool: 'openchamber_execute', status: 'completed', childIssues: [
     { index: 1, status: 'failed', exit_code: 7 }, { index: 2, status: 'running', session_id: expect.any(String) },
   ] };
-  const oc = await openCodeCheckpoint(api, f.history.outputs, 'session', 'message', 1);
+  const { text: oc } = await openCodeCheckpoint(api, f.history.outputs, 'session', 'message', 1);
   const agy = f.history.session('session', db => recentAntigravityContext(db, 'session', f.history.outputs));
   for (const text of [oc, agy]) {
     const calls = text.split(']]>')[0].split('\n').filter(line => line.startsWith('{"tool"')).map(line => JSON.parse(line));
@@ -555,7 +556,7 @@ it('includes the 20 most recently used keys within both checkpoint budgets', asy
   const stores = await f.runtime.recentStores('session');
   expect(stores).toEqual(all.slice(0, 20));
   expect(stores.map(entry => entry.key)).toEqual(['item0', ...Array.from({ length: 19 }, (_, i) => 'item' + (20 - i))]);
-  const oc = await openCodeCheckpoint({ messages: async () => f.history.messages('session', {}) }, f.history.outputs, 'session', 'message', 0, stores);
+  const { text: oc } = await openCodeCheckpoint({ messages: async () => f.history.messages('session', {}) }, f.history.outputs, 'session', 'message', 0, stores);
   const agy = f.history.session('session', db => recentAntigravityContext(db, 'session', f.history.outputs, undefined, stores));
   for (const text of [oc, agy]) {
     const block = text.split('<stored-values>\n')[1].split('\n</stored-values>')[0];
@@ -567,10 +568,10 @@ it('includes the 20 most recently used keys within both checkpoint budgets', asy
   expect(large[0].description).toHaveLength(30000);
   const user = { sessionID: 'session', id: 'question', role: 'user', time: { created: 2 } };
   f.history.saveMessages([{ info: user, parts: [{ id: 'text', sessionID: user.sessionID, messageID: user.id, type: 'text', text: 'keep this question' }] }]);
-  const page = await openCodeCheckpoint({ messages: async () => f.history.messages('session', {}) }, f.history.outputs, 'session', 'question', 1, large);
+  const { text: page } = await openCodeCheckpoint({ messages: async () => f.history.messages('session', {}) }, f.history.outputs, 'session', 'question', 1, large);
   const history = f.history.session('session', db => recentAntigravityContext(db, 'session', f.history.outputs, undefined, large));
   for (const text of [page, history]) {
-    expect(Buffer.byteLength(text)).toBeLessThan(160000);
+    expect(countText(text)).toBeLessThanOrEqual(40_000);
     expect(text).toContain('keep this question');
     expect(text).toContain('"descriptionOmitted":true');
   }

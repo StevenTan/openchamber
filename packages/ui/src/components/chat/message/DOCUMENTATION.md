@@ -30,7 +30,17 @@ The assistant footer shows elapsed duration and the recorded completion time,
 using the reader's time-format preference and local historical date format.
 Completion time is present only when the message has a completion timestamp.
 
-Completed compaction notices expand the stored summary. Their headers show
+Completed compactions and transfers share one disclosure. It opens on the
+stored Markdown summary, or on raw input when no summary is available.
+Retained history and raw input fetch checkpoint details on demand. Each view
+copies its own text. The history follows the order of the stored transcript.
+The card slices the decoded history using the saved section offsets. Markers
+in message bodies remain literal. Only unindexed history uses line markers.
+The card uses saved `o200k_base` counts for readable text. For older items,
+it loads the tokenizer on demand and caches counts for the life of the notice.
+Encrypted blocks show only their position and byte size and contribute no
+tokens to this total. Transfer checkpoint messages stay out of plugin notices.
+The headers show
 the recorded model and compact token total when available. Hovering the total
 shows the exact input, output, reasoning, cache reads and cache writes for
 that compaction. These counts are separate from context occupancy.

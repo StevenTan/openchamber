@@ -162,6 +162,7 @@ const readLeadNotice = (text: string, metadata: Metadata): LeadNotice | undefine
 export function readSessionNotice(message: Message): SessionNotice | undefined {
   if (message.role === "system") return readMove(message)
   if (message.role !== "synthetic") return undefined
+  if (message.metadata?.transferCheckpoint === true) return undefined
   const lead = readLeadNotice(message.text, message.metadata ?? {})
   if (lead) return lead
   const description = message.description?.trim()

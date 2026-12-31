@@ -9,6 +9,15 @@ shared history-truncation event with the conversation's existing identity.
 The `@openchamber/sdk/conversations/*` entries own shared conversation, message,
 catalog and interaction types. The Antigravity projection supplies identical
 message identities and parts for stored history and live UI updates.
+Checkpoint details carry ordered text items and encrypted block sizes.
+Text items can carry `tokens` measured with `gpt-tokenizer` (`o200k_base`).
+The total covers the serialized text. Summary, user, assistant and tool counts
+measure decoded contents independently. These are separate from provider usage.
+Indexed history items carry `spans` tuples of section, start and length.
+Offsets count UTF-16 code units in the decoded recent-context body,
+excluding its XML and CDATA wrappers. A single newline separates entries.
+`projectOpenCodeCheckpoint` follows the OpenCode runner's summary wrapper
+and replacement order, flagging reconstructed blocks and incomplete history.
 An OpenCode user interruption sets `time.userStopped` to the idle timestamp.
 It identifies only that stop, so later interruptions can still report errors.
 Assistant messages keep the reported `context.used` and `context.limit`.

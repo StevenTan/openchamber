@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import express from 'express';
+import { countText } from '@openchamber/sdk/conversations/o200k';
 import { createOpenCodeClient } from '../openchamber-sessions/opencode-client.js';
 import { createAntigravityBackend } from './antigravity.js';
 import { createAntigravityAdapter } from './antigravity-adapter.js';
@@ -106,6 +107,15 @@ test('conversation HTTP normalizes both backends and adopts the prepared native 
     if (req.path === '/api/session' && req.method === 'GET') return res.json(req.query.cursor ? { data: [{ ...wire, id: 'ses_standard_next' }], cursor: {} } : { data: [wire], cursor: { next: 'next-page' } });
     if (req.path.endsWith('/message') && req.method === 'GET') return res.json(req.query.cursor ? { data: [], cursor: {} } : { data: [user, assistant], cursor: { next: 'more' } });
     if (req.path.endsWith('/message/msg_standard')) return res.json({ data: user });
+    if (req.path.endsWith('/message/msg_checkpoint')) return res.json({ data: {
+      id: 'msg_checkpoint', type: 'compaction', status: 'completed', reason: 'auto',
+      model: wire.model, summary: 'Finished', cost: 0, tokens: wire.tokens, time: { created: 5, completed: 6 },
+      metadata: { openchamberSummary: true, openchamberHistorySpans: [['user', 0, 5]] },
+      native: { messages: [
+        { role: 'user', content: [{ type: 'text', text: '<recent-context>hello</recent-context>' }] },
+        { role: 'assistant', content: [{ type: 'compaction', encrypted: 'opaque' }] },
+      ] },
+    } });
     if (req.method === 'DELETE') return res.status(204).end();
     return res.json({ data: wire });
   });
@@ -504,6 +514,12 @@ test('conversation HTTP normalizes both backends and adopts the prepared native 
   assert.equal((await failure.json()).tag, 'SessionNotFoundError');
   await request(`${root}/${standard.id}/compact${folder}`, 'POST');
   assert.equal(calls.at(-1).path, `/api/session/${standard.id}/compact`);
+  const replacement = await request(`${root}/${standard.id}/message/msg_checkpoint/checkpoint${folder}`);
+  assert.match(replacement.items[0].text, /<summary>\nFinished\n<\/summary>/);
+  assert.deepEqual(replacement.items.slice(1), [
+    { role: 'user', text: '<recent-context>hello</recent-context>', spans: [['user', 0, 5]] },
+    { role: 'assistant', encryptedBytes: 6 },
+  ]);
   const upstreamCalls = calls.length;
   await request(`${root}/${created.id}/compact${folder}`, 'POST');
   assert.equal(calls.length, upstreamCalls);
@@ -515,6 +531,9 @@ test('conversation HTTP normalizes both backends and adopts the prepared native 
   assert.equal(checkpoint.info.status, 'completed');
   assert.equal(checkpoint.info.summary, 'Private handoff');
   assert.deepEqual(checkpoint.info.tokens, compactionEvents[1].tokens);
+  const checkpointBody = await request(`${root}/${created.id}/message/${checkpoint.info.id}/checkpoint`);
+  assert.equal(checkpointBody.items[0].tokens.total, countText(checkpointBody.items[0].text));
+  assert.match(checkpointBody.items[0].text, /<summary>[\s\S]*Private handoff[\s\S]*<recent-context>/);
   assert.doesNotMatch(JSON.stringify(compacted), /openchamber_compaction/);
   assert.doesNotMatch(JSON.stringify(compacted.items.filter(item => item !== checkpoint)), /Private handoff/);
   await request(`${root}/${created.id}/prompt${folder}`, 'POST', { id: 'msg_after_compact', text: 'Continue after compact', files: [], context: [], agents: [], skills: [] });
@@ -576,6 +595,15 @@ test('conversation HTTP normalizes both backends and adopts the prepared native 
     assert.equal(first.at(-1).info.summary, 'OpenCode summary');
     assert.ok(native.finalReplyIDs(copy.id).has(first[1].info.id));
     assert.match(openCodeHistory.pendingContext(copy.id)[0].text, /OpenCode summary[\s\S]*Hello/);
+    const transferText = openCodeHistory.pendingContext(copy.id)[0].text;
+    const spans = first.at(-1).info.metadata.openchamberHistorySpans;
+    const tokens = first.at(-1).info.metadata.openchamberHistoryO200k;
+    assert.equal(tokens.total, countText(transferText));
+    assert.deepEqual(spans.map(([section]) => section), ['other', 'user', 'assistant']);
+    assert.doesNotMatch(transferText, /openchamberHistorySpans/);
+    assert.deepEqual(await request(`${root}/${copy.id}/message/${notice.id}/checkpoint${folder}`), {
+      pending: true, items: [{ role: 'user', text: transferText, spans, tokens }],
+    });
     assert.equal(storage.memory.list(copy.id, 20)[0].key, 'example');
     storage.outputs.remove(standard.id);
     assert.equal(await fs.readFile(saved, 'utf8'), 'abc');
@@ -617,6 +645,14 @@ test('conversation HTTP normalizes both backends and adopts the prepared native 
     assert.equal((await api.message(restored.id, await api.userMessageID(restored.id, 1))).parts[0].text, 'Hello');
     assert.equal(storage.memory.list(restored.id, 20)[0].key, 'example');
     assert.match(openCodeHistory.pendingContext(restored.id)[0].text, /Private handoff/);
+    const earlier = records.find(item => item.info.summary === 'OpenCode summary');
+    assert.deepEqual(await request(`${root}/${restored.id}/message/${earlier.info.id}/checkpoint${folder}`), {
+      items: [{ role: 'user', text: transferText, spans, tokens }],
+    });
+    assert.deepEqual(await request(`${root}/${restored.id}/message/${records[0].info.id}/checkpoint${folder}`), {
+      pending: true, items: [{ role: 'user', text: openCodeHistory.pendingContext(restored.id)[0].text,
+        spans: records[0].info.metadata.openchamberHistorySpans, tokens: records[0].info.metadata.openchamberHistoryO200k }],
+    });
     const start = calls.length;
     for (const text of ['first', 'second']) {
       await request(`${root}/${restored.id}/prompt${folder}`, 'POST', { id: 'msg_' + text, text, files: [], context: [], agents: [], skills: [] });

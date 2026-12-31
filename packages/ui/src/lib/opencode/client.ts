@@ -4,7 +4,7 @@ import { createConversationFetch, createTimeoutSignal } from '../agent/http-tran
 import { normalizeConversationError, RuntimeRoutingResponseError } from '../agent/api-error'
 import { sendConversationMessage } from '../agent/send-message'
 import { normalizeFilePart } from '../agent/files'
-import { OpencodeApiError } from "./api-error"
+import { isOpencodeNotFound, OpencodeApiError } from "./api-error"
 import { generateSessionText, type SessionPrompt } from "./session-generation"
 
 import { AgentUnavailableError } from "./agent-unavailable-error"
@@ -41,10 +41,8 @@ import {
   type Command,
   type Config,
   type McpServerStatus,
-  type Message,
   type Metadata,
   type ModelSelection,
-  type Part,
   type PermissionReply,
   type PermissionRequest,
   type Project,
@@ -63,7 +61,7 @@ import { recordedTurnDiffSchema } from './turn-file-diffs'
 import { subagentCancellationNote } from "./subagent-run"
 import { toJsonRecord } from "./json"
 import { withZenName } from "./providerDisplayName"
-import { readMessageThroughAncestors } from "./message-ownership"
+import { createMessageReader } from "./message-reader"
 import {
   deniesAnyProvider,
   mergeConfigDocuments,
@@ -124,8 +122,7 @@ export function normalizeOpencodeError(operation: string, error: unknown): Openc
 
 type SkillAttachmentRef = { id: string; name: string }
 
-export const isOpencodeNotFound = (error: unknown): boolean =>
-  error instanceof OpencodeApiError && error.status === 404
+export { isOpencodeNotFound }
 
 async function call<T>(operation: string, run: () => Promise<T>): Promise<T> {
   try {
@@ -738,23 +735,13 @@ class OpencodeService implements ConversationClient {
     return bounded
   }
 
-  async getSessionMessage(id: string, messageID: string, directory?: string | null): Promise<{ info: Message; parts: Part[] }> {
-    const info = await call("session.message.get", () => this.clientFor(directory).session.message.get({ sessionID: id, messageID }))
-    const [projected] = projectMessages([info], id)
-    return { info: projected.message, parts: projected.parts }
-  }
-
-  async getToolContentMessage(id: string, messageID: string, directory: string): Promise<{ info: Message; parts: Part[] }> {
-    const runtimeKey = getRuntimeKey()
-    const info = await readMessageThroughAncestors(id, {
-      readMessage: (sessionID) => call("session.message.get", () => this.clientFor(directory).session.message.get({ sessionID, messageID })),
-      readParentID: async (sessionID) => (await this.getSession(sessionID, directory)).parentID,
-      isNotFound: isOpencodeNotFound,
-      isCurrent: () => getRuntimeKey() === runtimeKey,
-    })
-    const [projected] = projectMessages([info], id)
-    return { info: projected.message, parts: projected.parts }
-  }
+  private readonly messageReader = createMessageReader(
+    (sessionID, messageID, directory) => call("session.message.get", () => this.clientFor(directory).session.message.get({ sessionID, messageID })),
+    async (sessionID, directory) => (await this.getSession(sessionID, directory)).parentID,
+  )
+  getCheckpoint = this.messageReader.getCheckpoint
+  getSessionMessage = this.messageReader.getSessionMessage
+  getToolContentMessage = this.messageReader.getToolContentMessage
 
   private async toPromptFile(file: FileInputLite): Promise<{ uri: string; name?: string }> {
     const normalized = await normalizeFilePart(file)

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { projectOpenCodeCheckpoint } from '@openchamber/sdk/conversations/opencode';
 import { projectSession, projectMessages, projectInboxMessage, projectAgent, mergeConfigDocuments, configModelIdentifier } from '@openchamber/sdk/conversations/opencode';
 import { compact } from '@openchamber/sdk/conversations/identities';
 import type { ConversationApi, ConversationContextOptions } from './conversation-contract.js';
@@ -78,6 +79,10 @@ export function createOpenCodeConversations({ client, directory }: ConversationC
     toolFiles: history.toolFiles,
     attachment: history.attachment,
     messages,
+    async checkpoint(id, messageID) {
+      if (history.isImported(id, messageID)) return history.transferCheckpoint(id, messageID);
+      return projectOpenCodeCheckpoint(await client.session.message.get({ sessionID: id, messageID }));
+    },
     async message(id, messageID) {
       const imported = history.importedMessage(id, messageID);
       if (imported) return imported;

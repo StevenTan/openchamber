@@ -4,8 +4,7 @@ import { inputOrigin } from '@openchamber/sdk/conversations/input-origin';
 import type { SyncEvent } from '@openchamber/sdk/conversations/events';
 import { syncEventSessionID } from '@openchamber/sdk/conversations/events';
 import { applyToolTransition } from '@openchamber/sdk/conversations/message-updates';
-import type { MessagePage } from '@openchamber/sdk/conversations/http';
-import type { MessageRecord } from '@openchamber/sdk/conversations/http';
+import { checkpointIndex, type MessagePage, type MessageRecord } from '@openchamber/sdk/conversations/http';
 import type { ConversationStorage } from './conversation-storage.js';
 import { recordHistoryEvent } from './conversation-history-events.js';
 import { messageTransaction, savePart } from './conversation-messages.js';
@@ -18,6 +17,7 @@ import type { ConversationPrompt } from '@openchamber/sdk/conversations/http';
 import { createMessageId } from '../dispatch-results/runtime.js';
 import type { ConversationContext } from './conversation-delivery.js';
 import { conversationContext } from './prompt-schema.js';
+import { isString } from '../shared/object-guards.js';
 
 function completedParts(message: MessageRecord, completed: number) {
   const { sessionID } = message.info;
@@ -243,6 +243,23 @@ export function createConversationRuntime(store: ConversationStorage, notify: (e
     importedUsers: store.importedUsers,
     hasImportedHistory: store.hasImportedHistory,
     isImported: store.isImported,
+    transferCheckpoint(id: string, messageID: string) {
+      return store.readSession(id, db => {
+        const notice = store.messageInfo(id, messageID);
+        if (notice?.role !== 'compaction' || !notice.metadata?.transferredFrom || notice.status !== 'completed') return null;
+        const row = db.get(`SELECT json_extract(data, '$.info.text') AS text FROM messages
+          WHERE (turn_sequence, ordinal) > (SELECT turn_sequence, ordinal FROM messages WHERE id = ?)
+          AND (json_extract(data, '$.info.metadata.transferCheckpoint') = 1
+            OR json_extract(data, '$.info.metadata.transferredFrom') IS NOT NULL)
+          ORDER BY turn_sequence, ordinal LIMIT 1`, [messageID]);
+        const index = checkpointIndex(notice.metadata);
+        if (isString(row?.text)) return { items: [{ role: 'user', text: row.text, ...index }] };
+        if (row || notice.metadata.openchamberImported) return null;
+        const pending = db.get(`SELECT json_extract(data, '$.text') AS text FROM context_inputs
+          WHERE json_extract(data, '$.metadata.transferCheckpoint') = 1 LIMIT 1`);
+        return isString(pending?.text) ? { pending: true, items: [{ role: 'user', text: pending.text, ...index }] } : null;
+      }) ?? null;
+    },
     importedMessage(id: string, messageID: string) {
       return store.readSession(id, db => db.get('SELECT 1 FROM messages WHERE turn_sequence = 0 AND id = ?', [messageID]) ? store.message(id, messageID) : undefined);
     },

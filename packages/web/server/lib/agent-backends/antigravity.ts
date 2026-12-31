@@ -28,7 +28,7 @@ import type { ConversationStorage } from './conversation-storage.js';
 import { acpSession } from '@openchamber/sdk/conversations/antigravity';
 import { instructionUpdateForInput } from './antigravity-instructions.js';
 import { commitAntigravityHistory } from './antigravity-history.js';
-import { buildCompactionMessage, finalReplyIDs, finishAntigravityCheckpoint, userMessageCount } from './antigravity-checkpoint.js';
+import { buildCompactionMessage, finalReplyIDs, finishAntigravityCheckpoint, readAntigravityCheckpoint, userMessageCount } from './antigravity-checkpoint.js';
 import { OpenChamberControlError } from '../openchamber-control/error.js';
 import { configureSelection, summarizeTransfer } from './antigravity-transfer.js';
 import { createAntigravityForks, forkNotice } from './antigravity-fork.js';
@@ -324,8 +324,10 @@ export function createAntigravityBackend(options: AntigravityOptions) {
       if (signal.aborted) return { stopReason: 'cancelled' as const };
       if (result.stopReason !== 'end_turn') return result;
       const info = buildCompactionMessage(options.storage, session.id, nativePath, accepted, chunks, result.usage ?? undefined);
-      accepted.nativeInput = await finish(info.summary);
-      if (!accepted.nativeInput) return { stopReason: 'cancelled' as const };
+      const index = await finish(info.summary);
+      accepted.nativeInput = Boolean(index);
+      if (!index) return { stopReason: 'cancelled' as const };
+      info.metadata = { ...info.metadata, ...index };
       options.runtime.publish([{ type: 'message.updated', properties: { info } }], session.directory);
       return result;
     } catch (cause) {
@@ -335,7 +337,7 @@ export function createAntigravityBackend(options: AntigravityOptions) {
       summaries.delete(sessionId);
       if (!accepted.nativeInput && readAntigravityInputCount(nativePath) > accepted.nativeIndex) {
         accepted.nativeInput = true;
-        if (!loaded.has(session.id)) accepted.nativeInput = await finish('');
+        if (!loaded.has(session.id)) accepted.nativeInput = Boolean(await finish(''));
       }
     }
   };
@@ -586,6 +588,17 @@ export function createAntigravityBackend(options: AntigravityOptions) {
     finalReplyIDs: (id: string) => options.storage.readSession(id, db => finalReplyIDs(db, id)) ?? new Set<string>(),
     toolFiles: options.storage.outputs.references,
     attachment: options.storage.outputs.attachment,
+    async checkpoint(id: string, messageID: string) {
+      const nativePath = await readHistory(id);
+      const notice = options.storage.messageInfo(id, messageID);
+      if (notice?.role !== 'compaction' || notice.status !== 'completed') return null;
+      if (notice.metadata?.transferredFrom) return options.runtime.transferCheckpoint(id, messageID);
+      if (notice.metadata?.openchamberImported) return null;
+      const index = options.storage.readSession(id, db => db.get(`SELECT json_extract(input.value, '$.nativeIndex') AS idx
+        FROM turns, json_each(turns.data, '$.inputs') input WHERE json_extract(input.value, '$.assistantID') = ?`, [messageID])?.idx);
+      const input = z.number().safeParse(index);
+      return input.success ? readAntigravityCheckpoint(nativePath, input.data, notice) : null;
+    },
     async userMessageID(id: string, number: number) {
       await readHistory(id);
       return history().userMessageID(id, number);
