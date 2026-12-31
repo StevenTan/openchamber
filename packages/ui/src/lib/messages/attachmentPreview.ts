@@ -1,5 +1,6 @@
-import { getLanguageFromExtension } from '@/lib/toolHelpers';
-import { attachmentBasename } from '@/lib/attachmentIdentity';
+import { getLanguageFromExtension, isBinaryFile } from '@/lib/toolHelpers';
+import { attachmentBasename, attachmentDiskNote } from '@/lib/attachmentIdentity';
+import { isAbsoluteFilePath } from '@/lib/path-utils';
 import { normalizeDroppedPath } from '@/components/chat/composer/attachments/filePaths';
 import type { ToolPopupContent } from '@/components/chat/message/types';
 
@@ -105,12 +106,14 @@ const isFileUrl = (url: string): boolean => url.toLowerCase().startsWith('file:/
  * - `external`: an issue or PR reference opens its page.
  * - `popup`: an image opens the image viewer with the message's other images,
  *   text sent inline (a pasted text, a picked text file) opens the text dialog.
+ * - `disk-text`: the content dialog reads the file on demand from the sending host.
  * - `file`: a file attached by path (`file://`, VS Code attachments and
  *   `@` mentions) opens in the app's file viewer, or the editor in VS Code.
  */
 export type AttachmentOpenTarget =
     | { kind: 'external'; url: string }
     | { kind: 'popup'; popup: ToolPopupContent }
+    | { kind: 'disk-text'; path: string; title: string }
     | { kind: 'file'; path: string };
 
 const imageGalleryOf = (files: readonly AttachmentFile[]) => files.flatMap((part) => (
@@ -164,6 +167,10 @@ export const resolveAttachmentOpenTarget = (
     if (!isTextLikeFile(file)) return null;
     const text = decodeDataUrlText(file.url);
     if (text === null) return null;
+    const path = file.filename;
+    if (mime === 'text/plain' && path && isAbsoluteFilePath(path) && text === attachmentDiskNote(path)) {
+        return isBinaryFile(path) ? { kind: 'file', path } : { kind: 'disk-text', path, title: filename };
+    }
     return {
         kind: 'popup',
         popup: {

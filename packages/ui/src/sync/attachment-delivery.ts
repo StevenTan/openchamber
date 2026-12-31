@@ -1,6 +1,6 @@
 import { opencodeClient } from '@/lib/opencode/client';
 import { isAbsoluteFilePath } from '@/lib/path-utils';
-import { attachmentCopyName } from '@/lib/attachmentIdentity';
+import { attachmentCopyName, attachmentDiskNote } from '@/lib/attachmentIdentity';
 import { isDocumentAttachmentFilename } from './attachment-files';
 import { normalizeDroppedPath } from '@/components/chat/composer/attachments/filePaths';
 import { runtimeFetch } from '@/lib/runtime-fetch';
@@ -30,7 +30,7 @@ export async function prepareAttachmentInputs(
       if ('error' in saved) throw saved.error;
       path = saved.path;
     }
-    const text = `File on disk: ${path}. Read this file with your tools. Its binary content is not included in this message.\n`;
+    const text = attachmentDiskNote(path);
     const encoded = btoa(Array.from(new TextEncoder().encode(text), (byte) => String.fromCharCode(byte)).join(''));
     return { ...file, mime: 'text/plain', url: `data:text/plain;base64,${encoded}`, filename: path };
   }));

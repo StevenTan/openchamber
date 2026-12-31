@@ -1034,7 +1034,7 @@ Why: only navigation tools use the compact static path; all other tools need obs
   Brackets around anything that is not an attachment stay text.
   In a sent message a citation opens what its attachment chip above the
   message opens: one resolver (`lib/messages/attachmentPreview.ts`) decides for
-  both, and `message/useOpenAttachment.ts` carries it out per runtime. An image
+  both, and `@/hooks/useOpenAttachment.ts` carries it out per runtime. An image
   opens the viewer, text sent inline (a pasted text, a picked text file) the
   text dialog, a file attached by path (`file://`) the file itself, in the
   editor in VS Code and a Files tab elsewhere. A citation whose file opens

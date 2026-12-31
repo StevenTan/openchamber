@@ -26,9 +26,9 @@ function setup(text = 'x'.repeat(2000), doc = 'before selected after', from = 7,
         gesture.keyUp({ key: 'v', code: 'KeyV', altKey: false });
         return candidate;
     };
-    const replace = (start: number, end: number, citation: string) => {
-        state = state.update(replaceWithCaret(state, start, end, citation)).state;
-        gesture.change({ ...read(), fromPaste: false, insertedText: citation });
+    const replace = (start: number, end: number, replacement: string) => {
+        state = state.update(replaceWithCaret(state, start, end, replacement)).state;
+        gesture.change({ ...read(), fromPaste: false, insertedText: replacement });
     };
     return { gesture, key, paste, read, replace, scope: (next: string) => { scope = next; }, edit: () => {
         state = state.update(replaceWithCaret(state, state.doc.length, state.doc.length, '!')).state;
@@ -42,8 +42,8 @@ describe('large text double-paste gesture with real CodeMirror edits', () => {
         h.key(false, metaKey, 'м'); h.paste(100);
         h.key(false, metaKey, 'м'); const candidate = h.paste(200);
         if (!candidate) throw new Error('Expected non-Latin paste conversion');
-        expect(await h.gesture.convert(candidate, async () => true, h.read, h.replace, '[file]')).toBe(true);
-        expect(h.read().value).toBe('before [file] after');
+        expect(await h.gesture.convert(candidate, async () => true, h.read, h.replace)).toBe(true);
+        expect(h.read().value).toBe('before  after');
     });
 
     test('Latin layouts keep the character-based meaning when V moves to another physical key', () => {
@@ -65,7 +65,7 @@ describe('large text double-paste gesture with real CodeMirror edits', () => {
         expect(h.paste(200)).toBeNull();
     });
 
-    test('first paste inserts immediately; second replaces only its measured CRLF range after acceptance', async () => {
+    test('first paste inserts immediately; second removes only its measured CRLF range after acceptance', async () => {
         const text = Array.from({ length: 25 }, (_, i) => `line ${i}`).join('\r\n');
         const h = setup(text);
         h.key(false, true);
@@ -77,12 +77,12 @@ describe('large text double-paste gesture with real CodeMirror edits', () => {
         expect(candidate).not.toBeNull();
         if (!candidate) throw new Error('Expected conversion');
         let accept: (success: boolean) => void = () => { throw new Error('Attachment not started'); };
-        const pending = h.gesture.convert(candidate, () => new Promise<boolean>((resolve) => { accept = resolve; }), h.read, h.replace, '[file.txt]');
+        const pending = h.gesture.convert(candidate, () => new Promise<boolean>((resolve) => { accept = resolve; }), h.read, h.replace);
         expect(h.read().value).toBe(inline);
         accept(true);
         expect(await pending).toBe(true);
-        expect(h.read().value).toBe('before [file.txt] after');
-        expect(h.read().selection.start).toBe(17);
+        expect(h.read().value).toBe('before  after');
+        expect(h.read().selection).toEqual({ start: 7, end: 7 });
     });
 
     for (const elapsed of [1000, 1001]) test(`does not convert at ${elapsed}ms`, () => {
@@ -107,7 +107,7 @@ describe('large text double-paste gesture with real CodeMirror edits', () => {
         if (!candidate) throw new Error('Expected conversion');
         const retained = h.read().value;
         expect(await h.gesture.convert(candidate, async () => true, () => ({ ...h.read(), value: 'newer draft' }),
-            () => { throw new Error('Must not replace newer content'); }, '[file]')).toBe(false);
+            () => { throw new Error('Must not replace newer content'); })).toBe(false);
         expect(h.read().value).toBe(retained);
     });
 
@@ -143,7 +143,7 @@ describe('large text double-paste gesture with real CodeMirror edits', () => {
     for (const fails of ['reject', 'throw']) test(`attachment ${fails} retains inline text`, async () => {
         const h = setup(); h.key(); h.paste(100); const inline = h.read().value; h.key(); const candidate = h.paste(200);
         if (!candidate) throw new Error('Expected conversion');
-        const run = h.gesture.convert(candidate, async () => { if (fails === 'throw') throw new Error('Rejected'); return false; }, h.read, h.replace, '[file]');
+        const run = h.gesture.convert(candidate, async () => { if (fails === 'throw') throw new Error('Rejected'); return false; }, h.read, h.replace);
         if (fails === 'throw') await expect(run).rejects.toThrow('Rejected');
         else expect(await run).toBe(false);
         expect(h.read().value).toBe(inline);
@@ -153,7 +153,7 @@ describe('large text double-paste gesture with real CodeMirror edits', () => {
         const h = setup(); h.key(); h.paste(100); h.key(); const candidate = h.paste(200);
         if (!candidate) throw new Error('Expected conversion');
         let accept: (value: boolean) => void = () => {};
-        const run = h.gesture.convert(candidate, () => new Promise<boolean>((resolve) => { accept = resolve; }), h.read, h.replace, '[file]');
+        const run = h.gesture.convert(candidate, () => new Promise<boolean>((resolve) => { accept = resolve; }), h.read, h.replace);
         if (mutation === 'edit') h.edit();
         else if (mutation === 'scope') h.scope('new-draft');
         else h.gesture.invalidate();
@@ -164,8 +164,8 @@ describe('large text double-paste gesture with real CodeMirror edits', () => {
     test('a 100K character insertion can be converted once', async () => {
         const h = setup('x'.repeat(100_000)); h.key(); h.paste(100); h.key(); const candidate = h.paste(200);
         if (!candidate) throw new Error('Expected conversion');
-        expect(await h.gesture.convert(candidate, async () => true, h.read, h.replace, '[file]')).toBe(true);
-        expect(await h.gesture.convert(candidate, async () => { throw new Error('Duplicate attach'); }, h.read, h.replace, '[file]')).toBe(false);
+        expect(await h.gesture.convert(candidate, async () => true, h.read, h.replace)).toBe(true);
+        expect(await h.gesture.convert(candidate, async () => { throw new Error('Duplicate attach'); }, h.read, h.replace)).toBe(false);
     });
 
     test('short text and whitespace do not arm conversion', () => {

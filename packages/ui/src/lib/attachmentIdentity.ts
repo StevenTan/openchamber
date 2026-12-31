@@ -9,6 +9,9 @@ export const attachmentWireName = (attachment: AttachmentIdentity): string =>
     ? attachmentCopyName(attachment.filename)
     : attachment.filename);
 
+export const attachmentDiskNote = (path: string): string =>
+  `File on disk: ${path}. Read this file with your tools. Its binary content is not included in this message.\n`;
+
 export const attachmentBasename = (value: string): string => {
   const normalized = /^(?:[A-Za-z]:\\|\\\\)/.test(value) ? value.replace(/\\/g, '/') : value;
   const segments = normalized.split('/');

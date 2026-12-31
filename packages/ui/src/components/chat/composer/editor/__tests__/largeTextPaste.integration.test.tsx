@@ -59,7 +59,7 @@ describe('mounted composer native paste and double-paste conversion', () => {
                     if (!candidate) return;
                     event.preventDefault();
                     void gesture.convert(candidate, async () => { attaches++; return acceptAttachment; }, read,
-                        (from, to, citation) => editor.current?.replaceRange(from, to, citation), '[pasted-context-1.txt]');
+                        (from, to, replacement) => editor.current?.replaceRange(from, to, replacement));
                 }}
             />
             </form>,
@@ -92,7 +92,7 @@ describe('mounted composer native paste and double-paste conversion', () => {
         expect(nativeChanges).toBe(1); expect(attaches).toBe(0);
         await paste();
         expect(attaches).toBe(1); expect(nativeChanges).toBe(1);
-        expect(editor.current?.getValue()).toBe('before [pasted-context-1.txt] after');
+        expect(editor.current?.getValue()).toBe('before  after');
     });
 
     test('menu paste and repeated keydown remain native', async () => {
@@ -107,7 +107,7 @@ describe('mounted composer native paste and double-paste conversion', () => {
 
     test('Cmd+V uses the same conversion path', async () => {
         await paste(true, false, true); await paste(true, false, true);
-        expect(attaches).toBe(1); expect(editor.current?.getValue()).toBe('before [pasted-context-1.txt] after');
+        expect(attaches).toBe(1); expect(editor.current?.getValue()).toBe('before  after');
     });
 
     for (const metaKey of [false, true]) test(`${metaKey ? 'Cmd' : 'Ctrl'}+V converts the native paste with a Cyrillic layout`, async () => {
@@ -115,14 +115,14 @@ describe('mounted composer native paste and double-paste conversion', () => {
         await paste(true, false, metaKey, 'м');
         expect(attaches).toBe(1);
         expect(nativeChanges).toBe(1);
-        expect(editor.current?.getValue()).toBe('before [pasted-context-1.txt] after');
+        expect(editor.current?.getValue()).toBe('before  after');
     });
 
     test('Dvorak V follows the character rather than its physical position', async () => {
         await paste(true, false, false, 'v', 'Period');
         await paste(true, false, false, 'v', 'Period');
         expect(attaches).toBe(1);
-        expect(editor.current?.getValue()).toBe('before [pasted-context-1.txt] after');
+        expect(editor.current?.getValue()).toBe('before  after');
     });
 
     test('a non-Latin key release cancels a shortcut that did not deliver a paste', async () => {

@@ -9,7 +9,7 @@ import { getRuntimeKey } from '@/lib/runtime-switch';
 import { formatFileSize } from '@/lib/fileSize';
 import { resolveAttachmentOpenTarget } from '@/lib/messages/attachmentPreview';
 import { cn } from '@/lib/utils';
-import { useOpenAttachment } from '../../message/useOpenAttachment';
+import { useOpenAttachment } from '@/hooks/useOpenAttachment';
 import type { ToolPopupContent } from '../../message/types';
 
 const DOCUMENT_PREVIEW = /\.(pdf|docx|xlsx|xlsm|pptx|heic|heif)$/i;

@@ -889,9 +889,10 @@ its temp folder and its filesystem, and an external OpenCode or a space runs
 elsewhere than the server.
 Large pastes (about 2,000 characters or 25 lines) follow the composer setting
 `largeTextPasteBehavior` (`ask` / `attach` / `inline` / `inline-double-paste`). Attaching creates an
-in-memory `text/plain` file named `pasted-context-N.txt`, inserts a bracket
-citation, and sends it through the same attachment pipeline as a manually
-picked `.txt` file. In `ask`, `ui/LargeTextPasteChoice` floats above the
+in-memory `text/plain` file named `pasted-context-N.txt` and sends it through
+the same attachment pipeline as a manually picked `.txt` file. The file appears
+only in the attachment cards. Choosing to attach or attaching automatically
+leaves the draft text and selection intact. In `ask`, `ui/LargeTextPasteChoice` floats above the
 composer's start edge, styled like the chat text-selection menu. In focus mode
 the composer fills the surface, so there is no room above it and the choice
 sits just inside the composer's start edge instead. Its actions read live composer/attachment state so
@@ -899,7 +900,7 @@ typing or other attaches between paste and choice stay consistent. Short text,
 images, and URL wraps keep their existing paths.
 In `inline-double-paste`, the first paste uses CodeMirror's native paste path.
 Two distinct Ctrl/Cmd+V pastes with identical clipboard text, less than 1000 ms
-apart, convert only the first inserted range into a file and citation. The
+apart, attach the text as a file and remove only the first inserted range. The
 gesture records CodeMirror's normalized insertion, not the raw clipboard length.
 Key repeat, other non-modifier keys, edits, selection movement, blur, draft/mode/setting or
 runtime changes, and unmount invalidate it. Menu and touch pastes stay inline.

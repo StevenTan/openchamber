@@ -78,7 +78,7 @@ describe('useComposerPaste large-text choice', () => {
         }
     });
 
-    function Harness() {
+    function Harness({ behavior }: { behavior: 'ask' | 'attach' }) {
         const text = React.useMemo(() => createComposerText(value), []);
         const state = useComposerLargePasteState();
         const [pastedSessionIds] = React.useState(() => new PastedSessionIds());
@@ -105,7 +105,7 @@ describe('useComposerPaste large-text choice', () => {
                 updateAutocompleteState() {}, markFileMentionPasteSuppression() {},
                 insertTextAtSelection(inserted: string) { editorRef.current?.insertText(inserted); },
             },
-            preferences: { largeTextPasteBehavior: 'ask' },
+            preferences: { largeTextPasteBehavior: behavior },
             largePasteScope: { readLargeTextPasteSnapshot: () => null },
             fileIntake: { attachFiles: async () => {} },
             mobileShell: { mobileShell: {
@@ -118,17 +118,18 @@ describe('useComposerPaste large-text choice', () => {
         return null;
     }
 
-    async function raisePaste() {
+    async function raisePaste(behavior: 'ask' | 'attach' = 'ask') {
         const transfer = new DataTransfer();
         transfer.setData('text/plain', pastedText);
         const event = new ClipboardEvent('paste', { clipboardData: transfer, bubbles: true, cancelable: true });
         await act(async () => { await handlePaste?.(event); });
         expect(event.defaultPrevented).toBe(true);
-        expect(offer).not.toBeNull();
+        if (behavior === 'ask') expect(offer).not.toBeNull();
+        else expect(offer).toBeNull();
     }
 
-    async function render() {
-        await act(async () => root.render(<Harness />));
+    async function render(behavior: 'ask' | 'attach' = 'ask') {
+        await act(async () => root.render(<Harness behavior={behavior} />));
     }
 
     test('accepted inline choice preserves caret after paste and type-through insertion', async () => {
@@ -143,12 +144,15 @@ describe('useComposerPaste large-text choice', () => {
         expect(value).toBe(`prefix${pastedText}§! suffix`);
     });
 
-    test('attach at the end keeps subsequent typing after the generated file reference', async () => {
+    for (const behavior of ['ask', 'attach'] as const) test(`${behavior} attaches one file without inserting its name`, async () => {
         selection = { start: value.length, end: value.length };
-        await render();
-        await raisePaste();
-        await act(async () => offer?.resolve('attach', true));
-        const expected = 'prefix suffix [pasted-context-1.txt]';
+        await render(behavior);
+        await raisePaste(behavior);
+        if (behavior === 'ask') {
+            await act(async () => offer?.resolve('attach', true));
+            expect(focused).toBe(true);
+        }
+        const expected = 'prefix suffix';
         expect(value).toBe(expected);
         expect(selection).toEqual({ start: expected.length, end: expected.length });
         expect(attachedFiles.map((file) => file.name)).toEqual(['pasted-context-1.txt']);
@@ -157,17 +161,17 @@ describe('useComposerPaste large-text choice', () => {
         expect(value).toBe(`${expected}§`);
     });
 
-    test('attach replaces a selected range and preserves the suffix and insertion caret', async () => {
+    test('attach preserves the selected text and restores the selection', async () => {
         value = 'before SELECT after';
         selection = { start: 7, end: 13 };
         await render();
         await raisePaste();
         await act(async () => offer?.resolve('attach', true));
-        const prefix = 'before [pasted-context-1.txt]';
-        expect(value).toBe(`${prefix} after`);
-        expect(selection).toEqual({ start: prefix.length, end: prefix.length });
+        expect(value).toBe('before SELECT after');
+        expect(selection).toEqual({ start: 7, end: 13 });
+        expect(attachedFiles).toHaveLength(1);
         editorRef.current?.insertText('§');
-        expect(value).toBe(`${prefix}§ after`);
+        expect(value).toBe('before § after');
     });
 
     test('inline choice keeps subsequent typing after the pasted text', async () => {
@@ -181,13 +185,13 @@ describe('useComposerPaste large-text choice', () => {
         expect(attachedFiles).toEqual([]);
     });
 
-    test('pending attachment does not delay caret restoration or change rejection behavior', async () => {
+    test('pending and rejected attachments leave no reference and preserve subsequent typing', async () => {
         let settle: (accepted: boolean) => void = () => {};
         attachmentResult = new Promise<boolean>((resolve) => { settle = resolve; });
         await render();
         await raisePaste();
         await act(async () => offer?.resolve('attach', true));
-        const prefix = 'prefix [pasted-context-1.txt]';
+        const prefix = 'prefix';
         expect(value).toBe(`${prefix} suffix`);
         expect(selection).toEqual({ start: prefix.length, end: prefix.length });
         editorRef.current?.insertText('§');

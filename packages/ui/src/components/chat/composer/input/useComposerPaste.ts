@@ -18,11 +18,11 @@ import { isVSCodeRuntime } from '@/lib/desktop';
 import { isCapacitorApp } from '@/lib/platform';
 import { setNativeImagePasteEnabled, subscribeToNativeImagePastes } from '@/lib/nativeImagePaste';
 import { bareSessionId, findSessionLinks } from '@/lib/sessionLinks';
-import { buildAttachmentCitationText, nextPastedContextFilename } from '../../attachmentCitations';
+import { nextPastedContextFilename } from '../../attachmentCitations';
 import { createPastedContextFile, isLargePlainTextPaste, type LargeTextPasteCandidate } from '../../composer/largeTextPaste';
 import { beginLargeTextPasteOffer, resolveLargeTextPasteOffer } from '../../composer/largeTextPasteOffer';
 import type { LargeTextPasteBehavior } from '@/stores/useUIStore';
-import { shouldWrapSelectionAsLink, withInlineInsertionBoundaries } from '../../composer/text';
+import { shouldWrapSelectionAsLink } from '../../composer/text';
 import { type LargeTextPasteChoiceAction } from '../../composer/ui/LargeTextPasteChoice';
 import { findShareLink } from '@/lib/received-pages/link';
 import { getFileMentionInputSourceForInsertedText } from './composerMentionTokens';
@@ -166,27 +166,9 @@ export function useComposerPaste({
                     ...liveAttachedFiles.map((file) => file.filename),
                     ...pendingPastedAttachmentFilenamesRef.current,
                 ]);
-                const citationText = buildAttachmentCitationText([filename]);
-                const editor = composerRef.current;
-                const currentMessage = editor?.getValue() ?? composerText.get();
-                const selectionStart = editor?.getSelection().start ?? currentMessage.length;
-                const selectionEnd = editor?.getSelection().end ?? currentMessage.length;
-                const insertionText = withInlineInsertionBoundaries(
-                    citationText,
-                    currentMessage.slice(0, candidate?.from ?? selectionStart),
-                    currentMessage.slice(candidate?.to ?? selectionEnd),
-                );
-
                 const file = createPastedContextFile(pastedText, filename);
                 pendingPastedAttachmentFilenamesRef.current.add(filename);
                 try {
-                    if (!candidate) {
-                        insertTextAtSelection(
-                            insertionText,
-                            getFileMentionInputSourceForInsertedText(insertionText),
-                        );
-                    }
-
                     if (candidate) {
                         await largeTextPasteGesture.convert(
                             candidate, async () => {
@@ -196,8 +178,7 @@ export function useComposerPaste({
                                 }
                                 return accepted;
                             }, readLargeTextPasteSnapshot,
-                            (from, to, citation) => composerRef.current?.replaceRange(from, to, citation),
-                            insertionText,
+                            (from, to, text) => composerRef.current?.replaceRange(from, to, text),
                         );
                     } else {
                         await addAttachedFile(file);

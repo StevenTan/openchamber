@@ -10,7 +10,7 @@ import {
     resolveAttachmentOpenTarget,
 } from '@/lib/messages/attachmentPreview';
 import type { AgentMentionInfo, ToolPopupContent } from '../types';
-import { useOpenAttachment } from '../useOpenAttachment';
+import { useOpenAttachment } from '@/hooks/useOpenAttachment';
 import { SimpleMarkdownRenderer } from '../../MarkdownRenderer';
 import { useUIStore } from '@/stores/useUIStore';
 import { useSkillsStore } from '@/stores/useSkillsStore';

@@ -35,6 +35,18 @@ describe('what opening a sent attachment does', () => {
         expect(target.popup.image).toBeUndefined();
     });
 
+    test('a sent disk reference previews the named file, never a path taken from arbitrary text', () => {
+        const filename = '/tmp/附件/pasted-context-1.txt';
+        const note = `File on disk: ${filename}. Read this file with your tools. Its binary content is not included in this message.\n`;
+        const url = `data:text/plain;base64,${Buffer.from(note).toString('base64')}`;
+        expect(resolveAttachmentOpenTarget(file({ filename, url }), [])).toMatchObject({
+            kind: 'disk-text', path: filename, title: 'pasted-context-1.txt',
+        });
+        expect(resolveAttachmentOpenTarget(file({ filename: '/tmp/other.txt', url }), [])).toMatchObject({
+            kind: 'popup', popup: { content: note },
+        });
+    });
+
     test('a picked JSON file decodes as text too', () => {
         const json = file({ mime: 'application/json', filename: 'data.json', url: `data:application/json;base64,${Buffer.from('{"k":1}').toString('base64')}` });
         const target = resolveAttachmentOpenTarget(json, [json]);

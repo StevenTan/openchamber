@@ -54,4 +54,4 @@ Negative vertical margins keep a chip from increasing the text line's height. Cl
 
 ### Why by-path attachments open in the file viewer
 
-By-path attachments open from disk through the file viewer regardless of MIME because that is where the server reads their content.
+`file://` attachments open in the file viewer. A sent attachment may instead carry an absolute filename and a text note telling the model where to read it. Only an exact match with the delivery note for that filename identifies a reference. On click, the text dialog reads the file through the active runtime. Binary files open in the file viewer. Ordinary inline text stays in the message and never triggers a disk read.

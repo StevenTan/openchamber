@@ -131,8 +131,7 @@ export class LargeTextPasteGesture {
         candidate: LargeTextPasteCandidate,
         attach: () => Promise<boolean>,
         read: () => PasteSnapshot | null,
-        replace: (from: number, to: number, citation: string) => void,
-        citation: string,
+        replace: (from: number, to: number, text: string) => void,
     ): Promise<boolean> {
         if (this.state.kind !== 'ready' || this.state.candidate !== candidate) return false;
         const attaching: PasteGestureState = { kind: 'attaching', candidate };
@@ -142,7 +141,7 @@ export class LargeTextPasteGesture {
             const snapshot = read();
             if (!snapshot || !this.matches(candidate, snapshot)) return false;
             this.invalidate();
-            replace(candidate.from, candidate.to, citation);
+            replace(candidate.from, candidate.to, '');
             return true;
         } finally {
             if (this.state === attaching) this.invalidate();

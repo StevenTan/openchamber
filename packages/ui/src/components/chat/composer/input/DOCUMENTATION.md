@@ -52,12 +52,10 @@ preferences are inputs to these owners.
 - Attachment and reference callbacks retain the draft they started with.
   Completion after a switch updates that draft's saved state, never whichever
   composer now owns focus. References that fail to load leave no empty chip.
-- File intake reserves a citation before inserting its text, follows converted
-  filenames, and cites rejected files only after successful attachment. Sends
-  and queue writes wait for current intake to settle.
-- Text and attached comments determine which files leave with a send, with
-  annotation screenshots included. Deleting a citation omits its file while
-  undo can bring it back; names survive reload as unavailable chips.
+- File intake reserves pending filenames to keep simultaneous pastes distinct.
+  Sends and queue writes wait for current intake to settle.
+- Files in the attachment cards can be sent without a citation in the draft.
+  Attached comments also contribute their files, including annotation screenshots.
 - Mentioned documents and images convert at send or queue time because later
   queue delivery cannot read those sources. Queue capture resolves confirmed
   mentions, snippets and context against what the user saw when typing.
@@ -97,9 +95,8 @@ preferences are inputs to these owners.
 - Reference-picking and large-paste choices remain scoped to their original
   draft. Delayed paste actions read live text and attachments, and unmounting a
   focused composer disables native image commits for the next keyboard field.
-- An explicit large-paste choice restores the post-insertion selection after
-  focusing the editor, so the choice's focus handoff keeps subsequent typing
-  beside the inserted text or file reference.
+- A large-paste choice returns focus to the editor. Attaching preserves the
+  selection and pasting inline places the caret after the inserted text.
 - Programmatic text restoration does not open typed-token pickers. Completion
   marks its occurrence before the synchronous edit callback resolves another
   trigger, and caret edits place text and selection in one transaction.

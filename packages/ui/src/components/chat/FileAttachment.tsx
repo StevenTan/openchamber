@@ -7,12 +7,12 @@ import { useDirectoryStore } from '@/stores/useDirectoryStore';
 import { toast } from '@/components/ui';
 import { cn } from '@/lib/utils';
 import { formatFileSize } from '@/lib/fileSize';
-import { getLanguageFromExtension, isDrawioFile, isExcalidrawFile } from '@/lib/toolHelpers';
+import { isDrawioFile, isExcalidrawFile } from '@/lib/toolHelpers';
 import { trackerPresentation } from '@/lib/trackers/presentation';
-import { decodeDataUrlText, getIssueLinkKind, getRepositoryIssueLinkProvider, getTrackerItemLinkProvider, isTextLikeFile, resolveAttachmentOpenTarget, type IssueLinkKind } from '@/lib/messages/attachmentPreview';
+import { getIssueLinkKind, getRepositoryIssueLinkProvider, getTrackerItemLinkProvider, resolveAttachmentOpenTarget, type IssueLinkKind } from '@/lib/messages/attachmentPreview';
 import { ProviderIcon } from '@/components/sourceControl/ProviderIcon';
 import { useSourceControlProvider } from '@/lib/source-control/providers/registry';
-import { useOpenAttachment } from './message/useOpenAttachment';
+import { useOpenAttachment } from '@/hooks/useOpenAttachment';
 import { INLINE_SERVER_ATTACHMENT_ID_PREFIX } from './composer/attachments/inlineMentionAttachments';
 import { Tooltip, TooltipTrigger, TooltipContent } from '@/components/ui/tooltip';
 import { StatusImage } from '@/components/ui/status-image';
@@ -345,17 +345,10 @@ export const MessageFilesDisplay = memo(({ files, onShowPopup, compact = false, 
       return;
     }
 
-    if (isTextLikeFile(file)) {
-      const text = decodeDataUrlText(file.url);
-      if (text !== null) {
-        onShowPopup({
-          open: true,
-          title: fileName,
-          content: text,
-          language: getLanguageFromExtension(fileName) || undefined,
-        });
-        return;
-      }
+    const target = resolveAttachmentOpenTarget(file, fileItems);
+    if (target) {
+      void openAttachment(target);
+      return;
     }
 
     onShowPopup({
@@ -368,7 +361,7 @@ export const MessageFilesDisplay = memo(({ files, onShowPopup, compact = false, 
         filename: fileName,
       },
     });
-  }, [onShowPopup]);
+  }, [fileItems, onShowPopup, openAttachment]);
 
   if (fileItems.length === 0) return null;
 
