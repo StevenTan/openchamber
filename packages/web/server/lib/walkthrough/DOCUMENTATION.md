@@ -246,7 +246,7 @@ catalog the way the small model's level is checked (`small-model`'s
 keeps the review on screen until the user regenerates.
 
 The separation exists because the two roles pull in opposite directions: the
-small model is chosen to be cheap and fast for recaps and commit messages, while
+small model is chosen to be cheap and fast for commit messages, while
 this one needs schema-shaped output and enough context for a whole diff. Forcing
 one setting to serve both means degrading one feature to fix the other.
 

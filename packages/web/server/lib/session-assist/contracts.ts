@@ -1,5 +1,4 @@
 export interface AssistTargets {
-  recap: boolean;
   suggestion: boolean;
 }
 

@@ -139,14 +139,14 @@ describe('Google Decisions requests', () => {
 
   it('joins list instructions a line per item for the session-work and goal checks', () => {
     const turnEnd = buildTurnEndRequest({
-      history: [], request: 'ship it', answer: 'Done.', ask: { wrapUp: true, reviewReady: true, recap: true, nextStep: true },
+      history: [], request: 'ship it', answer: 'Done.', ask: { wrapUp: true, reviewReady: true, nextStep: true },
     });
     const work = toGeminiDecisionsRequest(turnEnd);
     expectGoogleRequest(work);
     expect(work.questions.report.instructions).toBe(turnEnd.questions.report.instructions.join('\n'));
     expect(work.questions.report.criteria).toBeUndefined();
-    expect(work.questions.recap.criteria).toEqual({
-      true_description: turnEnd.questions.recap.criteria.true, false_description: turnEnd.questions.recap.criteria.false,
+    expect(work.questions.review_ready.criteria).toEqual({
+      true_description: turnEnd.questions.review_ready.criteria.true, false_description: turnEnd.questions.review_ready.criteria.false,
     });
 
     const audit = buildJevAuditRequest({ objective: 'Add a test', answer: 'Done: test added.' });

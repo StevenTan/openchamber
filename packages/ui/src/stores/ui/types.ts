@@ -181,7 +181,6 @@ export interface UIStore {
   eventStreamHint: string | null;
   showReasoningTraces: boolean;
   streamingAutoFollowEnabled: boolean;
-  sessionRecapEnabled: boolean;
   sessionSuggestionEnabled: boolean;
   sessionWorkEnabled: boolean;
   sessionReviewOfferEnabled: boolean;
@@ -444,7 +443,6 @@ export interface UIStore {
   setEventStreamStatus: (status: EventStreamStatus, hint?: string | null) => void;
   setShowReasoningTraces: (value: boolean) => void;
   setStreamingAutoFollowEnabled: (value: boolean) => void;
-  setSessionRecapEnabled: (value: boolean) => void;
   setSessionSuggestionEnabled: (value: boolean) => void;
   setSessionWorkEnabled: (value: boolean) => void;
   setSessionReviewOfferEnabled: (value: boolean) => void;

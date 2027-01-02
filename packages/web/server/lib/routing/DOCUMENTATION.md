@@ -297,8 +297,7 @@ Nobody waits for the turn-end check or a goal's progress check, and their
 request is larger than a routing one. The reporter of #6743 measured a loaded
 `d3:9b` on a laptop at 2 to 3 s for a routing request and 5.7 to 6.6 s for the
 check after a turn, so with
-4 s the "looks done" hint and the review offer never came and the recap filter
-never ran. A hung endpoint now delays the recap's quiet window, and each goal
+4 s the "looks done" hint and the review offer never came. A hung endpoint delays each goal
 continuation before the small model takes over, by 15 s instead of 4. Routing and the safety net keep 4 s, and get no retry: that wait
 sits in front of every send and every permission.
 

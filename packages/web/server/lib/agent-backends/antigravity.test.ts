@@ -584,12 +584,12 @@ test('AGY checkpoints keep recent streamed text and archived tool references wit
   });
   const latest = [
     textMessage('newRequest', 'user', 'latest request' + 'N'.repeat(1_200)),
-    textMessage('newAnswer', 'assistant', 'R'.repeat(46_500)),
+    textMessage('newAnswer', 'assistant', 'R'.repeat(42_000)),
   ];
   storage.saveMessages([
     textMessage('oldAnswer', 'assistant', 'skip this reply'),
     textMessage('middleRequest', 'user', 'M'.repeat(54_350)),
-    textMessage('progress', 'assistant', 'progress before steering'),
+    textMessage('progress', 'assistant', 'progress before steering' + ' step'.repeat(400)),
     textMessage('steer', 'user', 'follow-up'),
     textMessage('middleAnswer', 'assistant', 'progress after steering'),
     ...latest,
@@ -610,7 +610,7 @@ test('AGY checkpoints keep recent streamed text and archived tool references wit
   assert.ok(layered.includes(document.path));
   assert.ok(layered.includes(reference));
   assert.doesNotMatch(layered, /progress|skip this reply|missing middle|file_write|�/);
-  assert.match(layered, /\[user 3\]\nM{54350}\n\[user 4\]\nfollow-up\n\[assistant\]\n前{128}…\[\d+ bytes omitted\]…后{128}\n\[user 5\]\nlatest requestN{1200}\n\[assistant\]\nR{46500}$/);
+  assert.match(layered, /\[user 3\]\nM{1024}…\[13076 tokens omitted\]…M{1022}\n\[user 4\]\nfollow-up\n\[assistant 4\]\n前{128}…\[\d+ bytes omitted\]…后{128}\n\[user 5\]\nlatest requestN{1200}\n\[assistant\]\nR{42000}$/);
   const fork = 'ses_ag_photo_fork';
   copyAntigravityHistory(storage, sessionID, fork, path.join(directory, 'native.db'));
   const nativePath = path.join(directory, 'rewind.db');
@@ -805,7 +805,7 @@ test('automatic compaction continues only unfinished work and refreshes instruct
   try {
     const row = native.prepare('SELECT step_payload FROM steps WHERE step_type = 23 ORDER BY idx DESC LIMIT 1').get();
     const payload = Buffer.from(z.instanceof(Uint8Array).parse(row?.step_payload)).toString('utf8');
-    assert.match(payload, /\[assistant\]\nx{384}…\[\d+ bytes omitted\]…x+\n\ncompact after answer/);
+    assert.match(payload, /\[assistant 2\]\nx{384}…\[\d+ bytes omitted\]…x+\n\ncompact after answer/);
   } finally { native.close(); }
   await backend.send(auto.id, { id: 'msg_next', text: 'usage', files: [], context: [] });
   await backend.wait(auto.id, t.signal);

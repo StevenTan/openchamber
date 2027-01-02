@@ -791,9 +791,6 @@
     "providerOrder": {
       "scope": "profile"
     },
-    "sessionRecapEnabled": {
-      "scope": "profile"
-    },
     "sessionSuggestionEnabled": {
       "scope": "profile"
     },

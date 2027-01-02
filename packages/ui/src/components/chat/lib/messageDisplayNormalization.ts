@@ -1,9 +1,14 @@
+import { projectTurnSummary } from '@openchamber/sdk/conversations/turn-summary';
+import { isSessionNoticePart } from '@/lib/opencode/session-notices';
 import { normalizeParts } from '../message/partUtils';
 import type { ChatMessageEntry } from './turns/types';
 
 const normalizeMessageParts = (message: ChatMessageEntry): ChatMessageEntry => {
-    const parts = normalizeParts(message.parts);
-    if (parts.length === message.parts.length) {
+    const valid = normalizeParts(message.parts);
+    let last = valid.length - 1;
+    while (last >= 0 && isSessionNoticePart(valid[last])) last--;
+    const parts = projectTurnSummary(message.info, valid, true, last);
+    if (parts === valid && parts.length === message.parts.length) {
         return message;
     }
     return {

@@ -12,7 +12,6 @@ import { isVSCodeRuntime } from '@/lib/desktop';
 import { isSessionPinned } from '@/lib/sessionPins';
 import { isLeadSession } from '@/lib/sessionLead';
 import { getSessionGoal } from '@/lib/sessionGoalMetadata';
-import { getCurrentSessionAssist } from '@/lib/sessionAssistMetadata';
 import { openGuestSurface } from '@/lib/guests/open-surface';
 import { openGuestUrl } from '@/lib/guests/open-url';
 import type { RowGuestMark } from '@/lib/guests/marks';
@@ -20,7 +19,6 @@ import { pluginModeFromId } from '@/lib/surfaces/modes';
 import { resolveEffectiveDirectory } from '@/hooks/useEffectiveDirectory';
 import { getSessionActivityTime } from '@/sync/session-ordering';
 import { streamPerfCount } from '@/stores/utils/streamDebug';
-import { useUIStore } from '@/stores/useUIStore';
 import { DraggableSessionRow } from '../folders/sessionFolderDnd';
 import { isPinnedZoneRowKey, sessionExpansionKey } from '../sessionSidebarRowModel';
 import { formatSessionCompactDateLabel, formatSessionDateLabel } from '../utils';
@@ -214,7 +212,6 @@ function SessionNodeItemComponent(props: SessionNodeItemProps): React.ReactNode 
   });
   const { isRowSelected, selectionModeEnabled } = interactions;
   const highlighted = isActive || isRowSelected;
-  const sessionRecapEnabled = useUIStore((state) => state.sessionRecapEnabled);
 
   const sessionTimestamp = getSessionActivityTime(session) || Date.now();
   const sessionUpdatedLabel = formatSessionDateLabel(sessionTimestamp);
@@ -269,9 +266,6 @@ function SessionNodeItemComponent(props: SessionNodeItemProps): React.ReactNode 
     ? <Icon name="error-warning" className="h-4 w-4 text-status-warning" />
     : null;
 
-  const currentRecap = sessionRecapEnabled && !isStreaming
-    ? getCurrentSessionAssist(session)?.recap || null
-    : null;
   const rowBadges = (hasPendingPermission || hasPendingForm)
     ? <PendingRequestBadges hasPermission={hasPendingPermission} hasForm={hasPendingForm} />
     : null;
@@ -411,7 +405,6 @@ function SessionNodeItemComponent(props: SessionNodeItemProps): React.ReactNode 
                     refLines={refLines}
                     trackerDirectory={trackerDirectory}
                     guestMarks={guestMarks}
-                    recap={currentRecap}
                   />
                 </TooltipContent>
               ) : null}

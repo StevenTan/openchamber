@@ -2480,8 +2480,6 @@ export const settingsDict = {
   'settings.openchamber.visual.field.userMessageRenderingAria': 'ユーザーメッセージ表示: {option}',
   'settings.openchamber.visual.field.mermaidRenderingAria': 'Mermaid 表示: {option}',
   'settings.openchamber.visual.field.diffLayoutAria': 'Diff レイアウト: {option}',
-  'settings.openchamber.visual.field.sessionRecap': 'セッションの要約を生成',
-  'settings.openchamber.visual.field.sessionRecapAria': 'エージェントの完了後に要約を生成します',
   'settings.openchamber.visual.field.sessionSuggestion': 'OpenCode で次のメッセージを提案',
   'settings.openchamber.visual.field.sessionSuggestionAria': 'OpenCode の応答が終わったら次に送るメッセージを提案',
   'settings.openchamber.visual.field.sessionReviewOffer': '変更のレビューを提案',

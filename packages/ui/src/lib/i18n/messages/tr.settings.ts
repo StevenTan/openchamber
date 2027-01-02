@@ -2334,8 +2334,6 @@ export const settingsDict = {
   'settings.openchamber.visual.field.userMessageRenderingAria': 'Kullanıcı mesajı görüntüleme: {option}',
   'settings.openchamber.visual.field.mermaidRenderingAria': 'Mermaid görüntüleme: {option}',
   'settings.openchamber.visual.field.diffLayoutAria': 'Diff yerleşimi: {option}',
-  'settings.openchamber.visual.field.sessionRecap': 'Session Özeti Oluştur',
-  'settings.openchamber.visual.field.sessionRecapAria': 'Agent işini bitirdikten sonra özet oluşturur',
   'settings.openchamber.visual.field.sessionSuggestion': 'OpenCode’da sonraki mesajımı öner',
   'settings.openchamber.visual.field.sessionSuggestionAria': 'OpenCode yanıtını tamamladığında sonraki mesajımı öner',
   'settings.openchamber.visual.field.sessionReviewOffer': 'Değişiklikleri incelemeyi öner',

@@ -26,6 +26,16 @@ const assistantDetails = (markdown: string): string[] =>
   [...markdown.matchAll(/\*\*Assistant\*\*\n\n\*[^*]*\(([^)]*)\)\*/g)].map((match) => match[1]);
 
 describe('session export', () => {
+  test('exports the final text without a live turn recap', () => {
+    const reply = answer();
+    if (reply.info.role === 'assistant') reply.info.finish = 'stop';
+    reply.parts = [text('a1', 'Fixed it\n:::turn_summary\nRecap only\n:::')];
+    const markdown = formatSessionAsMarkdown([user(), reply], 'Session');
+    expect(markdown).toContain('Fixed it');
+    expect(markdown).not.toContain('Recap only');
+    expect(markdown).not.toContain(':::turn_summary');
+  });
+
   test('exports attached context as context and drops server prompt plumbing', () => {
     const attached: SessionRecord = {
       info: {

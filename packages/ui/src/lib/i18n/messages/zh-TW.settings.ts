@@ -2323,8 +2323,6 @@ export const settingsDict = {
   'settings.openchamber.visual.field.userMessageRenderingAria': '使用者訊息渲染：{option}',
   'settings.openchamber.visual.field.mermaidRenderingAria': 'Mermaid 渲染：{option}',
   'settings.openchamber.visual.field.diffLayoutAria': '差異佈局：{option}',
-  'settings.openchamber.visual.field.sessionRecap': '產生工作階段回顧',
-  'settings.openchamber.visual.field.sessionRecapAria': '代理完成後產生回顧',
   'settings.openchamber.visual.field.sessionSuggestion': '在 OpenCode 中建議下一則訊息',
   'settings.openchamber.visual.field.sessionSuggestionAria': 'OpenCode 回覆完成後，建議下一則訊息',
   'settings.openchamber.visual.field.sessionReviewOffer': '提議審查變更',

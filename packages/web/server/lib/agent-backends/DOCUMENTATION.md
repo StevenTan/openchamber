@@ -86,7 +86,7 @@ descriptions over 512 encoded bytes as omitted. Values live in the local
 
 A cross-backend transfer creates a session with the other backend's defaults.
 The catalog publishes it after copying the transcript and inheriting the folder.
-The source model generates the seven-section summary in the background, even
+The source model generates the eight-section summary in the background, even
 for short histories. The target can change models immediately. Sending, queuing,
 compacting, forking and further transfers wait for the summary. A failed or
 interrupted summary leaves the copy intact. Retry updates the same notice and
@@ -120,12 +120,12 @@ counts imported user messages when resolving a turn number. Native operations
 such as revert can only target the new turns.
 
 Managed OpenCode keeps OpenAI native compaction. For manual and automatic
-compactions the bundled CLI requests the shared 24K/14K/2K history from the
+compactions the bundled CLI requests the shared 22K/14K/4K history from the
 authenticated local `agent-tool/compaction-history` route. It sends the last
 covered message ID and the user count through that ID. The host pages backward
 through original messages, merges recorded tool activity and archives files.
 It skips older checkpoints, reasoning, system messages and skill bodies.
-The route also supplies the same seven-section prompt as Antigravity and
+The route also supplies the same eight-section prompt as Antigravity and
 transfers. The current model generates a readable summary alongside native
 compaction from the same covered conversation. Only the generation receives
 the prompt. It runs over HTTP with tool choice disabled and is metered as
@@ -161,7 +161,7 @@ unknown references stay visible with a warning for history lookup.
 Managed OpenCode uses the authenticated `agent-tool/compaction-summary`
 route for this step. Encrypted provider data stays intact.
 
-The seven-section summary merges prior decisions with newer evidence. It
+The eight-section summary merges prior decisions with newer evidence. It
 preserves goals, constraints, verified milestones, rationale and the point
 reached even when a request spans several checkpoints. It quotes wording
 when precision matters and cites explicit user numbers for retrieval.
@@ -170,6 +170,10 @@ changes. Corrections replace superseded details. Findings retain their scope,
 evidence and source references. Open issues retain failed attempts, outcomes
 and remaining checks, with hypotheses kept separate from verified causes.
 It retains hard-to-recover facts, Git state and up to 15 relevant paths.
+The final section groups reusable outcomes by topic, including their limits
+and lookup references. It draws on every section of earlier summaries so
+older checkpoints can contribute even without a separate history section.
+Later evidence updates these entries without reopening completed tasks.
 The checkpoint describes earlier conversation
 as history. The internal continuation resumes the unfinished request without
 announcing the summary process or suggesting a change of agent.
@@ -179,8 +183,10 @@ OpenCode, Antigravity and transfers share a 40,000-token history budget.
 section offsets. Checkpoint metadata stores the readable text counts so
 opening a card does not require tokenizing the same history again.
 Unused space carries
-over to the next older layer. In all three layers, `[user N]` matches
-`session.messages` with `messageNumber: N`. Numbers count user messages from
+over to the next older layer. The labels `[user N]`, `[assistant N]` and
+`[assistant summary N]` identify the same turn for `session.messages` with
+`messageNumber: N`. Only final answers and their recaps carry a reply number.
+Intermediate commentary uses `[assistant]`. Numbers count user messages from
 the start of the retained session, including attachment-only messages and
 follow-ups. A fork retains its prefix numbers and a rewind frees the removed numbers.
 
@@ -195,7 +201,7 @@ for display, search and copying. Older inputs keep their original rendering.
 All three layers retain user references and answers to async questions in
 chronological order. These records share the user's turn number.
 
-- Recent 24K tokens keep user and assistant text, supplemental context and
+- Recent 22K tokens keep user and assistant text, supplemental context and
   completed or failed calls with arguments, status, errors, output paths and
   image references. A returned command can still be running. It keeps its
   session ID while running and reports the exit code or signal when known.
@@ -217,20 +223,29 @@ chronological order. These records share the user's turn number.
   layer, the history reserves space for the request, its number and its
   attachment references. Requests over 16 KiB keep up to 8 KiB at each
   end. The full text returns when it fits after packing older history.
-  Up to 3K of the 24K cover earlier work in that same turn. The selection
+  Up to 3K of the 22K cover earlier work in that same turn. The selection
   favors answers and references, failures, running commands and command
   outcomes, then file changes, images and subagent launches, then progress
   text and described calls. A file edit inside Code Mode counts toward the
   enclosing script. The newest records can use any unused part of the 3K.
 - The preceding 14K keep user messages in order, including steering inputs.
-  Each successful turn contributes only the final answer, up to 384 UTF-8
-  bytes at each end. The last assistant message in the turn must end in
+  User text over 512 tokens keeps up to 256 tokens at each end.
+  The bundled OpenCode Codex agent and AGY share the turn recap prompt.
+  Each successful turn contributes its final answer up to 768 UTF-8 bytes.
+  For longer answers this layer uses the model's same-language recap under
+  `[assistant summary N]` when available, otherwise up to 384 bytes at each end.
+  Recent history and `session.messages` use answer text without the recap.
+  AGY reads the raw block from its stored text during compaction. Projected
+  text parts carry the recap in metadata. The last assistant message must end in
   text. Earlier progress, reasoning and tool calls stay out of this layer.
   A checkpoint triggered by a finished answer receives its reply ID directly
   because the turn settles after compaction. A partial rewind clears the turn
   outcome and sets the stop reason to `rewound` so earlier progress stays
   out of the answer. Imported turns can lack both an outcome and input origins.
-- The oldest 2K keep only user messages. Each user message travels with
+- The oldest 4K keep only user messages and their references. User text over
+  256 tokens keeps up to 128 tokens at each end. Both older layers mark the
+  omitted token count and keep attachment references outside the text limit.
+  Each user message travels with
   its images and other attachments, including messages with no text.
   Other attachments retain their filename, MIME type and archive path,
   local path or original remote URL. If a user message exceeds all remaining
@@ -429,7 +444,8 @@ worker; removing a released session uses the stored record directly.
   Commands, files, browser operations and session control run inside Code Mode.
   OpenChamber's MCP services perform approvals. ACP permission callbacks admit
   the call to those services.
-- The custom agent's system prompt is loaded from `antigravity-agent-prompt.txt`.
+- The custom agent's system prompt combines `antigravity-agent-prompt.txt`
+  with the shared instructions in `turn-summary-prompt.ts`.
   It follows the Codex default agent's guidance on task completion, permissions,
   communication, skills, tool use and research.
   Antigravity keeps its own named instruction updates, native search and image

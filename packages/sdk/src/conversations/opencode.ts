@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { inputOrigin } from './input-origin.js';
 import { compact } from './identities.js'
+import { projectTurnSummary } from './turn-summary.js'
 
 import type {
   ConfigEntry,
@@ -403,16 +404,16 @@ export function projectMessage(info: SessionMessageInfo, sessionID: string): Pro
         parts: projectUserParts(info, { sessionID, messageID: info.id, created: info.time.created }),
       }
     }
-    case "assistant":
-      return {
-        message: projectAssistantMessage(info, sessionID),
-        parts: projectAssistantContent(info.content, {
-          sessionID,
-          messageID: info.id,
-          created: info.time.created,
-          completed: info.time.completed,
-        }),
-      }
+    case "assistant": {
+      const message = projectAssistantMessage(info, sessionID)
+      const parts = projectAssistantContent(info.content, {
+        sessionID,
+        messageID: info.id,
+        created: info.time.created,
+        completed: info.time.completed,
+      })
+      return { message, parts: projectTurnSummary(message, parts) }
+    }
     case "synthetic":
       return {
         message: compact({

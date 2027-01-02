@@ -435,7 +435,6 @@ describe('openchamber events', () => {
       for (const payload of [
         { type: 'openchamber:page-waiting', properties: { sessionID: 'ses_1', directory: '/repo', page: { id: 'call_1', title: 'Pick' } } },
         { type: 'openchamber:page-settled', properties: { sessionID: 'ses_1', pageID: 'call_1' } },
-        { type: 'openchamber:session-assist', properties: { sessionID: 'ses_1', directory: null, pending: true } },
         { type: 'openchamber:session-archived', properties: { sessionID: 'ses_1', archivedAt: 42 } },
         // OpenCode announces metadata itself on every transport.
         { type: 'openchamber:session-metadata', properties: { sessionID: 'ses_1', metadata: { pinned: true } } },
@@ -445,7 +444,6 @@ describe('openchamber events', () => {
       expect(events).toEqual([
         { type: 'openchamber.page-waiting', properties: { sessionID: 'ses_1', directory: '/repo', page: { id: 'call_1', title: 'Pick' } } },
         { type: 'openchamber.page-settled', properties: { sessionID: 'ses_1', pageID: 'call_1' } },
-        { type: 'openchamber.session-assist', properties: { sessionID: 'ses_1', directory: null, pending: true } },
         { type: 'session.patched', properties: { sessionID: 'ses_1', patch: { time: { archived: 42 } } } },
       ]);
     } finally {

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { setImmediate as yieldToEvents } from 'node:timers/promises';
 import type { Session as NativeSession } from '@openchamber/sdk/conversations/model';
+import { finalAnswerText } from '@openchamber/sdk/conversations/turn-summary';
 import type { createAntigravitySearchSource } from '../agent-backends/antigravity-search.js';
 import { sessionParentId } from '../session-lineage.js';
 import type { MessageListInput, OpenCodeClient, SessionMessageGetInput } from '@opencode/client';
@@ -46,6 +47,8 @@ const messageSchema = z.discriminatedUnion('type', [
   z.object({
     id: z.string().min(1),
     type: z.literal('assistant'),
+    finish: z.string().nullish(),
+    error: z.unknown().optional(),
     content: z.array(z.unknown()).nullish(),
     time: z.object({ created: z.number(), completed: z.number().nullish() }),
   }),
@@ -109,7 +112,10 @@ const joinParts = (message: AssistantMessage, schema: typeof textPartSchema | ty
   const blocks = [];
   for (const part of message.content ?? []) {
     const parsed = schema.safeParse(part);
-    if (parsed.success && parsed.data.text.trim()) blocks.push(parsed.data.text.trim());
+    if (!parsed.success) continue;
+    const text = parsed.data.type === 'text' && part === message.content?.at(-1)
+      ? finalAnswerText(message, parsed.data.text) : parsed.data.text;
+    if (text.trim()) blocks.push(text.trim());
   }
   return blocks.length > 0 ? blocks.join('\n\n') : null;
 };

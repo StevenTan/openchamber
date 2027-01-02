@@ -19,7 +19,6 @@ type SessionRowTooltipBodyProps = {
   refLines: readonly SessionRefLine[];
   trackerDirectory: string | null;
   guestMarks: readonly RowGuestMark[];
-  recap: string | null;
 };
 
 export function SessionRowTooltipBody({
@@ -33,7 +32,6 @@ export function SessionRowTooltipBody({
   refLines,
   trackerDirectory,
   guestMarks,
-  recap,
 }: SessionRowTooltipBodyProps): React.ReactNode {
   const { t } = useI18n();
   return (
@@ -58,9 +56,6 @@ export function SessionRowTooltipBody({
       ) : null}
       {refLines.length > 0 ? <SidebarRefLinks items={refLines} directory={trackerDirectory} /> : null}
       {guestMarks.length > 0 ? <GuestRowMarkLines marks={guestMarks} /> : null}
-      {recap ? (
-        <p className="min-w-0 line-clamp-4 text-muted-foreground">{recap}</p>
-      ) : null}
     </div>
   );
 }

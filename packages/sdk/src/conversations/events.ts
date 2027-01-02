@@ -99,7 +99,6 @@ export type SyncEvent =
   | { type: "openchamber.permission-left-for-user"; properties: { permissionId: string; sessionId: string; directory: string | null; spaceId?: string } }
   | { type: "openchamber.page-waiting"; properties: { sessionID: string; directory: string | null; page: { id: string; title: string } } }
   | { type: "openchamber.page-settled"; properties: { sessionID: string; pageID: string } }
-  | { type: "openchamber.session-assist"; properties: { sessionID: string; directory: string | null; pending: boolean } }
 
 export type OpenchamberNotification = {
   kind?: string

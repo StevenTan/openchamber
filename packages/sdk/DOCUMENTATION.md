@@ -9,8 +9,15 @@ shared history-truncation event with the conversation's existing identity.
 The `@openchamber/sdk/conversations/*` entries own shared conversation, message,
 catalog and interaction types. The Antigravity projection supplies identical
 message identities and parts for stored history and live UI updates.
+The turn-summary projection separates a completed assistant answer's terminal
+`:::turn_summary` Markdown block from its text, exposing its contents as
+`metadata.openchamberTurnSummary` on the final text part. Live views can
+withhold a possible suffix while the backend continues to append raw deltas.
+Fenced examples, failed turns and incomplete blocks remain ordinary text.
 Checkpoint details carry ordered text items and encrypted block sizes.
 Text items can carry `tokens` measured with `gpt-tokenizer` (`o200k_base`).
+History excerpts use the same encoding and trim incomplete UTF-8 characters
+at either cut before reporting the number of omitted tokens.
 The total covers the serialized text. Summary, user, assistant and tool counts
 measure decoded contents independently. These are separate from provider usage.
 Indexed history items carry `spans` tuples of section, start and length.

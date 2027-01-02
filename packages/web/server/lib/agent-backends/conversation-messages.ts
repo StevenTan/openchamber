@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { MessageRecord } from '@openchamber/sdk/conversations/http';
 import type { Part } from '@openchamber/sdk/conversations/model';
+import { projectTurnSummary } from '@openchamber/sdk/conversations/turn-summary';
 import type { SqliteConnection } from '../message-search/sqlite.js';
 import { readPartPatches, storePartPatches } from './conversation-patches.js';
 
@@ -88,5 +89,5 @@ export function readMessage(db: SqliteConnection, info: MessageRecord['info'], w
     if (part.type === 'text' || part.type === 'reasoning') part.text += text;
     else if (part.type === 'tool' && part.state.status === 'pending') part.state.raw += text;
   }
-  return { info, parts: parts.map(part => readPartPatches(db, part, whole)) };
+  return { info, parts: projectTurnSummary(info, parts.map(part => readPartPatches(db, part, whole))) };
 }

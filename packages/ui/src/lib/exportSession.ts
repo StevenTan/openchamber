@@ -1,3 +1,4 @@
+import { projectTurnSummary } from '@openchamber/sdk/conversations/turn-summary';
 import type { Message, Part } from '@/lib/opencode/model';
 import { hasParts } from '@/lib/opencode/model';
 import { getRegisteredRuntimeAPIs } from '@/contexts/runtimeAPIRegistry';
@@ -64,7 +65,7 @@ function formatMessageHeader(record: SessionMessageRecord): string {
 }
 
 export function formatMessageRecordText(record: SessionMessageRecord): string {
-  return formatMessageText(record.parts, { user: record.info.role === 'user' });
+  return formatMessageText(projectTurnSummary(record.info, record.parts, true), { user: record.info.role === 'user' });
 }
 
 function formatMessageAsMarkdown(record: SessionMessageRecord): string {

@@ -2447,8 +2447,6 @@ export const settingsDict = {
   'settings.openchamber.visual.field.userMessageRenderingAria': '사용자 메시지 렌더링: {option}',
   'settings.openchamber.visual.field.mermaidRenderingAria': 'Mermaid 렌더링: {option}',
   'settings.openchamber.visual.field.diffLayoutAria': 'Diff 레이아웃: {option}',
-  'settings.openchamber.visual.field.sessionRecap': '세션 요약 생성',
-  'settings.openchamber.visual.field.sessionRecapAria': '에이전트가 완료되면 요약을 생성합니다',
   'settings.openchamber.visual.field.sessionSuggestion': 'OpenCode에서 다음 메시지 제안',
   'settings.openchamber.visual.field.sessionSuggestionAria': 'OpenCode의 답변이 끝나면 다음에 보낼 메시지 제안',
   'settings.openchamber.visual.field.sessionReviewOffer': '변경 사항 검토 제안',

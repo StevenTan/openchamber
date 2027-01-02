@@ -98,7 +98,6 @@ import { configureProjectStartCommandSource, openCodeProjectStartCommandSource }
 import { createOpenCodeWatcherRuntime } from './lib/opencode/watcher.js';
 import { createTurnStartReader } from './lib/opencode/turn-start.js';
 import { createSessionActivityProbe } from './lib/opencode/session-activity.js';
-import { createSessionAssistRuntime } from './lib/session-assist/runtime.js';
 import { createSessionGoalRuntime } from './lib/session-goal/runtime.js';
 import { createGoalPersistence } from './lib/session-goal/interruption.js';
 import { createContextObligatoryRuntime } from './lib/context-obligatory/runtime.js';
@@ -1102,21 +1101,6 @@ const turnDurationRecorder = createTurnDurationRecorder({
   isChildSession: (sessionID) => sessionLineage.isChild(sessionID),
 });
 
-const sessionAssistRuntime = createSessionAssistRuntime({
-  buildOpenCodeUrl,
-  getOpenCodeAuthHeaders,
-  getSmallModelService: async () => import('./lib/small-model/index.js'),
-  persistSessionAssist: (sessionID, directory, assist) =>
-    persistSessionMetadataPatch(sessionID, { openchamber: { assist } }, { directory }),
-  isSessionArchived: (sessionID) => openChamberSessionService.sessionArchive.isArchived(sessionID),
-  evaluateTurn: (input) => sessionWorkRuntime.evaluateTurnEnd(input),
-  lineage: sessionLineage,
-  onPendingChange: ({ sessionId, directory, pending }) => broadcastOpenChamberUiEvent({
-    type: 'openchamber:session-assist',
-    properties: { sessionID: sessionId, directory: directory || null, pending },
-  }),
-});
-
 const sessionGoalRuntime = createSessionGoalRuntime({
   deliver: (...args) => agentBackendHost.input.deliver(...args),
   buildOpenCodeUrl,
@@ -1475,7 +1459,6 @@ globalMessageStreamHub.subscribeStatus((status) => {
   } else if (status?.type === 'disconnect' || status?.type === 'error') openCodeTrust.followLocations(false);
 });
 
-console.log('[session-assist] listening for session events');
 globalMessageStreamHub.subscribeEvent((event) => {
   const directory = isString(event?.directory) && event.directory && event.directory !== 'global'
     ? event.directory
@@ -1491,7 +1474,6 @@ globalMessageStreamHub.subscribeEvent((event) => {
     }
     sessionLineage.observe(payload);
     turnDurationRecorder.processPayload(payload, directory || payload.properties?.directory || '');
-    sessionAssistRuntime.processPayload(payload, directory || payload.properties?.directory || '');
     sessionWorkRuntime.processPayload(payload, directory || payload.properties?.directory || '');
     sessionGoalRuntime.processPayload(payload, directory || payload.properties?.directory || '');
     contextObligatoryRuntime.processPayload(payload, directory || payload.properties?.directory || '');
@@ -2320,7 +2302,6 @@ const gracefulShutdownRuntime = createGracefulShutdownRuntime({
   syncToHmrState,
   openCodeWatcherRuntime,
   chatDirectoryCleanupRuntime,
-  sessionAssistRuntime,
   sessionWorkRuntime,
   sessionGoalRuntime,
   contextObligatoryRuntime,

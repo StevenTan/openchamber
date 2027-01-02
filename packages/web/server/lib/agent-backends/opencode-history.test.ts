@@ -73,7 +73,7 @@ test('OpenCode rebuilds numbered history through the compacted message and archi
   }, storage.outputs, sessionID, 'latest', 125)).text;
   const text = await read();
   assert.match(text, /\[user 124\]\nfirst \]\]\]\]><!\[CDATA\[> request\n\[image: \d+\/\d+.png\]/);
-  assert.match(text, /working[\s\S]*exec_command[\s\S]*finished\n\[user 125\]\nfollow-up/);
+  assert.match(text, /\[assistant\]\nworking[\s\S]*exec_command[\s\S]*\[assistant 124\]\nfinished\n\[user 125\]\nfollow-up/);
   assert.doesNotMatch(text, /queued|private output|base64|x{193}/);
   const call = JSON.parse(text.split('\n').find(line => line.startsWith('{"tool"')) ?? '');
   assert.equal(call.exit_code, 0);
@@ -85,8 +85,18 @@ test('OpenCode rebuilds numbered history through the compacted message and archi
   const { text: overflow } = await openCodeCheckpoint({
     async messages() { return { items: [user('last', 'latest'), large, request], cursor: {} }; },
   }, storage.outputs, sessionID, 'last', 3);
-  assert.match(overflow, /\[user 1\][\s\S]*\[user 2\]\nstart🌏+…\[\d+ bytes omitted\]…🌏+end\n.*data.txt.*\n\[user 3\]\nlatest/u);
+  assert.match(overflow, /\[user 1\][\s\S]*\[user 2\]\nstart🌏+…\[\d+ tokens omitted\]…🌏+end\n.*data.txt.*\n\[user 3\]\nlatest/u);
   assert.ok(countText(overflow) <= 40_000);
+  const prompts = Array.from({ length: 38 }, (_, i) => user('older-' + i, ' hello'.repeat(600)));
+  const { text: layered, counts } = await openCodeCheckpoint({
+    async messages() { return { items: [user('full', ' recent'.repeat(21_700)), ...prompts, large], cursor: {} }; },
+  }, storage.outputs, sessionID, 'full', 40);
+  assert.ok(counts.total <= 40_000);
+  assert.ok(layered.includes('[user 40]\n' + ' recent'.repeat(21_700) + ']]>'));
+  assert.match(layered, /\[user 39\]\n( hello){256}…\[88 tokens omitted\]…( hello){256}\n/);
+  assert.match(layered, /\[user 2\]\n( hello){128}…\[344 tokens omitted\]…( hello){128}\n/);
+  assert.match(layered, /\[user 1\]\nstart🌏+…\[\d+ tokens omitted\]…🌏+end\n.*data.txt/u);
+  assert.doesNotMatch(layered, /�/);
   const stores = Array.from({ length: 20 }, (_, i) => ({ key: i + ']]>'.repeat(169), description: ']]>'.repeat(170), bytes: 2 }));
   const escaped = await openCodeCheckpoint({
     async messages() { return { items: [user('last', 'latest')], cursor: {} }; },
@@ -158,13 +168,33 @@ test('both checkpoints preserve the request, earlier work and prior dialogue as 
     }
     work.parts.push(command('latest-' + round, { exit_code: 0 }));
     const history = await read();
-    assert.ok(history.includes('[user 1]\noriginal constraint\n[assistant]\nprevious decision\n[user 2]\nbegin'));
+    assert.ok(history.includes('[user 1]\noriginal constraint\n[assistant 1]\nprevious decision\n[user 2]\nbegin'));
     assert.ok(!history.includes('middle') && !history.includes('�'));
     assert.match(history, /测+…\[\d+ bytes omitted\]…试+end\n\[image: \d+\/\d+.png\]/u);
     assert.match(history, /initial plan[\s\S]*file_edit.*output_file[\s\S]*"exit_code":42.*missing dependency[\s\S]*"session_id":"job-7"/);
     assert.ok(history.includes('openchamber_execute') && !history.includes('internal'));
     assert.ok(history.split('\n').at(-1)?.includes('latest-' + round));
   }
+  const note = '- 修复了中间结论丢失\n- MR !123 仍待验证';
+  const suffix = '\n\n:::turn_summary\n' + note + '\n:::';
+  records[1] = message('answer', 'assistant', '长'.repeat(800) + suffix);
+  const older = await read();
+  assert.ok(older.includes('[assistant summary 1]\n' + note));
+  assert.doesNotMatch(older, /长|:::turn_summary/);
+  const saved = storage.message(sessionID, 'answer')?.parts[0];
+  assert.ok(saved?.type === 'text');
+  assert.equal(saved.text, '长'.repeat(800));
+  assert.equal(saved.metadata?.openchamberTurnSummary, note);
+  records[1] = message('answer', 'assistant', '短'.repeat(256) + suffix);
+  assert.ok((await read()).includes('[assistant 1]\n' + '短'.repeat(256) + '\n[user 2]'));
+  records[1] = message('answer', 'assistant', 'x'.repeat(900));
+  assert.match(await read(), /x{384}…\[132 bytes omitted\]…x{384}/);
+  work.parts.length = 2;
+  records[2] = message('current', 'user', 'short request');
+  records[1] = message('answer', 'assistant', '长'.repeat(800) + suffix);
+  const recent = await read();
+  assert.ok(recent.includes('[assistant 1]\n' + '长'.repeat(800)));
+  assert.doesNotMatch(recent, /:::turn_summary|MR !123/);
 });
 
 test('long answers to async questions and the latest reply survive the recent history boundary', async t => {
@@ -172,7 +202,7 @@ test('long answers to async questions and the latest reply survive the recent hi
   const storage = createConversationStorage(directory);
   t.after(async () => { storage.close(); await fs.rm(directory, { recursive: true }); });
   const sessionID = 'ses_async';
-  const reply = 'r'.repeat(87_000);
+  const reply = 'r'.repeat(78_000);
   const items: MessageRecord[] = [
     { info: { sessionID, role: 'assistant', id: 'reply', time: { created: 1 }, agent: 'build', modelID: 'gpt', providerID: 'openai' },
       parts: [{ sessionID, messageID: 'reply', id: 'text', type: 'text', text: reply }] },
@@ -192,7 +222,8 @@ test('long answers to async questions and the latest reply survive the recent hi
   }
   const crowded = await read();
   assert.ok(crowded.includes('confirmed') && crowded.includes('work'));
-  assert.ok(crowded.includes('[assistant]\n' + 'r'.repeat(40_000)) && countText(crowded) <= 24_000);
+  assert.match(crowded, /\[assistant\]\nr{37000,}…\[\d+ bytes omitted\]…r{37000,}/);
+  assert.ok(countText(crowded) <= 22_000);
 });
 
 test('checkpoints keep the latest command outcome, mixed work and recoverable script previews', async t => {

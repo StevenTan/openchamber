@@ -22,7 +22,6 @@ interface ShutdownDependencies {
   openCodeWatcherRuntime: Stop;
   chatDirectoryCleanupRuntime?: Stop | null;
   sessionRuntime: { dispose: Cleanup };
-  sessionAssistRuntime?: OptionalStop;
   sessionWorkRuntime?: OptionalStop;
   sessionGoalRuntime?: OptionalStop;
   contextObligatoryRuntime?: OptionalStop;
@@ -80,7 +79,6 @@ export const createGracefulShutdownRuntime = (dependencies: ShutdownDependencies
     openCodeWatcherRuntime,
     chatDirectoryCleanupRuntime,
     sessionRuntime,
-    sessionAssistRuntime,
     sessionWorkRuntime,
     sessionGoalRuntime,
     contextObligatoryRuntime,
@@ -169,7 +167,6 @@ export const createGracefulShutdownRuntime = (dependencies: ShutdownDependencies
       () => chatDirectoryCleanupRuntime?.stop(),
       () => openCodeWatcherRuntime.stop(),
       () => sessionRuntime.dispose(),
-      () => sessionAssistRuntime?.stop?.(),
       () => sessionWorkRuntime?.stop?.(),
       () => sessionGoalRuntime?.stop?.(),
       () => contextObligatoryRuntime?.stop?.(),

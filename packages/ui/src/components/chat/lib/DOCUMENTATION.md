@@ -11,6 +11,10 @@ remain with the OpenCode integration and sync modules.
 
 ## Invariants
 
+- Display normalization projects the terminal turn recap from live text before
+  rendering or copying. Trailing session notices keep their position. The
+  source record stays unchanged for subsequent deltas.
+
 - Composer context belongs only to the prompt sent with it. A contiguous
   synthetic run before that prompt supplies its attachments; context just after
   the optimistic prompt also belongs to it when its ID precedes the prompt's.

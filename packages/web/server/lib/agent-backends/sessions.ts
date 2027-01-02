@@ -2,6 +2,7 @@ import type { SessionInfo, SessionListInput, SessionMessageInfo } from '@opencod
 import type { FilePart, Session, SyntheticMessage, ToolPart } from '@openchamber/sdk/conversations/model';
 import type { MessageRecord } from '@openchamber/sdk/conversations/http';
 import { projectToolPart, projectUserParts } from '@openchamber/sdk/conversations/opencode';
+import { finalAnswerText } from '@openchamber/sdk/conversations/turn-summary';
 import type { ControlClient } from '../openchamber-control/opencode-client.js';
 import type { FormField } from '../openchamber-control/form-answer.js';
 import type { BackendRegistry } from './registry.js';
@@ -96,7 +97,7 @@ function nativeMessage(info: SessionMessageInfo, sessionID: string, detailed: bo
   const owner = { sessionID, messageID: info.id };
   const content: NonNullable<SessionMessage['content']> = [];
   for (const item of info.content) {
-    if (item.type === 'text') content.push({ type: 'text', text: item.text });
+    if (item.type === 'text') content.push({ type: 'text', text: item === info.content.at(-1) ? finalAnswerText(info, item.text) : item.text });
     else if (detailed && item.type === 'tool') content.push(projectToolPart(item, owner));
     else if (!detailed) content.length = 0;
   }

@@ -2468,8 +2468,6 @@ export const settingsDict = {
   'settings.openchamber.visual.field.userMessageRenderingAria': 'הצגת הודעות משתמש: {option}',
   'settings.openchamber.visual.field.mermaidRenderingAria': 'הצגת Mermaid: {option}',
   'settings.openchamber.visual.field.diffLayoutAria': 'פריסת הבדלים: {option}',
-  'settings.openchamber.visual.field.sessionRecap': 'יצירת סיכום הפעלה',
-  'settings.openchamber.visual.field.sessionRecapAria': 'יצירת סיכום לאחר שהסוכן מסיים',
   'settings.openchamber.visual.field.sessionSuggestion': 'הצעת ההודעה הבאה שלי ב-OpenCode',
   'settings.openchamber.visual.field.sessionSuggestionAria': 'הצעת ההודעה הבאה שלי לאחר ש-OpenCode סיים להשיב',
   'settings.openchamber.visual.field.sessionReviewOffer': 'הצעה לסקור את השינויים',

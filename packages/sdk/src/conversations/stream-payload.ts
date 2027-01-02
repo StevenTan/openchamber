@@ -62,15 +62,6 @@ const openchamberPageSettledSchema = z.object({
   properties: z.object({ sessionID: z.string().min(1), pageID: z.string().min(1) }),
 })
 
-const openchamberSessionAssistSchema = z.object({
-  type: z.literal("openchamber:session-assist"),
-  properties: z.object({
-    sessionID: z.string().min(1),
-    directory: z.string().min(1).nullable().catch(null),
-    pending: z.boolean(),
-  }),
-})
-
 const openchamberSpaceStreamSchema = z.object({
   type: z.literal("openchamber:space-stream"),
   properties: z.object({
@@ -180,10 +171,6 @@ function translateOpenchamberEvent(type: string, payload: unknown, clock: 'host'
     case "openchamber:page-settled": {
       const parsed = openchamberPageSettledSchema.safeParse(payload)
       return parsed.success ? { type: "openchamber.page-settled", properties: parsed.data.properties } : null
-    }
-    case "openchamber:session-assist": {
-      const parsed = openchamberSessionAssistSchema.safeParse(payload)
-      return parsed.success ? { type: "openchamber.session-assist", properties: parsed.data.properties } : null
     }
     case "openchamber:permission-auto-accept.left-for-user": {
       const parsed = openchamberLeftForUserSchema.safeParse(payload)

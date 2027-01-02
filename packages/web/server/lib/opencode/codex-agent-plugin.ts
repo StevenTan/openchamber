@@ -1,5 +1,7 @@
+import { turnSummaryPrompt } from '../agent-backends/turn-summary-prompt.js';
+
 export const materializeCodexAgentPlugin = async ({ fsPromises, path, instanceDir }: { fsPromises: typeof import('node:fs/promises'); path: typeof import('node:path'); instanceDir: string }) => {
-  const prompt = await fsPromises.readFile(new URL('./codex-agent-prompt.txt', import.meta.url), 'utf8');
+  const prompt = await fsPromises.readFile(new URL('./codex-agent-prompt.txt', import.meta.url), 'utf8') + turnSummaryPrompt;
   const directory = path.join(instanceDir, 'codex-agent', 'openchamber-codex-agent');
   const source = `export default {
   id: 'openchamber-codex-agent',

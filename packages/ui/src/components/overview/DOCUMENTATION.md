@@ -7,7 +7,7 @@ done, and which worktrees can go, across every registered project. It opens
 from the sidebar's Pages section and the command palette on desktop and web,
 and from the sessions drawer's More menu on the phone
 (`OverviewPage layout="mobile"`). VS Code has none: without a server there are
-no done hints, recaps or worktrees.
+no done hints or worktrees.
 
 Why the page exists, every decision behind its rules and its look, and what is
 left to build are in `ADR.md` beside this file.
@@ -148,9 +148,7 @@ project is named only when the page spans more than one.
 Every row carries its own actions at rest (quiet, full on hover), since the
 page exists to act without opening each session; hidden-until-hover actions
 were never found. The reason a row is listed sits beside its title in the
-colour of its state, so the state is readable without the 12px mark. A second
-line under the title carries only what helps decide: a recap on a done row,
-the question asked on a waiting one.
+colour of its state, so the state is readable without the 12px mark. Waiting rows show the question below the title.
 
 Opening a row uses its own button over the text so adjacent action buttons
 remain separate buttons. An unread end uses the sidebar's unread component;

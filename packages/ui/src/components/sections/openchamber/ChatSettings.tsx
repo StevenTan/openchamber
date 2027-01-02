@@ -573,8 +573,6 @@ const AssistanceTab: React.FC = () => {
   const isVSCode = isVSCodeRuntime();
   const draftStartersVisible = useUIStore((state) => state.draftStartersVisible);
   const setDraftStartersVisible = useUIStore((state) => state.setDraftStartersVisible);
-  const sessionRecapEnabled = useUIStore((state) => state.sessionRecapEnabled);
-  const setSessionRecapEnabled = useUIStore((state) => state.setSessionRecapEnabled);
   const sessionSuggestionEnabled = useUIStore((state) => state.sessionSuggestionEnabled);
   const setSessionSuggestionEnabled = useUIStore((state) => state.setSessionSuggestionEnabled);
   const sessionReviewOfferEnabled = useUIStore((state) => state.sessionReviewOfferEnabled);
@@ -603,13 +601,6 @@ const AssistanceTab: React.FC = () => {
           label={t('settings.openchamber.visual.field.draftStartersVisible')}
           ariaLabel={t('settings.openchamber.visual.field.draftStartersVisibleAria')}
           settingsItem="chat.draft-starters-visible"
-        />
-        <SettingsCheckboxRow
-          checked={sessionRecapEnabled}
-          onChange={setSessionRecapEnabled}
-          label={t('settings.openchamber.visual.field.sessionRecap')}
-          ariaLabel={t('settings.openchamber.visual.field.sessionRecapAria')}
-          settingsItem="chat.session-recap"
         />
         <SettingsCheckboxRow
           checked={sessionSuggestionEnabled}

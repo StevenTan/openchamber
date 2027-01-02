@@ -1,16 +1,20 @@
 import { createRequire } from 'node:module';
 import type { Part, SyntheticMessage } from '@openchamber/sdk/conversations/model';
+import { splitTurnSummary } from '@openchamber/sdk/conversations/turn-summary';
 import type { CheckpointSpan } from '@openchamber/sdk/conversations/http';
 import type { ConversationStorage } from './conversation-storage.js';
 import { attachmentReference, createToolTimeline, excerpt } from './tool-history.js';
 import { isRecord, isString } from '../shared/object-guards.js';
 import type { StoredKey } from '../agent-command/src/session-memory.js';
 
-const RECENT_TOKENS = 24_000;
+const RECENT_TOKENS = 22_000;
 const PROGRESS_TOKENS = 3_000;
 const REQUEST_PREVIEW_BYTES = 16 * 1024;
 const DIALOGUE_TOKENS = 14_000;
-const REQUEST_TOKENS = 2_000;
+const DIALOGUE_REQUEST_PER_END = 256;
+const REPLY_PREVIEW_BYTES = 768;
+const REQUEST_TOKENS = 4_000;
+const OLDER_REQUEST_PER_END = 128;
 const HISTORY_TOKENS = RECENT_TOKENS + DIALOGUE_TOKENS + REQUEST_TOKENS;
 const STORE_FIELD_BYTES = 512;
 type Archives = ConversationStorage['outputs'];
@@ -141,7 +145,7 @@ function createTurnWindow() {
 export function createRecentContext(sessionID: string, files: Archives, userCount: number, stores: readonly StoredKey[] = []) {
   const header = [
     'Historical messages in chronological order. Earlier requests may be completed or superseded.',
-    'For [user N], read the turn via Code Mode tools.openchamber.control with action session.messages and messageNumber N. turnLimit counts back from N.',
+    '[user N], [assistant N] and [assistant summary N] share a user message number. Read the full turn via tools.openchamber.control with action session.messages and messageNumber N. turnLimit counts back from N.',
     `Resolve relative archive references under ${files.root}. Read images with tools.file.view_image and full arguments from input_file as needed. recorded_text may be incomplete.`,
     'Command names omit openchamber_commands_. Defaults omitted for exec_command (login=true, tty=false, yield_time_ms=10000) and write_stdin (chars="", close_stdin=false).',
     ...stores.length ? [
@@ -225,6 +229,7 @@ export function createRecentContext(sessionID: string, files: Archives, userCoun
     if (!user && layer === 'requests') return true;
     const id = message.id;
     const body: (string | { reference: string })[] = [];
+    let summary: string | undefined;
     const source = message.parts(layer === 'recent');
     const parts = !user && layer === 'recent' ? Array.from(source) : undefined;
     const record = parts && timeline(parts.filter(part => part.type === 'tool'));
@@ -254,15 +259,23 @@ export function createRecentContext(sessionID: string, files: Archives, userCoun
         }
         if (keep('tool', JSON.stringify(entry))) continue;
       } else if (part.type === 'text') {
-        const text = part.text;
-        if (!text) continue;
-        if (user) { body.push(text); continue; }
+        if (!part.text) continue;
+        if (user) { body.push(part.text); continue; }
+        const final = (!parts || parts[0] === part) && message.final(part);
+        const label = final && number > 0 ? `[assistant ${number}]` : '[assistant]';
+        const note = part.metadata?.openchamberTurnSummary;
+        const reply = isString(note) ? { text: part.text, summary: note }
+          : final && part.text.includes('\n:::turn_summary') ? splitTurnSummary(part.text) : { text: part.text };
+        const text = reply.text;
         if (turn) {
-          turn.push('assistant', '[assistant]\n' + text, 2);
+          turn.push('assistant', label + '\n' + text, 2);
           continue;
         }
-        if (layer === 'recent' && keep('assistant', '[assistant]\n' + text)) continue;
-        if (message.final(part)) body.push(text);
+        if (layer === 'recent' && keep('assistant', label + '\n' + text)) continue;
+        if (final) {
+          body.push(text);
+          summary = reply.summary;
+        }
       } else continue;
       if (layer === 'recent') {
         layer = 'dialogue';
@@ -275,30 +288,59 @@ export function createRecentContext(sessionID: string, files: Archives, userCoun
       return true;
     }
     const text = body.reverse().map(item => isString(item) ? item : item.reference).join('\n');
-    let line = user ? `[user ${userNumber}]\n${text}` : '[assistant]\n' + excerpt(text, 768);
+    if (!user) {
+      const suffix = number > 0 ? ' ' + number : '';
+      const line = summary && Buffer.byteLength(text) > REPLY_PREVIEW_BYTES
+        ? `[assistant summary${suffix}]\n${summary}`
+        : `[assistant${suffix}]\n` + excerpt(text, REPLY_PREVIEW_BYTES);
+      return retain('assistant', line, false);
+    }
+    const label = `[user ${userNumber}]`;
+    let line = label + '\n' + text;
     let cost = rowCost(line);
-    if (user && turn) {
+    if (!turn && layer === 'recent' && keep('user', line, cost)) return true;
+    const refs = body.flatMap(item => isString(item) ? [] : [item.reference]);
+    const input = refs.length ? body.filter(isString).join('\n') : text;
+    const previewLine = (preview: string) => [label, preview, ...refs].join('\n');
+    if (turn) {
       const full = line;
       const fullCost = cost;
-      const refs = body.flatMap(item => isString(item) ? [] : [item.reference]);
-      const input = body.filter(isString).join('\n');
       if (Buffer.byteLength(input) > REQUEST_PREVIEW_BYTES && fullCost + turn.tokens > remaining) {
-        line = [`[user ${userNumber}]`, excerpt(input, REQUEST_PREVIEW_BYTES), ...refs].join('\n');
+        line = previewLine(excerpt(input, REQUEST_PREVIEW_BYTES));
         cost = rowCost(line);
       }
       finishTurn(cost, line !== full);
       if (line !== full && fullCost <= HISTORY_TOKENS) {
         original = { index: lines.length, line: full, extra: fullCost - cost };
       }
+    } else {
+      if (layer === 'recent') {
+        layer = 'dialogue';
+        remaining += DIALOGUE_TOKENS;
+      }
+      const clip = (perEnd: number) => {
+        if (cost <= perEnd * 2) return;
+        const preview = tokenizer().excerptTokens(input, perEnd);
+        if (preview === input) return;
+        line = previewLine(preview);
+        cost = rowCost(line);
+      };
+      if (layer === 'dialogue') {
+        clip(DIALOGUE_REQUEST_PER_END);
+        if (cost > remaining) {
+          layer = 'requests';
+          remaining += REQUEST_TOKENS;
+        }
+      }
+      if (layer === 'requests') clip(OLDER_REQUEST_PER_END);
     }
-    if (user && cost > available()) {
-      const refs = body.flatMap(item => isString(item) ? [] : [item.reference]).join('\n');
-      const budget = Math.min(1024, available() - rowCost(refs) - 80);
-      const preview = budget >= 2 ? excerpt(body.filter(isString).join('\n'), budget) : '';
-      line = [`[user ${userNumber}]`, preview || '[see session.messages]', refs].filter(Boolean).join('\n');
+    if (cost > available()) {
+      const budget = Math.min(1024, available() - rowCost(refs.join('\n')) - 80);
+      const preview = budget >= 2 ? excerpt(input, budget) : '';
+      line = previewLine(preview || '[see session.messages]');
       cost = rowCost(line);
     }
-    return retain(message.role, line, user, cost);
+    return retain('user', line, true, cost);
   }
 
   return {

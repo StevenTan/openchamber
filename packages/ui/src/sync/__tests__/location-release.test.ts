@@ -2,12 +2,6 @@ import { afterEach, describe, expect, test } from "bun:test"
 import { createLocationRelease, directoryUse, isWorktreeDirectory, type DirectoryUse } from "../location-release"
 import { replaceGlobalSessionStatusById } from "../global-session-status"
 import { replaceDirectoryShells, resetBackgroundShells } from "../background-shells"
-import {
-  PENDING_ASSIST_MAX_AGE_MS,
-  applySessionAssistEvent,
-  resetPendingSessionAssists,
-  subscribeSessionAssistSettled,
-} from "../pending-session-assists"
 import type { WorktreeMetadata } from "@/types/worktree"
 
 // Leaving a chat or worktree directory releases its OpenCode location (and with
@@ -212,7 +206,6 @@ describe("directoryUse", () => {
   afterEach(() => {
     replaceGlobalSessionStatusById(new Map())
     resetBackgroundShells()
-    resetPendingSessionAssists()
   })
 
   test("a directory whose state this window does not hold is unknown", () => {
@@ -228,33 +221,6 @@ describe("directoryUse", () => {
     replaceGlobalSessionStatusById(new Map([["ses_2", { status: { type: "busy" }, directory: CHAT }]]))
     expect(directoryUse(CHAT, idle)).toBe("busy")
     expect(directoryUse(OTHER_CHAT, idle)).toBe("free")
-  })
-
-  test("a recap the server is still to write holds it until the server says it is done", () => {
-    const settled: boolean[] = []
-    const unsubscribe = subscribeSessionAssistSettled((isSettled) => settled.push(isSettled(CHAT)))
-    applySessionAssistEvent({ sessionID: "ses_1", directory: CHAT, pending: true }, () => null)
-    expect(directoryUse(CHAT, idle)).toBe("busy")
-    expect(directoryUse(OTHER_CHAT, idle)).toBe("free")
-    // A failed or dropped assist ends the wait the same way.
-    applySessionAssistEvent({ sessionID: "ses_1", directory: CHAT, pending: false }, () => null)
-    expect(directoryUse(CHAT, idle)).toBe("free")
-    expect(settled).toEqual([true])
-    unsubscribe()
-  })
-
-  test("a wait whose end never arrives stops holding the directory", () => {
-    const realNow = Date.now
-    const announcedAt = realNow()
-    applySessionAssistEvent({ sessionID: "ses_1", directory: CHAT, pending: true }, () => null, announcedAt)
-    expect(directoryUse(CHAT, idle)).toBe("busy")
-    const later = announcedAt + PENDING_ASSIST_MAX_AGE_MS + 1
-    Date.now = () => later
-    try {
-      expect(directoryUse(CHAT, idle)).toBe("free")
-    } finally {
-      Date.now = realNow
-    }
   })
 
   test("a background command holds it", () => {

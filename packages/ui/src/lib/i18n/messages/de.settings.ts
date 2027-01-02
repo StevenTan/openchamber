@@ -2407,8 +2407,6 @@ export const settingsDict = {
   'settings.openchamber.visual.field.userMessageRenderingAria': 'Benutzernachrichten-Rendering: {option}',
   'settings.openchamber.visual.field.mermaidRenderingAria': 'Mermaid-Rendering: {option}',
   'settings.openchamber.visual.field.diffLayoutAria': 'Diff-Layout: {option}',
-  'settings.openchamber.visual.field.sessionRecap': 'Sitzungs-Zusammenfassung generieren',
-  'settings.openchamber.visual.field.sessionRecapAria': 'Eine Zusammenfassung nach Abschluss des Agents generieren',
   'settings.openchamber.visual.field.sessionSuggestion': 'Nächste Nachricht in OpenCode vorschlagen',
   'settings.openchamber.visual.field.sessionSuggestionAria': 'Nach einer Antwort in OpenCode meine nächste Nachricht vorschlagen',
   'settings.openchamber.visual.field.sessionReviewOffer': 'Überprüfung von Änderungen anbieten',

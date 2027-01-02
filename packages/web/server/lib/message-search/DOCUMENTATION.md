@@ -1,5 +1,7 @@
 # Message search
 
+Assistant search indexes answer text without terminal turn recaps.
+
 The server indexes OpenCode and Antigravity conversations for full-text search.
 OpenCode supplies messages through its API. Antigravity uses the conversation
 catalog and reads local messages in turn order up to the session's revert

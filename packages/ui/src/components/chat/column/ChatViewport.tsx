@@ -1,5 +1,4 @@
 import React from 'react';
-import { SessionRecapNote } from '@/components/chat/SessionRecapSpacer';
 import type { Message, Part } from '@/lib/opencode/model';
 import { ChatColumnSessionContext, type ChatColumnSession } from '../chatColumnSession';
 import { ChatTranscriptContext } from './ChatTranscriptContext';
@@ -166,15 +165,7 @@ export const ChatViewport = React.memo(({
                             : `var(--chat-composer-tail-inset, ${FLOATING_COMPOSER_DEFAULT_TAIL_INSET_PX}px)`} + var(--chat-floating-panel-reserve, 0px))`
                         : (isMobile ? '40px' : '10vh'),
                 }}
-            >
-                {floatingComposer && currentSessionId ? (
-                    <div className="oc-recap-hint pointer-events-none absolute inset-x-0 top-0 transition-opacity duration-300 ease-out">
-                        <div className="chat-message-column">
-                            <SessionRecapNote sessionId={currentSessionId} directory={directory} isMobile={isMobile} />
-                        </div>
-                    </div>
-                ) : null}
-            </div>
+            />
         </>
     ), [currentSessionId, directory, floatingComposer, formsInChat, isMobile, sessionIsWorking]);
 

@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { excerpt, loadAssistContext, newestContentId } from './context.js';
-import { buildAssistPrompt } from './prompt.js';
 
 // v2 message records are flat and a page lists them newest first.
 const user = (id, text, extra = {}) => ({ id, type: 'user', text, ...extra });
@@ -192,19 +191,9 @@ describe('session assist context', () => {
     ]) expect(await load(async () => page([...pair(1), tail]))).toBeNull();
   });
 
-  it('keeps both sides of the newest exchange within a small model budget', async () => {
-    const context = await load(async () => page([
-      ...pair(1),
-      ...pair(2),
-      user('latest', `REQUEST_START${'u'.repeat(8000)}REQUEST_END`),
-      assistant('answer', `ANSWER_START${'a'.repeat(16000)}ANSWER_END`),
-    ]));
-    for (const budget of [1_000, 4_000, 14_000, 32_000, 1_000_000]) {
-      const prompt = buildAssistPrompt(context.turns, budget);
-      expect(prompt.text.length).toBeLessThanOrEqual(Math.min(budget, 32_000));
-      for (const marker of ['REQUEST_START', 'REQUEST_END', 'ANSWER_START', 'ANSWER_END']) expect(prompt.text).toContain(marker);
-    }
-    expect(buildAssistPrompt(context.turns, 500)).toBeNull();
+  it('keeps the original answer without the turn recap for routing and work checks', async () => {
+    const context = await load(async () => page([user('latest', 'Task'), assistant('answer', 'Body\n:::turn_summary\nNote\n:::')]));
+    expect(context.last.text).toBe('Body');
   });
 
   it('excerpts from both ends so the start and the end both survive', () => {

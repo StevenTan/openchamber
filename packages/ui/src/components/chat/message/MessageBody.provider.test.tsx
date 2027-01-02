@@ -47,7 +47,7 @@ const themeContext: ThemeContextValue = {
 let root: Root | undefined;
 let container: HTMLDivElement | undefined;
 
-async function renderMessage() {
+async function renderMessage(recap?: string) {
   container = document.createElement('div');
   document.body.append(container);
   root = createRoot(container);
@@ -55,10 +55,11 @@ async function renderMessage() {
     root?.render(
       <RuntimeAPIContext.Provider value={runtimeApis}>
         <ThemeSystemContext.Provider value={themeContext}>
-        <SyncProvider backend={createOpenCodeBackend(sdk)} directory="">
+        <SyncProvider backend={createOpenCodeBackend(sdk)} directory="/repo">
           <I18nProvider>
             <MessageBody
-              messageId="answer" parts={[]} isUser={false} isMessageCompleted messageFinish="stop"
+              messageId="answer" parts={recap ? [{ id: 'part', messageID: 'answer', sessionID: 'ses_1',
+                type: 'text', text: 'Answer', metadata: { openchamberTurnSummary: recap } }] : []} isUser={false} isMessageCompleted messageFinish="stop"
               isMobile={false} copiedCode={null} onCopyCode={() => {}} expandedTools={new Set()}
               onToggleTool={() => {}} onShowPopup={() => {}} streamPhase="completed" allowAnimation={false}
               hasTextContent footerProviderID="sharellm" footerModelName="Test model" footerAgentName="build"
@@ -88,6 +89,14 @@ afterAll(() => {
     if (descriptor) Object.defineProperty(globalThis, name, descriptor);
     else Reflect.deleteProperty(globalThis, name);
   }
+});
+
+test('shows one user-language recap below the answer footer', async () => {
+  await renderMessage('已修复 **复制** 截断');
+  const notes = container?.querySelectorAll('.oc-recap-hint');
+  expect(notes?.length).toBe(1);
+  expect(notes?.[0]?.textContent).toContain('已修复 复制 截断');
+  expect(notes?.[0]?.compareDocumentPosition(container!.querySelector('[data-fact-model]')!)).toBe(Node.DOCUMENT_POSITION_PRECEDING);
 });
 
 describe('message footer provider mark', () => {

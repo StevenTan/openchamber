@@ -1,3 +1,4 @@
+import { projectTurnSummary } from '@openchamber/sdk/conversations/turn-summary';
 import { conversationClient } from "@/lib/agent/active"
 import { isSameModelRef, toModelRef, type Message, type Session } from '@/lib/opencode/model';
 import { loadMagicPrompts, type MagicPromptSnapshot } from '@/lib/magicPrompts';
@@ -95,7 +96,7 @@ const waitForAssistantText = async (sessionID: string, directory: string, afterC
       .sort((left, right) => getMessageCreatedAt(right) - getMessageCreatedAt(left));
 
     for (const message of candidates) {
-      const text = flattenAssistantTextParts(getSyncParts(message.id, directory)).trim();
+      const text = flattenAssistantTextParts(projectTurnSummary(message, getSyncParts(message.id, directory))).trim();
       if (text) return text;
     }
 

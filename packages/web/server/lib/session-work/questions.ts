@@ -5,7 +5,7 @@ export interface TurnEndRequestInput {
   history: { role: string; text: string }[];
   request: string;
   answer: string;
-  ask: { wrapUp: boolean; nextStep: boolean; reviewReady: boolean; recap: boolean };
+  ask: { wrapUp: boolean; nextStep: boolean; reviewReady: boolean };
 }
 
 interface Question {
@@ -43,16 +43,7 @@ const REVIEW_READY = {
   },
 };
 
-const RECAP = {
-  question: 'Is there substantive work or a finding in this conversation worth a one-line reminder later: something the agent changed, fixed, found out, or a decision that was reached?',
-  criteria: {
-    true: 'The agent changed code, fixed or diagnosed something, answered a real question with a concrete finding, or the user and agent settled a decision.',
-    false: 'Only small talk, a greeting, an acknowledgment, a trivial lookup, or a command whose output needs no reminder.',
-  },
-};
-
 const REVIEW_READY_THRESHOLD = 0.7;
-const RECAP_SKIP_BELOW = 0.3;
 
 const noul = (context: string, { question, criteria }: { question: string } & Pick<Question, 'criteria'>): Question => {
   const asked: Question = { type: 'noul', instructions: [context, question] };
@@ -65,7 +56,6 @@ export const buildTurnEndRequest = ({ history, request, answer, ask }: TurnEndRe
   const signs = new Set([...(ask.wrapUp ? LOOKS_DONE_SIGNS : []), ...(ask.nextStep ? NEXT_STEP_SIGNS : [])]);
   for (const id of signs) questions[id] = noul(MESSAGE_CONTEXT, { question: SIGNS[id] });
   if (ask.reviewReady) questions.review_ready = noul(TURN_END_CONTEXT, REVIEW_READY);
-  if (ask.recap) questions.recap = noul(TURN_END_CONTEXT, RECAP);
   if (Object.keys(questions).length === 0) return null;
   return { state: { history, request, answer }, questions };
 };
@@ -88,11 +78,9 @@ export const decideReviewReady = (answers: TurnEndAnswers | null | undefined) =>
 };
 
 export const decideAssist = (answers: TurnEndAnswers | null | undefined) => {
-  const recap = answerOf(answers, 'recap');
   const continues = signOf(answers, 'agent_continues');
   const waits = signOf(answers, 'waits_reader');
   return {
-    recap: recap === null || recap >= RECAP_SKIP_BELOW,
     suggestion: continues === null || waits === null || (continues && !waits),
   };
 };

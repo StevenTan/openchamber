@@ -27,6 +27,7 @@ import type { MessageBodyProps } from './messageBodyProps';
 import { CONTAIN_LAYOUT_STYLE, INLINE_MESSAGE_ACTIONS_CLASS_NAME } from './messageBodyStyles';
 import { AssistantMessageActionButtons } from './AssistantMessageActionButtons';
 import { AssistantTurnActionButtons } from './AssistantTurnActionButtons';
+import { TurnRecap } from './TurnRecap';
 import { AssistantTurnFooter } from './AssistantTurnFooter';
 import { useAssistantForkActions } from './useAssistantForkActions';
 import { useAssistantImageShare } from './useAssistantImageShare';
@@ -163,6 +164,10 @@ export const AssistantMessageBody = React.memo(({
     const isPeekSurface = chatSurfaceMode === 'peek';
     const shouldShowMessageActions = hasCopyableText && !isPeekSurface && !(slice?.to?.offset);
     const shouldShowTurnFooter = isLastAssistantInTurn && hasTextContent && (hasStopFinish || Boolean(errorMessage)) && !isPeekSurface && isSliceEnd;
+    const recap = shouldShowTurnFooter && hasStopFinish && !errorMessage
+        ? parts.find(part => part.type === 'text' && part.metadata?.openchamberTurnSummary)
+        : undefined;
+    const summary = recap?.type === 'text' ? recap.metadata?.openchamberTurnSummary : undefined;
     const shouldShowStandaloneMessageActions = showSplitAssistantMessageActions && shouldShowMessageActions && !shouldShowTurnFooter;
 
     const messageActionButtons = React.useMemo(() => (
@@ -396,8 +401,7 @@ export const AssistantMessageBody = React.memo(({
                         footerSheetActions={footerSheetActions}
                     />
                 )}
-
-
+                {typeof summary === 'string' && <TurnRecap recap={summary} isMobile={Boolean(isMobile)} />}
             </div>
         </div>
     );

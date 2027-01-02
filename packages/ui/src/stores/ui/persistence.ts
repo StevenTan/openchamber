@@ -320,7 +320,6 @@ export const uiStorePersistOptions = {
     isSessionCreateDialogOpen: state.isSessionCreateDialogOpen,
     showReasoningTraces: state.showReasoningTraces,
     streamingAutoFollowEnabled: state.streamingAutoFollowEnabled,
-    sessionRecapEnabled: state.sessionRecapEnabled,
     sessionSuggestionEnabled: state.sessionSuggestionEnabled,
     sessionWorkEnabled: state.sessionWorkEnabled,
     sessionReviewOfferEnabled: state.sessionReviewOfferEnabled,

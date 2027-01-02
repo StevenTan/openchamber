@@ -126,9 +126,9 @@ const unarchivedSchema = z.object({
   properties: z.object({ sessionID: z.string().min(1) }),
 });
 
-const busySchema = z.object({
+const statusSchema = z.object({
   type: z.literal('session.status'),
-  properties: z.object({ sessionID: z.string().min(1), status: z.object({ type: z.literal('busy') }) }),
+  properties: z.object({ sessionID: z.string().min(1), status: z.object({ type: z.enum(['busy', 'idle']) }) }),
 });
 
 export function createSessionWorkRuntime({
@@ -294,10 +294,15 @@ export function createSessionWorkRuntime({
 
   const processPayload = (payload: WorkEvent, directoryHint = '') => {
     if (stopped) return;
-    const busy = busySchema.safeParse(payload);
-    if (busy.success) {
-      advanceTurn(busy.data.properties.sessionID);
-      retireSuggestion(busy.data.properties.sessionID);
+    const status = statusSchema.safeParse(payload);
+    if (status.success) {
+      const { sessionID } = status.data.properties;
+      if (status.data.properties.status.type === 'idle') {
+        void evaluateTurnEnd({ sessionId: sessionID, directory: payload.properties?.directory || directoryHint, assist: { suggestion: false } });
+      } else {
+        advanceTurn(sessionID);
+        retireSuggestion(sessionID);
+      }
       return;
     }
     const unarchived = unarchivedSchema.safeParse(payload);
@@ -366,7 +371,7 @@ export function createSessionWorkRuntime({
   const evaluateTurnEnd = async ({ sessionId, directory, assist }: TurnEndInput) => {
     if (stopped || lineage?.isChild(sessionId) === true) return null;
     const settings = getSettings();
-    if (!settings.enabled && !settings.reviewOffer && !assist.recap && !assist.suggestion) return null;
+    if (!settings.enabled && !settings.reviewOffer && !assist.suggestion) return null;
     if (!turnGenerations.has(sessionId)) advanceTurn(sessionId);
     const generation = turnGeneration(sessionId);
     let background = null;
@@ -385,7 +390,6 @@ export function createSessionWorkRuntime({
       const ask = {
         wrapUp: settings.enabled && work?.state === 'open',
         reviewReady: settings.reviewOffer && changedFiles !== false,
-        recap: assist.recap,
         nextStep: assist.suggestion,
       };
       background = ask.wrapUp || ask.nextStep ? await waitsOnBackground(sessionId, turn.user.created ?? 0) : null;
@@ -402,12 +406,12 @@ export function createSessionWorkRuntime({
         await writeHint({ sessionId, directory, generation, patch: offerReviewPatch });
       }
       if (ask.wrapUp && background !== true && decideWrapUp(answers)) scheduleDoneHint({ sessionId, directory, generation });
-      if (!ask.recap && !ask.nextStep) return null;
+      if (!ask.nextStep) return null;
       const gate = decideAssist(answers);
       return background === true ? { ...gate, suggestion: false } : gate;
     } catch (error) {
       console.warn('[session-work] turn-end check failed:', error instanceof Error ? error.message : String(error));
-      return background === true && assist.suggestion ? { recap: true, suggestion: false } : null;
+      return background === true && assist.suggestion ? { suggestion: false } : null;
     }
   };
 

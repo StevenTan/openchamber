@@ -16,7 +16,7 @@ published pull request snapshots, comment origins and shared diff search.
 
 - Review controls scope model and language choices to a review. A model selected
   in the blocker saves a walkthrough-task override and clears the previous
-  model's level, preserving the models used for commit messages and recaps.
+  model's level, preserving the models used for commit messages.
 - Reopened reviews describe the result on screen. An explicit selection takes
   precedence over the generated result's model or language, which takes
   precedence over request defaults. Without a walkthrough model override,

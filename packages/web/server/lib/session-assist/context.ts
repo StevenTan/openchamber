@@ -1,3 +1,5 @@
+import { finalAnswerText } from '@openchamber/sdk/conversations/turn-summary';
+
 const TURN_LIMIT = 3;
 const PAGE_SIZE = 50;
 const MAX_PAGES = 8;
@@ -110,7 +112,7 @@ function readMessage(message: AssistRecord): AssistMessage {
   } else if (role === 'assistant') {
     const content: NonNullable<AssistRecord['content']> = Array.isArray(message.content) ? message.content : [];
     for (const part of content) {
-      if (part?.type === 'text' && isString(part.text)) blocks.push(part.text);
+      if (part?.type === 'text' && isString(part.text)) blocks.push(part === content.at(-1) ? finalAnswerText(message, part.text) : part.text);
     }
   } else if (role === 'synthetic') {
     const attached = attachedText(message);

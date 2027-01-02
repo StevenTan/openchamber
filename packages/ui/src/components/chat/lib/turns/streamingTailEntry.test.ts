@@ -4,6 +4,7 @@ import type { Message, Part } from '@/lib/opencode/model';
 import { isSessionNoticePart, readSessionNotice, sessionNoticePart } from '@/lib/opencode/session-notices';
 
 import { buildLiveStreamingEntry, type StreamingTailEntry } from './streamingTailEntry';
+import { getNormalizedMessageForDisplay } from '../messageDisplayNormalization';
 import type { ChatMessageEntry, TurnRecord } from './types';
 
 const message = (id: string, role: 'user' | 'assistant', parentID?: string, parts: Part[] = []): ChatMessageEntry => ({
@@ -28,6 +29,33 @@ const reasoningPart = (id: string, text: string): Part => ({
     type: 'reasoning',
     text,
 } as Part);
+
+test('a terminal recap never flashes in streamed answer text or replaces quoted, failed or incomplete content', () => {
+    const suffix = '\n:::turn_summary\n已确认\n:::';
+    const raw = '正文' + suffix;
+    const entry = (text: string) => message('a', 'assistant', 'u', [textPart('t', text)]);
+    for (const body of ['正文', '示例\n```md' + suffix + '\n```']) {
+        for (let i = 2; i <= suffix.length; i++) {
+            const live = entry(body + suffix.slice(0, i));
+            expect(getNormalizedMessageForDisplay(live).parts[0]).toMatchObject({ text: body });
+        }
+    }
+    const done = entry(raw);
+    if (done.info.role !== 'assistant') throw new Error('Expected assistant');
+    const info = { ...done.info, finish: 'stop' as const, time: { created: 1, completed: 2 } };
+    expect(getNormalizedMessageForDisplay({ ...done, info }).parts[0]).toMatchObject({
+        text: '正文', metadata: { openchamberTurnSummary: '已确认' },
+    });
+    expect(done.parts[0]).toMatchObject({ text: raw });
+    for (const text of ['~~~md\n' + raw, '```\n' + raw, raw + '\nmore', raw.slice(0, -2), '> :::turn_summary\n> note\n> :::']) {
+        const record = { ...entry(text), info };
+        expect(getNormalizedMessageForDisplay(record)).toBe(record);
+    }
+    const failed = { ...done, info: { ...info, finish: 'error' as const } };
+    expect(getNormalizedMessageForDisplay(failed)).toBe(failed);
+    const user = message('u', 'user', undefined, done.parts);
+    expect(getNormalizedMessageForDisplay(user)).toBe(user);
+});
 
 const turnEntry = (assistant: ChatMessageEntry): StreamingTailEntry => {
     const user = message('user_1', 'user');

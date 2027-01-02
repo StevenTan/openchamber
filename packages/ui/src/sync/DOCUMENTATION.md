@@ -406,16 +406,8 @@ after a release waits for the MCP servers to start again. A worktree is
 a path listed in `availableWorktreesByProject` that is not a project root. It
 checks again at that moment and keeps the location while the directory is
 selected again, shown in a side panel, has a busy or retrying session, a
-pending permission or form, a recap the server is still to
-write, or a running background command; a busy directory is re-checked at its
-own delay until it settles or is selected. The server writes a session's recap
-a minute after its turn ends and reads the session's directory to do it, so a
-chat left right after an answer would be started again by that read. The
-server announces both ends of that wait (`openchamber.session-assist`,
-`pending-session-assists.ts`), whether the assist was written, skipped, failed
-or dropped by a new turn; the end re-checks the waiting directory at once. A
-wait whose end this client never hears stops holding the directory after five
-minutes. With the recap off nothing waits. A directory
+pending permission or form, or a running background command. A busy directory
+is checked again at its own delay until it settles or is selected. A directory
 without a store is left to OpenCode's own sweep. The directory the user is in
 is never released, and the server's reads without a directory of their own go
 to that same directory (`noteCurrentDirectory` in the server lifecycle), so a
@@ -1119,7 +1111,7 @@ A `permission.asked` in a session whose permission mode answers without the user
 
 Holding back is only safe while the client hears both the modes and the reports. The main event stream carries them only over the WebSocket; over SSE it is OpenCode's own stream. So the server also sends `openchamber:permission-auto-accept.updated` and `.left-for-user` on the control stream, which every web, desktop and mobile window keeps open, and `subscribePermissionPolicySync` (`permission-mode-sync.ts`) feeds them into `handleEvent`. Over the WebSocket each arrives twice; a second policy of the same revision and a second report for a request already shown change nothing. Each connection of the control stream reads the modes again, the host's (`usePermissionStore.hydrate`) and each known space's (`refreshSpaceModes`): a mode changed in another window while this one was cut off was never announced to it, and a stale `auto` would hide every request of that session for the life of the window. The host's `openchamber:space-permission-stream` announcement re-reads that space's modes from the control stream too.
 
-The other announcements the server sends the same way take the control stream too (`subscribeControlStreamSync` in `control-stream-sync.ts`): a page waiting for an answer (`openchamber:page-waiting`, `page-settled`), a pending recap (`session-assist`) and an archive (`session-archived`). The first two kinds have the control stream as their only reader, and `handleEvent` drops the WebSocket copy: each switches something on and off without a revision, so two copies interleaved between the streams could put an older state over a newer one, and a waiting page raises a toast. An archive arrives as a `session.patched` the pipeline cannot tell apart, so it is applied from both streams; the same patch twice changes nothing. Each connection of the control stream reads the host's snapshot (`seedGlobalSessionStatusFromHost`), which settles a page whose end fell into the gap. `openchamber:session-metadata` is left to the WebSocket: the server writes metadata into OpenCode, whose own `session.metadata.updated` reaches every transport.
+The other announcements the server sends the same way take the control stream too (`subscribeControlStreamSync` in `control-stream-sync.ts`): a page waiting for an answer (`openchamber:page-waiting`, `page-settled`) and an archive (`session-archived`). Page events have the control stream as their only reader, and `handleEvent` drops the WebSocket copy: each switches something on and off without a revision, so two copies interleaved between the streams could put an older state over a newer one, and a waiting page raises a toast. An archive arrives as a `session.patched` the pipeline cannot tell apart, so it is applied from both streams; the same patch twice changes nothing. Each connection of the control stream reads the host's snapshot (`seedGlobalSessionStatusFromHost`), which settles a page whose end fell into the gap. `openchamber:session-metadata` is left to the WebSocket: the server writes metadata into OpenCode, whose own `session.metadata.updated` reaches every transport.
 
 In-app permission and form toasts for a directory without a store are shown from `handleEvent` directly, except in VS Code, whose extension host owns the auto-accept path. VS Code's `/api/sessions/status` shim reports no pending requests.
 
@@ -1809,7 +1801,7 @@ Keep this in sync with `handleDirectoryEvent` in `sync-context.tsx`:
 | `permission.asked/replied` | `permission` |
 | `form.created/settled` | `form` |
 | `openchamber.notification`, `openchamber.permission-auto-accept`, `openchamber.permission-left-for-user` | (none — side effects only) |
-| `openchamber.page-waiting/settled`, `openchamber.session-assist` | (none: dropped here; `applyControlStreamOnlyEvent` applies the control stream's copy) |
+| `openchamber.page-waiting/settled` | (none: dropped here; `applyControlStreamOnlyEvent` applies the control stream's copy) |
 
 These are `SyncEvent`s from `packages/ui/src/lib/agent/events.ts`, not OpenCode wire events: the event pipeline translates every OpenCode 2.x wire event (`session.text.delta`, `session.tool.called`, `session.step.ended`, ...) into this vocabulary before coalescing. Wire-level knowledge lives only in that translator; the reducer applies patches and tool-state transitions against the store.
 

@@ -25,7 +25,6 @@ import {
   type OverviewWorktreeLosses,
 } from '@/lib/overview/overviewModel';
 import { normalizePath } from '@/lib/pathNormalization';
-import { getCurrentSessionAssist } from '@/lib/sessionAssistMetadata';
 import { isSessionInWork } from '@/lib/sessionWorkMetadata';
 import { cn } from '@/lib/utils';
 import { getWorktreeDisplayName } from '@/lib/worktrees/worktreeManager';
@@ -321,7 +320,6 @@ export function OverviewPage({ layout, onLeave }: { layout: Layout; onLeave: () 
   }, []);
 
   const titleOf = React.useCallback((session: Session) => session.title || t('sessions.sidebar.session.untitled'), [t]);
-  const recapOf = (session: Session) => getCurrentSessionAssist(session)?.recap || null;
   const askedOf = (session: Session): string | null => {
     const requests = blockingBySession.get(session.id);
     return requests?.forms[0]?.title || requests?.pages[0]?.title || null;
@@ -507,7 +505,7 @@ export function OverviewPage({ layout, onLeave }: { layout: Layout; onLeave: () 
             title={titleOf(row.session)}
             note={NAMED_WAITING.has(row.reason) ? t(WAITING_KEY[row.reason]) : null}
             noteColor={asks ? undefined : WAITING_MARK[row.reason].color}
-            sub={row.reason === 'question' ? askedOf(row.session) : row.reason === 'finished' ? recapOf(row.session) : null}
+            sub={row.reason === 'question' ? askedOf(row.session) : null}
             end={endOf(row.session)}
             actions={(
               <>
@@ -585,7 +583,6 @@ export function OverviewPage({ layout, onLeave }: { layout: Layout; onLeave: () 
             title={titleOf(row.session)}
             note={t(SIGNAL_KEY[row.signal])}
             noteColor={SIGNAL_MARK[row.signal].color}
-            sub={recapOf(row.session)}
             end={endOf(row.session)}
             actions={(
               <>

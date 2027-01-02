@@ -1341,8 +1341,6 @@ export const settingsDict = {
   'settings.openchamber.visual.field.sendAnonymousUsageReportsHint': 'Pomaga nam zrozumieć, które wersje aplikacji są aktywnie używane, co pozwala nam priorytetyzować ulepszenia. Zbierane są tylko wersja aplikacji, platforma i środowisko uruchomieniowe – żadne dane osobowe ani kod.',
   'settings.openchamber.visual.field.showDotfiles': 'Pokaż pliki ukryte',
   'settings.openchamber.visual.field.showDotfilesAria': 'Pokaż pliki ukryte',
-  'settings.openchamber.visual.field.sessionRecap': 'Generuj podsumowanie sesji',
-  'settings.openchamber.visual.field.sessionRecapAria': 'Generuj podsumowanie po zakończeniu pracy agenta',
   'settings.openchamber.visual.field.sessionSuggestion': 'Sugeruj moją następną wiadomość w OpenCode',
   'settings.openchamber.visual.field.sessionSuggestionAria': 'Sugeruj moją następną wiadomość po zakończeniu odpowiedzi OpenCode',
   'settings.openchamber.visual.field.sessionReviewOffer': 'Proponuj przegląd zmian',

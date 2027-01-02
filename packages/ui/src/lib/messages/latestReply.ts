@@ -1,3 +1,4 @@
+import { projectTurnSummary } from '@openchamber/sdk/conversations/turn-summary';
 import type { Message, Part } from '@/lib/opencode/model';
 
 import { flattenAssistantTextParts } from './messageText';
@@ -18,7 +19,7 @@ const completedReplyText = (record: LatestReplyRecord): string | null => {
     if (info.finish !== 'stop') return null;
     if (info.time.completed === undefined || info.time.completed <= 0) return null;
 
-    const text = flattenAssistantTextParts(parts).trim();
+    const text = flattenAssistantTextParts(projectTurnSummary(info, parts)).trim();
     return text || null;
 };
 

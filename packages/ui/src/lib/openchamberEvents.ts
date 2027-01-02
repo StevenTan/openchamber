@@ -167,17 +167,16 @@ type PermissionPolicyEvent = { type: 'permission-policy'; event: PermissionPolic
 const CONTROL_STREAM_SYNC_TYPES = new Set([
   'openchamber:page-waiting',
   'openchamber:page-settled',
-  'openchamber:session-assist',
   'openchamber:session-archived',
 ]);
 export type ControlStreamSyncEvent = Extract<SyncEvent, {
-  type: 'openchamber.page-waiting' | 'openchamber.page-settled' | 'openchamber.session-assist' | 'session.patched'
+  type: 'openchamber.page-waiting' | 'openchamber.page-settled' | 'session.patched'
 }>;
 type ControlStreamSyncEnvelope = { type: 'control-sync'; event: ControlStreamSyncEvent };
 
 const isControlStreamSyncEvent = (event: SyncEvent): event is ControlStreamSyncEvent => (
   event.type === 'openchamber.page-waiting' || event.type === 'openchamber.page-settled'
-  || event.type === 'openchamber.session-assist' || event.type === 'session.patched'
+  || event.type === 'session.patched'
 
 );
 

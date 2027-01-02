@@ -79,7 +79,7 @@ const createFakeOpenCode = () => {
       clock += 1;
       const time = { created: clock };
       if (completed) time.completed = clock;
-      messages.get(sessionId).push({ id, type: 'assistant', content: parts, time });
+      messages.get(sessionId).push({ id, type: 'assistant', content: parts, time, finish: completed ? 'stop' : undefined });
     },
     complete: (sessionId, id) => {
       const record = messages.get(sessionId).find((m) => m.id === id);
@@ -188,12 +188,13 @@ describe.skipIf(!open)('message search index', () => {
     fake.assistant('a', 'r1', [
       { type: 'reasoning', text: 'secret reasoning about packaging' },
       { type: 'tool', name: 'shell', input: { command: 'bun run package' }, output: 'package output' },
-      { type: 'text', text: 'Run the package script, then reinstall.' },
+      { type: 'text', text: 'Run the package script, then reinstall.\n:::turn_summary\nrecap-sentinel\n:::' },
     ]);
     fake.user('child', 'c1', 'subagent packaging chatter');
     await backfill();
 
     expect(search('packag').map((hit) => hit.id)).toEqual(['r1', 'u1']);
+    expect(search('recap-sentinel')).toEqual([]);
     expect(search('secret reasoning')).toEqual([]);
     expect(search('package output')).toEqual([]);
     expect(search('chatter')).toEqual([]);

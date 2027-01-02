@@ -43,7 +43,6 @@ import { useSessionUIStore } from '@/sync/session-ui-store';
 import { resetStreamingState } from '@/sync/streaming';
 import { replaceGlobalSessionStatusById } from '@/sync/global-session-status';
 import { resetGlobalBlockingRequests } from '@/sync/global-blocking-requests';
-import { resetPendingSessionAssists } from '@/sync/pending-session-assists';
 import { resetRecoverableQuestions } from '@/sync/recoverable-questions';
 import { resetBackgroundShells } from '@/sync/background-shells';
 import { resetBackgroundImages } from '@/sync/background-images';
@@ -90,7 +89,6 @@ export const resetAppForRuntimeEndpointChange = (detail: RuntimeEndpointChangedD
   useAgentsStore.getState().resetForRuntimeSwitch();
   replaceGlobalSessionStatusById(new Map());
   resetGlobalBlockingRequests();
-  resetPendingSessionAssists();
   resetRecoverableQuestions();
   resetBackgroundShells();
   resetBackgroundImages();

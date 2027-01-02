@@ -23,6 +23,13 @@ const assistant = (id: string, ...parts: Part[]): ChatMessageEntry => ({
 });
 
 describe('listSelectableUnits', () => {
+    test('exports just the answer when the live snapshot still holds the recap block', () => {
+        const reply = assistant('a', text('Body\n:::turn_summary\nNote\n:::'));
+        if (reply.info.role === 'assistant') reply.info.finish = 'stop';
+        const units = listSelectableUnits([user('u', text('Question')), reply]);
+        expect(units[1]).toMatchObject({ segments: ['Body'] });
+    });
+
     test('takes a prompt and its whole answer, without tools and reasoning', () => {
         const units = listSelectableUnits([
             user('u1', text('Why?')),

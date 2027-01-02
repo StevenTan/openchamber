@@ -110,14 +110,14 @@ afterEach(() => {
 
 describe('session work decisions', () => {
   it('keeps an assist field Jev did not answer, and drops only a clear no', () => {
-    expect(decideAssist({})).toEqual({ recap: true, suggestion: true });
+    expect(decideAssist({})).toEqual({ suggestion: true });
     // Looks done needs every sign answered: an unanswered one never hints.
     expect(decideWrapUp(looksDone)).toBe(true);
     expect(decideWrapUp({ ...looksDone, offers_agent: undefined })).toBe(false);
     expect(decideWrapUp(notDone)).toBe(false);
-    expect(decideAssist({ recap: { noul: 0.2 }, agent_continues: { noul: 0.1 }, waits_reader: { noul: 0.1 } })).toEqual({ recap: false, suggestion: false });
+    expect(decideAssist({ agent_continues: { noul: 0.1 }, waits_reader: { noul: 0.1 } })).toEqual({ suggestion: false });
     expect(decideAssist({ agent_continues: { noul: 0.9 }, waits_reader: { noul: 0.8 } })).toMatchObject({ suggestion: false });
-    expect(decideAssist({ recap: { noul: 0.6 }, agent_continues: { noul: 0.7 }, waits_reader: { noul: 0.2 } })).toEqual({ recap: true, suggestion: true });
+    expect(decideAssist({ agent_continues: { noul: 0.7 }, waits_reader: { noul: 0.2 } })).toEqual({ suggestion: true });
   });
 });
 
@@ -219,7 +219,7 @@ describe('session work runtime: a message was sent', () => {
     const fetchMock = stubOpenCode();
     const known = makeRuntime({ lineage });
     known.runtime.processPayload(sent());
-    expect(await known.runtime.evaluateTurnEnd({ sessionId: 'ses_1', directory: '/repo', assist: { recap: true, suggestion: true } })).toBeNull();
+    expect(await known.runtime.evaluateTurnEnd({ sessionId: 'ses_1', directory: '/repo', assist: { suggestion: true } })).toBeNull();
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(fetchMock).not.toHaveBeenCalled();
     expect(known.jev.ask).not.toHaveBeenCalled();
@@ -228,7 +228,7 @@ describe('session work runtime: a message was sent', () => {
     const learning = createSessionLineage();
     stubOpenCode({ session: { parentID: 'ses_parent' } });
     const unknown = makeRuntime({ lineage: learning });
-    await unknown.runtime.evaluateTurnEnd({ sessionId: 'ses_1', directory: '/repo', assist: { recap: true, suggestion: true } });
+    await unknown.runtime.evaluateTurnEnd({ sessionId: 'ses_1', directory: '/repo', assist: { suggestion: true } });
     expect(learning.isChild('ses_1')).toBe(true);
   });
 
@@ -374,7 +374,7 @@ describe('session work runtime: recovering an open that failed', () => {
 
     runtime.processPayload(sent('msg_turn'));
     runtime.processPayload(busy);
-    const pending = runtime.evaluateTurnEnd({ sessionId: 'ses_1', directory: '/repo', assist: { recap: false, suggestion: false } });
+    const pending = runtime.evaluateTurnEnd({ sessionId: 'ses_1', directory: '/repo', assist: { suggestion: false } });
     await asked.promise;
     await vi.advanceTimersByTimeAsync(OPEN_RETRY_DELAYS_MS[0]);
     await written;
@@ -390,15 +390,15 @@ describe('session work runtime: a turn ended', () => {
   it('asks only the assist and review questions for a session not in work, and never opens it', async () => {
     stubOpenCode();
     const { runtime, jev, records } = makeRuntime({
-      answers: { recap: { noul: 0.9 }, agent_continues: { noul: 0.1 }, waits_reader: { noul: 0.1 } },
+      answers: { agent_continues: { noul: 0.1 }, waits_reader: { noul: 0.1 } },
     });
 
-    const gate = await runtime.evaluateTurnEnd({ sessionId: 'ses_1', directory: '/repo', assist: { recap: true, suggestion: true } });
+    const gate = await runtime.evaluateTurnEnd({ sessionId: 'ses_1', directory: '/repo', assist: { suggestion: true } });
 
     expect(jev.ask).toHaveBeenCalledTimes(1);
-    expect(Object.keys(jev.ask.mock.calls[0][0].questions).sort()).toEqual(['agent_continues', 'recap', 'review_ready', 'waits_reader']);
+    expect(Object.keys(jev.ask.mock.calls[0][0].questions).sort()).toEqual(['agent_continues', 'review_ready', 'waits_reader']);
     expect(jev.ask.mock.calls[0][0].state).toMatchObject({ request: 'Implement it', answer: 'Done, try it.' });
-    expect(gate).toEqual({ recap: true, suggestion: false });
+    expect(gate).toEqual({ suggestion: false });
     expect(records.get('ses_1')).toEqual({});
   });
 
@@ -410,7 +410,7 @@ describe('session work runtime: a turn ended', () => {
       answers: looksDone,
     });
 
-    const gate = await runtime.evaluateTurnEnd({ sessionId: 'ses_1', directory: '/repo', assist: { recap: false, suggestion: false } });
+    const gate = await runtime.evaluateTurnEnd({ sessionId: 'ses_1', directory: '/repo', assist: { suggestion: false } });
 
     expect(Object.keys(jev.ask.mock.calls[0][0].questions)).toEqual(['report', 'agent_continues', 'waits_reader', 'offers_agent', 'review_ready']);
     expect(gate).toBeNull();
@@ -431,12 +431,12 @@ describe('session work runtime: a turn ended', () => {
     stubOpenCode();
     const open = { openchamber: { work: { state: 'open', openedAt: 1 } } };
     const review = makeRuntime({ metadata: open, answers: { ...notDone, review_ready: { noul: 0.75 } } });
-    await review.runtime.evaluateTurnEnd({ sessionId: 'ses_1', directory: '/repo', assist: { recap: false, suggestion: false } });
+    await review.runtime.evaluateTurnEnd({ sessionId: 'ses_1', directory: '/repo', assist: { suggestion: false } });
     expect(review.records.get('ses_1').openchamber.reviewOffer.at).toBeTypeOf('number');
     expect(review.records.get('ses_1').openchamber.work).not.toHaveProperty('suggestDoneAt');
 
     const both = makeRuntime({ metadata: open, answers: { ...looksDone, review_ready: { noul: 0.9 } }, doneHintDelayMs: 20 });
-    await both.runtime.evaluateTurnEnd({ sessionId: 'ses_1', directory: '/repo', assist: { recap: false, suggestion: false } });
+    await both.runtime.evaluateTurnEnd({ sessionId: 'ses_1', directory: '/repo', assist: { suggestion: false } });
     expect(both.records.get('ses_1').openchamber.reviewOffer.at).toBeTypeOf('number');
     await vi.advanceTimersByTimeAsync(19);
     expect(both.records.get('ses_1').openchamber.work).not.toHaveProperty('suggestDoneAt');
@@ -451,7 +451,7 @@ describe('session work runtime: a turn ended', () => {
     stubOpenCode();
     const open = { openchamber: { work: { state: 'open', openedAt: 1 } } };
     const replied = makeRuntime({ metadata: open, answers: looksDone, doneHintDelayMs });
-    await replied.runtime.evaluateTurnEnd({ sessionId: 'ses_1', directory: '/repo', assist: { recap: false, suggestion: false } });
+    await replied.runtime.evaluateTurnEnd({ sessionId: 'ses_1', directory: '/repo', assist: { suggestion: false } });
     replied.runtime.processPayload(sent('msg_next'));
     await vi.advanceTimersByTimeAsync(doneHintDelayMs);
     expect(replied.records.get('ses_1').openchamber.work).not.toHaveProperty('suggestDoneAt');
@@ -464,10 +464,10 @@ describe('session work runtime: a turn ended', () => {
       answers.push(resolve);
       asked[answers.length - 1].resolve();
     }));
-    const older = late.runtime.evaluateTurnEnd({ sessionId: 'ses_1', directory: '/repo', assist: { recap: false, suggestion: false } });
+    const older = late.runtime.evaluateTurnEnd({ sessionId: 'ses_1', directory: '/repo', assist: { suggestion: false } });
     await asked[0].promise;
     late.runtime.processPayload(busy);
-    const newer = late.runtime.evaluateTurnEnd({ sessionId: 'ses_1', directory: '/repo', assist: { recap: false, suggestion: false } });
+    const newer = late.runtime.evaluateTurnEnd({ sessionId: 'ses_1', directory: '/repo', assist: { suggestion: false } });
     await asked[1].promise;
     answers[1]({ answers: looksDone, ms: 5 });
     await newer;
@@ -477,25 +477,27 @@ describe('session work runtime: a turn ended', () => {
     expect(late.records.get('ses_1').openchamber.work.suggestDoneAt).toBeTypeOf('number');
 
     const stopped = makeRuntime({ metadata: open, answers: looksDone, doneHintDelayMs });
-    await stopped.runtime.evaluateTurnEnd({ sessionId: 'ses_1', directory: '/repo', assist: { recap: false, suggestion: false } });
+    await stopped.runtime.evaluateTurnEnd({ sessionId: 'ses_1', directory: '/repo', assist: { suggestion: false } });
     stopped.runtime.stop();
     await vi.advanceTimersByTimeAsync(doneHintDelayMs);
     expect(stopped.updateMetadata).not.toHaveBeenCalled();
   });
 
   it('offers a review without In work, asks nothing about it when it is off, and a new turn retires it', async () => {
+    vi.useFakeTimers();
     stubOpenCode();
     const solo = makeRuntime({ settings: { enabled: false }, answers: { review_ready: { noul: 0.8 } } });
-    await solo.runtime.evaluateTurnEnd({ sessionId: 'ses_1', directory: '/repo', assist: { recap: false, suggestion: false } });
+    solo.runtime.processPayload({ type: 'session.status', properties: { sessionID: 'ses_1', status: { type: 'idle' } } }, '/repo');
+    await vi.advanceTimersByTimeAsync(0);
     expect(Object.keys(solo.jev.ask.mock.calls[0][0].questions)).toEqual(['review_ready']);
     expect(solo.records.get('ses_1')).toEqual({ openchamber: { reviewOffer: { at: expect.any(Number) } } });
     solo.runtime.processPayload({ type: 'session.status', properties: { sessionID: 'ses_1', status: { type: 'busy' } } });
     await solo.updateMetadata.mock.results.at(-1).value;
     expect(solo.records.get('ses_1').openchamber).not.toHaveProperty('reviewOffer');
 
-    const off = makeRuntime({ settings: { reviewOffer: false }, answers: { recap: { noul: 0.1 } } });
-    await off.runtime.evaluateTurnEnd({ sessionId: 'ses_1', directory: '/repo', assist: { recap: true, suggestion: false } });
-    expect(Object.keys(off.jev.ask.mock.calls[0][0].questions)).toEqual(['recap']);
+    const off = makeRuntime({ settings: { reviewOffer: false }, answers: {} });
+    await off.runtime.evaluateTurnEnd({ sessionId: 'ses_1', directory: '/repo', assist: { suggestion: false } });
+    expect(off.jev.ask).not.toHaveBeenCalled();
   });
 
   it('drops a late done answer once the next turn started', async () => {
@@ -513,7 +515,7 @@ describe('session work runtime: a turn ended', () => {
     for (let turn = 0; turn < 3; turn += 1) {
       answer = undefined;
       runtime.processPayload(busy);
-      const pending = runtime.evaluateTurnEnd({ sessionId: 'ses_1', directory: '/repo', assist: { recap: false, suggestion: false } });
+      const pending = runtime.evaluateTurnEnd({ sessionId: 'ses_1', directory: '/repo', assist: { suggestion: false } });
       await vi.advanceTimersByTimeAsync(0);
       runtime.processPayload(busy);
       answer({ answers: looksDone, ms: 5 });
@@ -524,7 +526,7 @@ describe('session work runtime: a turn ended', () => {
 
     // A check nobody overtook still writes its hint.
     answer = undefined;
-    const current = runtime.evaluateTurnEnd({ sessionId: 'ses_1', directory: '/repo', assist: { recap: false, suggestion: false } });
+    const current = runtime.evaluateTurnEnd({ sessionId: 'ses_1', directory: '/repo', assist: { suggestion: false } });
     await vi.advanceTimersByTimeAsync(0);
     answer({ answers: looksDone, ms: 5 });
     await current;
@@ -542,7 +544,7 @@ describe('session work runtime: a turn ended', () => {
       hasWorkingChildren: vi.fn(async () => children),
     });
     const continues = { ...looksDone, agent_continues: { noul: 0.9 } };
-    const assist = { recap: false, suggestion: true };
+    const assist = { suggestion: true };
     // The turn's user message was sent at 3; `now` starts at 100.
     const waiting = [
       [{ kind: 'subagent', sessionID: 'ses_child', startedAt: 1 }],
@@ -561,7 +563,7 @@ describe('session work runtime: a turn ended', () => {
     // Known background work still rules out a next step when Jev fails.
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     const failed = makeRuntime({ askError: new Error('Jev timed out'), activityProbe: probe(waiting[0]) });
-    expect(await failed.runtime.evaluateTurnEnd({ sessionId: 'ses_1', directory: '/repo', assist })).toEqual({ recap: true, suggestion: false });
+    expect(await failed.runtime.evaluateTurnEnd({ sessionId: 'ses_1', directory: '/repo', assist })).toEqual({ suggestion: false });
 
     // A dev server started before this turn is not work the agent waits on.
     const server = [{ kind: 'shell', sessionID: 'ses_1', command: 'bun run dev', startedAt: 1 }];
@@ -583,12 +585,12 @@ describe('session work runtime: a turn ended', () => {
     const questionsFor = async (records) => {
       stubOpenCode({ records });
       const { runtime, jev } = makeRuntime({ settings: { enabled: false }, answers: { review_ready: { noul: 0.9 } } });
-      await runtime.evaluateTurnEnd({ sessionId: 'ses_1', directory: '/repo', assist: { recap: true, suggestion: false } });
-      return Object.keys(jev.ask.mock.calls[0][0].questions);
+      await runtime.evaluateTurnEnd({ sessionId: 'ses_1', directory: '/repo', assist: { suggestion: false } });
+      return Object.keys(jev.ask.mock.calls[0]?.[0].questions ?? {});
     };
-    expect(await questionsFor(withSnapshot([]))).toEqual(['recap']);
-    expect(await questionsFor(withSnapshot(['src/app.ts']))).toEqual(['review_ready', 'recap']);
-    expect(await questionsFor(answeredTurn)).toEqual(['review_ready', 'recap']);
+    expect(await questionsFor(withSnapshot([]))).toEqual([]);
+    expect(await questionsFor(withSnapshot(['src/app.ts']))).toEqual(['review_ready']);
+    expect(await questionsFor(answeredTurn)).toEqual(['review_ready']);
   });
 
   it('answers unknown on a Jev failure and changes nothing', async () => {
@@ -596,16 +598,16 @@ describe('session work runtime: a turn ended', () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     const { runtime, updateMetadata } = makeRuntime({ askError: new Error('Jev timed out after 4000ms') });
 
-    const gate = await runtime.evaluateTurnEnd({ sessionId: 'ses_1', directory: '/repo', assist: { recap: true, suggestion: true } });
+    const gate = await runtime.evaluateTurnEnd({ sessionId: 'ses_1', directory: '/repo', assist: { suggestion: true } });
 
     expect(gate).toBeNull();
     expect(updateMetadata).not.toHaveBeenCalled();
   });
 
-  it('makes no call when In work, the review offer and both assist fields are off', async () => {
+  it('makes no call when In work, the review offer and suggestions are off', async () => {
     const fetchMock = stubOpenCode();
     const { runtime, jev } = makeRuntime({ settings: { enabled: false, reviewOffer: false } });
-    expect(await runtime.evaluateTurnEnd({ sessionId: 'ses_1', directory: '/repo', assist: { recap: false, suggestion: false } })).toBeNull();
+    expect(await runtime.evaluateTurnEnd({ sessionId: 'ses_1', directory: '/repo', assist: { suggestion: false } })).toBeNull();
     expect(jev.ask).not.toHaveBeenCalled();
     expect(fetchMock).not.toHaveBeenCalled();
   });

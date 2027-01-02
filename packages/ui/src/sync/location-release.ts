@@ -4,7 +4,6 @@ import { findWorktreeHoldingDirectory } from "@/lib/worktrees/worktreePaths"
 import type { WorktreeMetadata } from "@/types/worktree"
 import { directoriesWithRunningShells } from "./background-shells"
 import { useGlobalSessionStatusStore } from "./global-session-status"
-import { hasPendingSessionAssist } from "./pending-session-assists"
 import type { State } from "./types"
 
 
@@ -109,7 +108,6 @@ export function directoryUse(
   }
   if (Object.values(state.permission).some((requests) => requests.length > 0)) return "busy"
   if (Object.values(state.form).some((requests) => requests.length > 0)) return "busy"
-  if (hasPendingSessionAssist(directory)) return "busy"
 
   const scope = normalizeProjectPath(directory) ?? directory
   for (const entry of useGlobalSessionStatusStore.getState().statusById.values()) {

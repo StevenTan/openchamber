@@ -183,11 +183,9 @@ subscriber once and does not retry a subscriber that failed.
 
 ## When Jev is asked
 
-- A turn ended: session assist calls `evaluateTurnEnd` before it arms its quiet
-  window. One call carries only the questions that apply: the four looks-done
-  signs while in work, `review_ready` while the review offer is on, `recap` and
-  the two next-step signs for the assist fields the user has on. No applicable
-  question, no call.
+- On idle the session work runtime calls `evaluateTurnEnd` directly. It asks
+  the four looks-done questions for open work and `review_ready` for eligible
+  review offers. If neither applies, it skips classification.
 - Before Jev, two facts from OpenCode: the files its snapshots saw change
   during the turn's steps, and the background work still running for the
   session (`../opencode/session-activity.js`). A turn with snapshots and no
@@ -230,10 +228,7 @@ done winning it hinted after 271 of 362 edit turns and after 14 of 823 turns
 without edits. Two other wordings (handed over as done; no criteria) hinted
 4-7x more on turns without edits; most false hints were cleanups outside the
 code (deleted builds), and most misses said "did not change the app" after
-scratch edits. `recap` is skipped only below 0.3, when Jev is nearly sure
-there is nothing to remind.
-`recap` stayed high (0.86–0.96) after a closing "thanks"/"commit" that followed
-real work, because it reads the same three turns the recap does. Do not change
+scratch edits. Do not change
 the wording or thresholds without re-running this measurement. Keep the
 criteria general common sense about coding-agent work, never phrased after one
 user's habits.
@@ -270,7 +265,7 @@ consistently: Jev and another model agree on them far more (kappa 0.52-0.74
 against 0.34-0.70), so the same signs can train a local model later. The code
 combines them, so changing what the hint means changes code, not wording. The
 signs read `answer` alone; the request and earlier turns stay in the state only
-for `review_ready` and `recap`.
+for `review_ready`.
 
 ### Why the directory travels in an encoded header and not the URL
 
@@ -305,6 +300,5 @@ message, ineligible sessions, an open recovered after a failed read or write
 and after a restore, the retry bound, a retry that keeps the turn's hint, the combined turn-end
 call, the review offer with and without In work and looks done winning over
 it, a late answer after the next turn started, never closing, failure as
-unknown), plus the gate cases in
-`../session-assist/runtime.test.js`, and `updateSessionMetadata` in
+unknown), plus `updateSessionMetadata` in
 `../openchamber-sessions/session-metadata-store.test.js`.

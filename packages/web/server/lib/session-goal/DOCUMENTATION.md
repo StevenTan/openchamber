@@ -3,7 +3,7 @@
 Server-side control loop that keeps a session working toward a user-defined
 objective stored under `metadata.openchamber.goal`, with Jev (the
 classification model) or the small model as an independent progress check. Built on OpenChamber's backend-driven
-architecture (session-assist is the structural template): the loop lives in
+architecture: the loop lives in
 the web server and survives UI disconnects.
 
 ## Ownership
@@ -123,7 +123,7 @@ before touching the filesystem). Rationale: metadata rides every
 ## Flow
 
 1. `createSessionGoalRuntime` subscribes to the global SSE hub (same pattern
-   as session-assist — it needs the envelope's `directory`).
+   as session work — it needs the envelope's `directory`).
 2. `session.status: idle` arms a 3s per-session timer; `busy`/`retry` clears
    it. The window only lets a burst of status events settle: every check
    after it reads live state. Rechecks while work goes on without the parent,
