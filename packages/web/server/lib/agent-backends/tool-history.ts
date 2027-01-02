@@ -178,8 +178,17 @@ export function createToolTimeline(files: ConversationStorage['outputs']) {
         else if (result.status === 'running' || exit != null || ('signal' in result && result.signal)) seen.add(String(id));
       }
       if (redundant && (!group || outcome(part.tool, part.state).status === 'success')) return;
-      const entry = toolHistory(part, files.archive(part), files.root, undefined, current, original?.length ? undefined : rank);
+      const refs = files.archive(part);
+      const entry = toolHistory(part, refs, files.root, undefined, current, original?.length ? undefined : rank);
       return {
+        script: rank && refs?.inputFile && isString(part.state.input.code) && isRecord(entry.input) && isString(entry.input.code) ? {
+          raw: part.state.input.code, preview: entry.input.code,
+          summary: isString(entry.input.summary) ? entry.input.summary.trim() : '',
+          inputFile: archivePath(files.root, refs.inputFile),
+          failed: entry.status === 'failed' || !!original?.some(issue => issue.status === 'failed'),
+          running: !!original?.some(issue => issue.status === 'running'),
+          children: group?.toReversed() ?? [],
+        } : undefined,
         change: changesWorkspace(part) || group?.some(changesWorkspace),
         entry: {
           ...entry,

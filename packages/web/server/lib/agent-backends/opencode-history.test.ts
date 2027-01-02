@@ -12,6 +12,8 @@ import { shellMessageRecords } from '../opencode/message-shells.js';
 import { OpenCode } from '@opencode/client';
 import { createOpenCodeConversations } from './opencode-conversations.js';
 import { openCodeCheckpoint } from './opencode-checkpoint.js';
+import { toolHistory } from './tool-history.js';
+import { isRecord } from '../shared/object-guards.js';
 import { recentAntigravityContext } from './antigravity-checkpoint.js';
 import { createOpenCodeAdapter } from './opencode-adapter.js';
 import { createConversationCatalog } from './conversation-catalog.js';
@@ -226,6 +228,60 @@ test('long answers to async questions and the latest reply survive the recent hi
   assert.ok(countText(crowded) <= 22_000);
 });
 
+test('both checkpoints budget script previews with keys and files from actual child calls', async t => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'script-context-'));
+  const storage = createConversationStorage(directory);
+  t.after(async () => { storage.close(); await fs.rm(directory, { recursive: true }); });
+  const sessionID = 'ses_scripts';
+  const parts: ToolPart[] = [];
+  const code = 'const prefix = 1; ' + 'let n = 456; '.repeat(120) + 'return prefix;';
+  function add(id: string, tool: string, input: Record<string, JsonValue>, parent?: string, files?: JsonValue[]) {
+    parts.push({ sessionID, messageID: 'answer', type: 'tool', id, callID: id, tool, state: {
+      status: 'completed', input, output: '{}', time: { start: 1, end: 2 },
+      ...parent && { metadata: { codeModeParent: parent, ...files && { files } } },
+    } });
+  }
+  add('first', 'openchamber_execute', { code, summary: 'Inspect inputs' });
+  add('inspect', 'openchamber_commands_exec_command', { cmd: 'cat config.json once.txt' }, 'first');
+  add('second', 'openchamber_execute', { code, summary: 'Write result and saved.py' });
+  add('save', 'openchamber_commands_store', { key: 'computed-key', value: 'hidden value' }, 'second');
+  add('save-short', 'openchamber_commands_store', { key: 'a', value: 3 }, 'second');
+  add('write', 'openchamber_commands_file_write', { path: 'src/result.py' }, 'second');
+  add('patch', 'openchamber_commands_file_patch', { patchText: '*** Update File: src/saved.py\n*** Add File: src/new.py' }, 'second');
+  add('retry', 'openchamber_commands_file_patch', { patch_file: '/tmp/patch.diff' }, 'second', [{ file: '/src/moved.ts', movedFrom: '/src/old.ts' }]);
+  add('check', 'openchamber_commands_exec_command', { cmd: 'cat config.json' }, 'second');
+  const poll = 'await tools.write_stdin({ session_id: "proc", chars: "" });' + ' // wait'.repeat(23);
+  add('wait', 'openchamber_execute', { code: poll, summary: 'Wait for checks' });
+  add('poll', 'openchamber_commands_write_stdin', { chars: '', session_id: 'proc' }, 'wait');
+  const answer: MessageRecord = { info: { sessionID, id: 'answer', role: 'assistant', time: { created: 1, completed: 2 },
+    agent: 'build', modelID: 'gpt', providerID: 'openai' }, parts };
+  storage.saveMessages([answer], 0);
+  const agy = storage.session(sessionID, db => recentAntigravityContext(db, sessionID, storage.outputs));
+  const oc = await openCodeCheckpoint({ async messages() { return { items: [answer], cursor: {} }; } }, storage.outputs, sessionID, 'answer', 0);
+  assert.equal(oc.text, '<recent-context>\n<![CDATA[' + agy + ']]>\n</recent-context>');
+  const [first, second, wait] = agy.split('\n').slice(-3).map(line => JSON.parse(line));
+  assert.deepEqual(second.store, ['computed-key', 'a']);
+  assert.deepEqual(second.files.sort(), ['config.json', 'moved.ts', 'new.py', 'old.ts', 'result.py']);
+  assert.equal(first.files, undefined);
+  assert.equal(wait.input.code, undefined);
+  assert.ok(second.input.code.length > first.input.code.length);
+  assert.doesNotMatch(agy, /hidden value|once.txt/);
+  const baseline = parts.filter(part => part.tool === 'openchamber_execute')
+    .map(part => toolHistory(part, storage.outputs.references(part), storage.outputs.root, undefined, undefined, 1));
+  const price = (value: JsonValue | typeof baseline) => countText(JSON.stringify(value));
+  const codeBudget = baseline.reduce((total, { input }) => {
+    assert.ok(isRecord(input) && 'code' in input);
+    return total + price({ code: input.code }) - 1;
+  }, 0);
+  const allowance = Math.floor(codeBudget * 0.04);
+  assert.ok(price([first, second, wait]) <= price(baseline) + allowance);
+  assert.ok(price({ code: first.input.code }) + price({ code: second.input.code }) - 2
+    + price({ store: second.store, files: second.files }) <= codeBudget + allowance);
+  for (const entry of [first, second, wait]) {
+    assert.equal(JSON.parse(await fs.readFile(path.join(storage.outputs.root, entry.input_file), 'utf8')).code, entry === wait ? poll : code);
+  }
+});
+
 test('checkpoints keep the latest command outcome, mixed work and recoverable script previews', async t => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'opencode-waits-'));
   const storage = createConversationStorage(directory);
@@ -268,7 +324,10 @@ test('checkpoints keep the latest command outcome, mixed work and recoverable sc
   assert.equal(entries.at(-2).childIssues[0].exit_code, 2);
   assert.deepEqual(entries.at(-4).finished, [{ session_id: 'cmd', exit_code: 0 }]);
   assert.deepEqual(entries.at(-3).started, [{ index: 1, session_id: 'cmd' }]);
-  assert.deepEqual([0, 1, 11, -4, -2, -1].map(index => entries.at(index).input.code.indexOf('…')), [64, 96, 192, 96, 192, 192]);
+  assert.equal(entries.at(-4).input.code, undefined);
+  assert.ok(entries.find(row => row.input.summary === 'page').input.code);
+  assert.deepEqual([1, 11, -2, -1].map(index => entries.at(index).input.code.indexOf('…')), [96, 192, 192, 192]);
+  assert.ok(entries[0].input.code.includes('…'));
   for (const entry of entries) assert.equal(JSON.parse(await fs.readFile(path.join(storage.outputs.root, entry.input_file), 'utf8')).code, code);
 });
 

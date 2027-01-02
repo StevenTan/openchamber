@@ -215,10 +215,23 @@ chronological order. These records share the user's turn number.
   reports the ID and exit code of a successful wait.
   Long text arguments over 768 bytes retain up to 192 bytes at each end
   and an `input_file` for the complete arguments. Paths stay intact.
-  Successful archived scripts without outstanding child issues use shorter
-  code previews. A summary or a position outside the newest ten scripts
+  Archived scripts start with the same byte limits. For successful scripts
+  without child issues, a summary or a position outside the newest ten
   reduces the threshold to 384 bytes and each end to 96 bytes. Both together
-  reduce these to 256 and 64 bytes. The complete script stays in `input_file`.
+  reduce these to 256 and 64 bytes.
+  After turn selection the host groups retained scripts by 40 from the newest.
+  Each group can spend up to 4% more than its original JS previews on code
+  and extracted fields, within the remaining recent and overall budgets.
+  A row can include `store` keys and `files` basenames from actual child calls
+  when its summary and code omit them. File edits and repeated references
+  take precedence over isolated reads. These are historical references,
+  independent of the current cache inventory.
+  Successful pure waits with a summary can omit code. Short scripts, calls
+  without summaries, failures and running calls keep their starting previews.
+  Long scripts give up space in priority order. Recency, changes, data
+  processing, command arguments and later use of keys, files and command
+  sessions guide which previews can grow toward 64, 128, 256 or 512 tokens.
+  Shortened and omitted code remains available through `input_file`.
   If the latest user message and the work that follows it overflow this
   layer, the history reserves space for the request, its number and its
   attachment references. Requests over 16 KiB keep up to 8 KiB at each
@@ -591,6 +604,13 @@ work and keeps bounded samples of earlier steps by priority until it knows
 the request size. It emits the selected records in chronological order.
 Each checkpoint reads the original messages, so a later checkpoint can
 recover details omitted from an earlier one without another model call.
+
+### Why script previews share a budget after selection
+
+Giving each script its own token entitlement would crowd out earlier requests
+on tool-heavy turns. The host prices both the fields and the escaped row,
+including the archive reference that omitting a short script can introduce.
+The final pass runs before recording spans so the card and model see the same text.
 
 ### Why host-owned fields are stored separately from native updates
 

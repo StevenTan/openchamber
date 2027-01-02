@@ -4,6 +4,7 @@ import { splitTurnSummary } from '@openchamber/sdk/conversations/turn-summary';
 import type { CheckpointSpan } from '@openchamber/sdk/conversations/http';
 import type { ConversationStorage } from './conversation-storage.js';
 import { attachmentReference, createToolTimeline, excerpt } from './tool-history.js';
+import { budgetScriptHistory, scriptActivity, type ScriptRow } from './script-history.js';
 import { isRecord, isString } from '../shared/object-guards.js';
 import type { StoredKey } from '../agent-command/src/session-memory.js';
 
@@ -69,7 +70,8 @@ interface HistoryEntry {
 }
 
 type Section = CheckpointSpan[0];
-type TurnLine = { index: number; section: Section; line: string; cost: number; priority: 0 | 1 | 2 | 3; brief?: string };
+type HistoryLine = ScriptRow & { section: Section };
+type TurnLine = HistoryLine & { index: number; cost: number; priority: 0 | 1 | 2 | 3; brief?: string };
 
 function progressLine(item: TurnLine, budget?: number) {
   if (item.brief) return { ...item, line: item.brief, cost: rowCost(item.brief) };
@@ -99,9 +101,9 @@ function createTurnWindow() {
     }
   }
 
-  function push(section: Section, line: string, priority: TurnLine['priority'], brief?: string) {
+  function push(section: Section, line: string, priority: TurnLine['priority'], brief?: string, script?: ScriptRow['script']) {
     const cost = rowCost(line);
-    const raw = { index: count++, section, line, cost, priority, ...brief && { brief } };
+    const raw = { index: count++, section, line, cost, priority, ...brief && { brief }, ...script && { script } };
     const item = cost > RECENT_TOKENS ? progressLine(raw) : raw;
     tokens += item.cost;
     if (tokens <= RECENT_TOKENS) newest.push(item);
@@ -156,12 +158,14 @@ export function createRecentContext(sessionID: string, files: Archives, userCoun
     ] : [],
   ].join('\n');
   let remaining = RECENT_TOKENS - tokenizer().countText(recentBlock(header));
-  const lines: { section: Section; line: string }[] = [];
+  let recentRoom = remaining;
+  const lines: HistoryLine[] = [];
   let layer: 'recent' | 'dialogue' | 'requests' = 'recent';
-  const keep = (section: Section, line: string, cost = rowCost(line)) => {
+  const keep = (section: Section, line: string, cost = rowCost(line), script?: ScriptRow['script']) => {
     if (cost > remaining) return false;
-    lines.push({ section, line });
+    lines.push({ section, line, ...script && { script } });
     remaining -= cost;
+    if (layer === 'recent') recentRoom = remaining;
     return true;
   };
   let number = userCount;
@@ -191,7 +195,7 @@ export function createRecentContext(sessionID: string, files: Archives, userCoun
     const room = remaining - requestCost;
     const items = turn.select(Math.max(0, room), remaining);
     const reduced = turn.tokens > room || shortened;
-    for (const item of items) keep(item.section, item.line, item.cost);
+    for (const item of items) keep(item.section, item.line, item.cost, item.script);
     turn = undefined;
     if (reduced) {
       layer = 'dialogue';
@@ -248,16 +252,17 @@ export function createRecentContext(sessionID: string, files: Archives, userCoun
         const result = record(call);
         if (!result) continue;
         const { entry, change } = result;
+        const script = result.script && scriptActivity(result.script);
         if (turn) {
           const outcome = entry.status === 'running' || entry.status === 'failed' || entry.childIssues?.length || entry.finished?.length;
           const described = part.state.input.summary || part.state.input.toolSummary;
           const line = JSON.stringify(entry);
           const brief = entry.error && rowCost(line) > PROGRESS_TOKENS
             ? JSON.stringify({ ...entry, error: excerpt(entry.error) }) : undefined;
-          turn.push('tool', line, outcome ? 0 : change || entry.images?.length ? 1 : described ? 2 : 3, brief);
+          turn.push('tool', line, outcome ? 0 : change || entry.images?.length ? 1 : described ? 2 : 3, brief, script);
           continue;
         }
-        if (keep('tool', JSON.stringify(entry))) continue;
+        if (keep('tool', JSON.stringify(entry), undefined, script)) continue;
       } else if (part.type === 'text') {
         if (!part.text) continue;
         if (user) { body.push(part.text); continue; }
@@ -348,9 +353,14 @@ export function createRecentContext(sessionID: string, files: Archives, userCoun
     get layer() { return layer; },
     text(spans?: CheckpointSpan[]) {
       finishTurn();
-      if (original && original.extra <= available()) lines[original.index] = { section: 'user', line: original.line };
+      let room = Math.min(recentRoom, available());
+      if (original && original.extra <= available()) {
+        lines[original.index] = { section: 'user', line: original.line };
+        room = Math.min(room, available() - original.extra);
+      }
       if (!lines.length && !stores.length) return '';
-      const ordered = lines.toReversed();
+      const ordered = lines.toReversed().map(item => ({ ...item }));
+      budgetScriptHistory(ordered, room, rowCost, tokenizer());
       let text = [header, ...ordered.map(item => item.line)].join('\n');
       while (ordered.length && tokenizer().countText(recentBlock(text)) > HISTORY_TOKENS) {
         ordered.shift();
